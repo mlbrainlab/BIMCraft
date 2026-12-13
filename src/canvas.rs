@@ -92,9 +92,22 @@ impl App {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
             self.canvas_rect = rect;
             let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
-            let prims = view_prims(&self.doc, &v, &hide);
+            // what a view shows is worked out again only when the project, the view or what is hidden changed
+            let prims: std::rc::Rc<Vec<Prim>> = match &self.prim_cache {
+                Some((d, cv, ch, p)) if *cv == v && *ch == hide && *d == self.doc => p.clone(),
+                _ => {
+                    let p = std::rc::Rc::new(view_prims(&self.doc, &v, &hide));
+                    self.prim_cache = Some((self.doc.clone(), v.clone(), hide.clone(), p.clone()));
+                    p
+                }
+            };
             if !self.cams.contains_key(&v.id) {
-                self.cams.insert(v.id, fit_cam(&prims, rect));
+                let mut fitted = fit_cam(&prims, rect);
+                // `--zoom <times>` at the start: closer in than the whole drawing
+                if let Some(z) = self.start_zoom.take() {
+                    fitted.z *= z;
+                }
+                self.cams.insert(v.id, fitted);
             }
             let mut cam = self.cams[&v.id];
 
@@ -1057,6 +1070,8 @@ impl App {
     fn paint_prims(&self, painter: &egui::Painter, prims: &[Prim], cam: Cam, rect: egui::Rect, v: &View, hover: Option<Id>) {
         let s = |p: P2| to_screen(cam, rect, p);
         let px_per_mm = if matches!(v.kind, ViewKind::Sheet | ViewKind::Schedule) { MM * cam.z } else { MM * v.scale.max(1.0) * cam.z };
+        let fast = prims.len() > 40_000;
+        let mut mesh = egui::Mesh::default();
         for p in prims {
             let sel = p.id != 0 && self.sel.contains(&p.id);
             let hov = p.id != 0 && hover == Some(p.id);
@@ -1068,7 +1083,9 @@ impl App {
                     lo = lo.min(t);
                     hi = hi.max(t);
                 }
-                if hi.x < rect.left() - 300.0 || lo.x > rect.right() + 300.0 || hi.y < rect.top() - 300.0 || lo.y > rect.bottom() + 300.0 {
+                // off the screen, or too small to see at this zoom
+                let speck = hi.x - lo.x < 1.2 && hi.y - lo.y < 1.2 && !sel && !hov && matches!(p.shape, Shape::Line(..) | Shape::Poly(_) | Shape::Open(_));
+                if speck || hi.x < rect.left() - 300.0 || lo.x > rect.right() + 300.0 || hi.y < rect.top() - 300.0 || lo.y > rect.bottom() + 300.0 {
                     continue;
                 }
             }
@@ -1091,6 +1108,59 @@ impl App {
                     Color32::from_rgba_unmultiplied(f[0], f[1], f[2], f[3])
                 }
             });
+            // a view with very many pieces: plain lines and outlines go into one mesh, in their
+            // order, which paints many times faster than one shape each
+            if fast && !sel && !hov && !p.dash {
+                let line = |m: &mut egui::Mesh, a: Pos2, b: Pos2| {
+                    let d = b - a;
+                    let len = d.length();
+                    if len < 1e-3 {
+                        return;
+                    }
+                    let n = egui::vec2(-d.y, d.x) * (width.max(1.0) * 0.5 / len);
+                    let k = m.vertices.len() as u32;
+                    for q in [a + n, b + n, b - n, a - n] {
+                        m.colored_vertex(q, col);
+                    }
+                    m.add_triangle(k, k + 1, k + 2);
+                    m.add_triangle(k, k + 2, k + 3);
+                };
+                match &p.shape {
+                    Shape::Line(a, b) => {
+                        line(&mut mesh, s(*a), s(*b));
+                        continue;
+                    }
+                    Shape::Poly(pts) if pts.len() >= 3 && (p.pen > 0 || fill.is_some()) => {
+                        let wpts = ccw(pts.clone());
+                        let sp: Vec<Pos2> = wpts.iter().map(|q| s(*q)).collect();
+                        if let Some(fc) = fill {
+                            let k = mesh.vertices.len() as u32;
+                            for q in &sp {
+                                mesh.colored_vertex(*q, fc);
+                            }
+                            if is_convex(&wpts) {
+                                for i in 1..sp.len() as u32 - 1 {
+                                    mesh.add_triangle(k, k + i, k + i + 1);
+                                }
+                            } else {
+                                for t in triangulate(&wpts) {
+                                    mesh.add_triangle(k + t[0] as u32, k + t[1] as u32, k + t[2] as u32);
+                                }
+                            }
+                        }
+                        if p.pen > 0 {
+                            for i in 0..sp.len() {
+                                line(&mut mesh, sp[i], sp[(i + 1) % sp.len()]);
+                            }
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if !mesh.is_empty() {
+                painter.add(egui::Shape::mesh(std::mem::take(&mut mesh)));
+            }
             match &p.shape {
                 Shape::Line(a, b) => {
                     if p.dash {
@@ -1197,6 +1267,9 @@ impl App {
                     painter.add(ts);
                 }
             }
+        }
+        if !mesh.is_empty() {
+            painter.add(egui::Shape::mesh(mesh));
         }
     }
 

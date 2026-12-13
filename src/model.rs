@@ -242,6 +242,10 @@ pub struct Element {
     pub align: u8,
     /// Shown from another file (a linked model): drawn grey, behind everything else.
     pub linked: bool,
+    /// The true shape brought in from an original file, when there is one: which shape, and
+    /// how it sits on the element (see `Doc::shape_faces`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<ShapeUse>,
 }
 impl Default for Element {
     fn default() -> Self {
@@ -249,7 +253,7 @@ impl Default for Element {
             id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), pinned: false, structural: false, room_bounding: true,
-            demolished: false, align: 0, linked: false,
+            demolished: false, align: 0, linked: false, shape: None,
         }
     }
 }
@@ -458,6 +462,95 @@ pub struct Doc {
     /// Pictures placed in drawings and on sheets.
     #[serde(default)]
     pub pictures: Vec<Picture>,
+    /// True shapes brought in from original files, by number; elements point at them.
+    #[serde(default)]
+    pub shapes: ShapeStore,
+}
+
+/// One face of a true shape: its corners in order (anticlockwise seen from outside) and the
+/// outline segments to draw (none given: every side). Lengths in feet.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct ShapeFace {
+    pub pts: Vec<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Vec<[[f32; 3]; 2]>>,
+    /// see-through, like glass
+    #[serde(default)]
+    pub glass: bool,
+}
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct ShapeDef {
+    pub faces: Vec<ShapeFace>,
+}
+/// How an element uses a shape: which one, and the shape's x, y and z directions and zero
+/// point measured from the element's own place (its point, turned by its angle).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ShapeUse {
+    pub def: u64,
+    pub m: [f64; 12],
+}
+/// The shapes of a project. Shared rather than copied, so that keeping a copy of the
+/// project for undo stays cheap however many shapes there are.
+#[derive(Clone, Debug, Default)]
+pub struct ShapeStore(pub std::sync::Arc<BTreeMap<u64, ShapeDef>>);
+impl PartialEq for ShapeStore {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
+    }
+}
+impl Serialize for ShapeStore {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.as_ref().serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for ShapeStore {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        BTreeMap::<u64, ShapeDef>::deserialize(d).map(|m| ShapeStore(std::sync::Arc::new(m)))
+    }
+}
+
+/// A face of a true shape placed in the model: corners, outline segments, see-through.
+pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool);
+
+impl Doc {
+    /// An element's own place: its point (at its lowest height) and the angle of its x direction.
+    pub fn shape_frame(&self, e: &Element) -> Option<([f64; 3], f64)> {
+        let z = self.z_range(e).0;
+        if e.kind.geo() == Geo::Hosted {
+            let (c, d, _, _) = self.hosted_frame(e)?;
+            return Some(([c.x, c.y, z], d.angle()));
+        }
+        let p = e.pts.first()?;
+        Some(([p.x, p.y, z], if e.kind.geo() == Geo::Point { e.rot } else { 0.0 }))
+    }
+    /// The faces of an element's true shape where the element now stands. None when the
+    /// element has no true shape.
+    pub fn shape_faces(&self, e: &Element) -> Option<Vec<PlacedFace>> {
+        let u = e.shape.as_ref()?;
+        let def = self.shapes.0.get(&u.def)?;
+        let (o, angle) = self.shape_frame(e)?;
+        let (s, c) = angle.sin_cos();
+        let m = &u.m;
+        let at = |p: &[f32; 3]| -> [f64; 3] {
+            let (px, py, pz) = (p[0] as f64, p[1] as f64, p[2] as f64);
+            let l = [m[0] * px + m[3] * py + m[6] * pz + m[9], m[1] * px + m[4] * py + m[7] * pz + m[10], m[2] * px + m[5] * py + m[8] * pz + m[11]];
+            [o[0] + c * l[0] - s * l[1], o[1] + s * l[0] + c * l[1], o[2] + l[2]]
+        };
+        // a mirrored placement turns every face inside out: put them back
+        let det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4]);
+        Some(
+            def.faces
+                .iter()
+                .map(|f| {
+                    let mut pts: Vec<[f64; 3]> = f.pts.iter().map(at).collect();
+                    if det < 0.0 {
+                        pts.reverse();
+                    }
+                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass)
+                })
+                .collect(),
+        )
+    }
 }
 
 pub struct StairCalc {
@@ -566,6 +659,7 @@ impl Doc {
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             snaps: Snaps::for_units(units),
             pictures: vec![],
+            shapes: ShapeStore::default(),
         };
         if units == UnitSys::Imperial {
             // imperial defaults read from the original (see MECHANICS.md)

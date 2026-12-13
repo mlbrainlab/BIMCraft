@@ -36,6 +36,7 @@ pub struct RvtInst {
     /// the directions of the type's x and y after placing
     pub x: [f64; 3],
     pub y: [f64; 3],
+    pub z: [f64; 3],
     pub mark: String,
 }
 
@@ -44,6 +45,8 @@ pub struct RvtInst {
 pub struct RvtSlab {
     /// "floor", "ceiling" or "roof"
     pub kind: String,
+    /// the element's own number (its true shape is kept under the same number)
+    pub id: i64,
     pub level_id: i64,
     pub loops: Vec<Vec<[f64; 3]>>,
     pub thickness: f64,
@@ -64,6 +67,8 @@ pub struct Parts {
     pub instances: Vec<RvtInst>,
     pub slabs: Vec<RvtSlab>,
     pub rooms: Vec<RvtRoom>,
+    /// line styles by number: the category (or part of one, such as the glass of doors) each stands for
+    pub styles: BTreeMap<i64, i64>,
     found_instances: BTreeMap<i64, Option<RvtInst>>,
     found_slabs: BTreeMap<i64, Option<RvtSlab>>,
     found_rooms: BTreeMap<i64, Option<RvtRoom>>,
@@ -78,6 +83,7 @@ struct Classes {
     ceiling: u16,
     roof: u16,
     room: u16,
+    gstyle: u16,
     line: u16,
     arc: u16,
     loop_: u16,
@@ -161,11 +167,17 @@ impl Parts {
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
             let n = |s: &str| layout.number(s);
-            self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
+            self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), gstyle: n("GStyleElem"), line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
         }
         let Some(c) = self.classes.as_ref() else { return };
         let k = rec.class;
-        if k == 0 || rec.header || ![c.family, c.symbol, c.instance, c.floor, c.ceiling, c.roof, c.room].contains(&k) {
+        if k == 0 || rec.header || ![c.family, c.symbol, c.instance, c.floor, c.ceiling, c.roof, c.room, c.gstyle].contains(&k) {
+            return;
+        }
+        if k == c.gstyle {
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) {
+                self.styles.insert(rec.id, e.int("m_categoryId").unwrap_or(-1));
+            }
             return;
         }
         if k == c.family {
@@ -220,11 +232,12 @@ impl Parts {
             }
             let info = e.link("m_pInstanceInfo").and_then(|i| objs.get(i));
             let placed = info.and_then(|i| Some((i.part_nums("m_Trf", "m_or", 3)?, i.part_nums("m_Trf", "m_3x3", 9)?)));
-            let (origin, x, y) = match placed {
-                Some((o, b)) if sane(o, 1.0e6) && sane(b, 10.0) => (xyz(o), xyz(&b[0..3]), xyz(&b[3..6])),
+            let (origin, x, y, z) = match placed {
+                // the nine numbers hold the directions of x, y and z side by side (first of each, then second, then third)
+                Some((o, b)) if sane(o, 1.0e6) && sane(b, 10.0) => (xyz(o), [b[0], b[3], b[6]], [b[1], b[4], b[7]], [b[2], b[5], b[8]]),
                 _ => {
                     let (Some(o), Some(x)) = (e.nums("m_instOrigin", 3).filter(|v| sane(v, 1.0e6)), e.nums("m_RefDir", 3).filter(|v| sane(v, 10.0))) else { return };
-                    (xyz(o), xyz(x), [-x[1], x[0], 0.0])
+                    (xyz(o), xyz(x), [-x[1], x[0], 0.0], [0.0, 0.0, 1.0])
                 }
             };
             let symbol_id = info.and_then(|i| i.int("m_symbolId")).filter(|s| *s > 0).or_else(|| e.int("m_masterSymbolId")).unwrap_or(-1);
@@ -244,7 +257,7 @@ impl Parts {
                 })
                 .next()
                 .unwrap_or_default();
-            self.found_instances.insert(rec.id, Some(RvtInst { symbol_id, level_id: e.int("m_assocLevelId").unwrap_or(-1), host_id: e.int("m_hostId").unwrap_or(-1), origin, x, y, mark }));
+            self.found_instances.insert(rec.id, Some(RvtInst { symbol_id, level_id: e.int("m_assocLevelId").unwrap_or(-1), host_id: e.int("m_hostId").unwrap_or(-1), origin, x, y, z, mark }));
         } else if k == c.room {
             let Some(at) = e.nums("m_point", 2).filter(|v| sane(v, 1.0e6)) else { return };
             if gone {
@@ -283,7 +296,7 @@ impl Parts {
                 (Some(t), Some(b)) if t > b && t - b < 20.0 => t - b,
                 _ => 0.0,
             };
-            self.found_slabs.insert(rec.id, Some(RvtSlab { kind: kind.to_string(), level_id: e.int("m_assocLevelId").unwrap_or(-1), loops, thickness }));
+            self.found_slabs.insert(rec.id, Some(RvtSlab { kind: kind.to_string(), id: rec.id, level_id: e.int("m_assocLevelId").unwrap_or(-1), loops, thickness }));
         }
     }
 
@@ -328,6 +341,20 @@ mod tests {
             }
             for i in p.instances.iter().filter(|i| p.category_of(i.symbol_id) == -2000023).take(3) {
                 println!("{:?} {:?}", i, p.symbols.get(&i.symbol_id));
+            }
+            let mut leaning: BTreeMap<String, (usize, [f64; 3])> = BTreeMap::new();
+            for i in p.instances.iter().filter(|i| i.z[2].abs() < 0.99) {
+                let name = p.symbols.get(&i.symbol_id).and_then(|s| p.families.get(&s.family_id)).map(|f| format!("{} ({})", f.name, f.category)).unwrap_or_default();
+                let e = leaning.entry(name).or_insert((0, i.z));
+                e.0 += 1;
+            }
+            println!("leaning: {:.2?}", leaning);
+            let mut seen = std::collections::BTreeSet::new();
+            for i in p.instances.iter().filter(|i| p.category_of(i.symbol_id) == -2000014) {
+                let s = p.symbols.get(&i.symbol_id).unwrap();
+                if seen.insert(i.symbol_id) && seen.len() <= 14 {
+                    println!("window sym {} fam {:?} x {:.2?} y {:.2?} z {:.2?} at {:.1?} box {:.2?}..{:.2?} cut {:.2?}", i.symbol_id, p.families.get(&s.family_id).map(|f| f.name.clone()), i.x, i.y, i.z, i.origin, s.lo, s.hi, s.cut);
+                }
             }
             for s in p.slabs.iter().take(3) {
                 println!("{} level {} loops {} first {} pts area {:.1} z {:.2} thick {:.3}", s.kind, s.level_id, s.loops.len(), s.loops[0].len(), plan_area(&s.loops[0]), s.loops[0][0][2], s.thickness);

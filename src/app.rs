@@ -81,6 +81,9 @@ pub struct App {
     pub open: Vec<Id>,
     pub active: Id,
     pub cams: HashMap<Id, Cam>,
+    /// the drawing of the view last shown, kept until the project, the view or what is hidden changes
+    pub start_zoom: Option<f64>,
+    pub prim_cache: Option<(Doc, View, crate::render::Hide, std::rc::Rc<Vec<crate::render::Prim>>)>,
     /// Textures of the pictures drawn so far (none for a picture that could not be read).
     pub pic_tex: std::cell::RefCell<HashMap<Id, Option<egui::TextureHandle>>>,
     pub hides: HashMap<Id, Hide>,
@@ -195,6 +198,8 @@ impl App {
             open: vec![],
             active: 0,
             cams: HashMap::new(),
+            prim_cache: None,
+            start_zoom: None,
             pic_tex: Default::default(),
             hides: HashMap::new(),
             tab: 0,

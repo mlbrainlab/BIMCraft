@@ -561,11 +561,13 @@ impl<'a> Layout<'a> {
                     if f.kind == 0x02 { Val::Span(r.o - n, n) } else { Val::Other }
                 }
                 (0x0e, 0x13) => {
-                    // a fixed row of plain links, four bytes each
-                    let n = f.count.min(4096) as usize * 4;
-                    r.d.get(r.o..r.o + n)?;
-                    r.o += n;
-                    Val::Other
+                    // a fixed row of plain links, four bytes each: the numbers of objects
+                    // written elsewhere in the record
+                    let mut v = vec![];
+                    for _ in 0..f.count.min(4096) {
+                        v.push(r.u32()? as f64);
+                    }
+                    Val::Nums(v)
                 }
                 (0x0e, 0x53) => {
                     let n = r.u32()? as usize;
@@ -956,6 +958,13 @@ impl<'a> Layout<'a> {
     /// written. The answer is true only when this ends exactly at the record's last byte,
     /// which is the proof that every object was read by the right layout.
     pub fn graph(&self, rec: &Record) -> (Vec<Obj>, bool) {
+        let (objs, whole, _) = self.graph_numbered(rec);
+        (objs, whole)
+    }
+
+    /// The same, and also where each numbered object landed in the list: plain links
+    /// (kept as numbers) point at objects by these numbers.
+    pub fn graph_numbered(&self, rec: &Record) -> (Vec<Obj>, bool, std::collections::HashMap<u32, usize>) {
         let mut objs: Vec<Obj> = vec![];
         let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
         let mut queue: std::collections::VecDeque<u16> = Default::default();
@@ -964,7 +973,7 @@ impl<'a> Layout<'a> {
         let mut planned = 1usize;
         let mut next = Some(rec.class);
         while let Some(index) = next {
-            let Some(class) = self.by_index(index) else { return (objs, false) };
+            let Some(class) = self.by_index(index) else { return (objs, false, numbered) };
             let mut vals = vec![];
             let ok = self.read(class, &mut r, &mut vals, 0).is_some();
             let mut links = vec![];
@@ -985,12 +994,12 @@ impl<'a> Layout<'a> {
             }
             objs.push(Obj { class: index, vals, links });
             if !ok || objs.len() > 50_000 {
-                return (objs, false);
+                return (objs, false, numbered);
             }
             next = queue.pop_front();
         }
         let whole = r.o == rec.data.len();
-        (objs, whole)
+        (objs, whole, numbered)
     }
 
     /// The element's own fields only (not what it points at). None unless all of them read.
@@ -1523,6 +1532,35 @@ pub fn part_atom(data: &[u8]) -> Option<RvtFamily> {
         at = close + 9;
     }
     Some(fam)
+}
+
+/// Goes through every element record of a file (the model's own and those of the families
+/// loaded into it) and hands each to `each` with the class layout. For a second look at a
+/// file once it is known which records matter. Never changes the file.
+pub fn scan_records(path: &Path, each: &mut dyn FnMut(&Layout, &Record)) -> Result<(), String> {
+    let streams = read_streams(path)?;
+    let blocks = streams.iter().find(|s| s.name == "Formats/Latest").map(|s| stream_blocks(&s.data, 64 << 20)).unwrap_or_default();
+    let Some(first) = blocks.first().filter(|b| b.verified) else { return Err("The class list could not be unpacked.".into()) };
+    let (classes, _) = read_classes(&first.data);
+    let layout = Layout::new(&classes);
+    let header = layout.number("ElementHeader");
+    if classes.is_empty() || header == 0 {
+        return Err("The class list could not be read.".into());
+    }
+    let mut budget: usize = 1 << 30;
+    for s in streams.iter().filter(|s| s.name.starts_with("Partitions/")) {
+        let blocks = stream_blocks(&s.data, budget);
+        budget = budget.saturating_sub(blocks.iter().map(|b| b.data.len()).sum());
+        for_each_record(&blocks, header, layout.limit, |rec| {
+            if !rec.header {
+                each(&layout, rec);
+            }
+        });
+        if budget == 0 {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Opens a project, template or family file of the original program and reads what this

@@ -167,16 +167,18 @@ and 9,285 placed-family records read to their exact end, 3,194 of 3,275 family t
 
 How Atrium uses them: floors, ceilings and roofs become slabs with the largest
 outline; doors and windows go into the nearest wall of the project at their place,
-with the size of the hole they cut; other placed families become boxes of their real
-size (the box around the type's shape). Estimated: roofs are drawn flat at their
-lowest edge (slopes are not read); a door or window is given to a wall within 0.75 ft
-of its face; holes in floors are not cut; columns come in as boxes. A plan now also
+with the size of the hole they cut; other placed families get the box around their
+type's shape. On top of that, elements whose true shape could be read are drawn in it
+(see "True shapes" below): roofs with their slopes, floors with their holes, doors and
+windows with frames and glass, furniture and fixtures with their real outlines; the
+slab or box stays for sections and for elements without a readable shape. Estimated: a
+door or window is given to a wall within 0.75 ft of its face. A plan now also
 shows what stands on another level but reaches into the slice from its level up to
 7 ft 6 in above it (estimated: the usual top of a plan's view range), so buildings
 with split ground levels show whole.
 
-Not read: schedules other than sheet lists, the true shapes of placed families,
-roof slopes, flexible ducts, title block parts switched by the sheet's type (all are
+Not read: schedules other than sheet lists, faces on turned and free-form surfaces
+(so some shapes are missing parts), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
 at), the "not for construction" stamp, stairs, railings, curtain panels and mullions,
 curved walls and grids, materials, parameters. Writing these files is not built.
@@ -185,6 +187,53 @@ Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Mod
 In-Place") and which Architecture buttons carry an arrow were read from the person's
 picture of the original; the entries of the other lists are grouped from the
 original's command names (estimated).
+
+### True shapes (turn 15)
+
+Worked out from the bytes of the original's Architectural sample; checked by the tests
+`sample_door_type_gives_its_true_shape` and `original_files_open_as_projects`.
+
+- Beside an element's own record the file keeps a second record (class `GElement`) under
+  the same number that holds its shape. For a placed family the shape is kept once, under
+  the number of its type, in the type's own directions; floors, ceilings and roofs keep
+  theirs under their own number, already where they stand in the model.
+- The shape is a tree: groups, filters with conditions, and solids. A solid lists its faces
+  and its edges. Solids under a "cut" condition, a "selected" condition or a direction
+  condition other than comparison 8 are the stand-ins for plans and cut views and are left
+  out; comparison 8 with the direction straight up is used for "not in plan" (the door's
+  panel and frame carry it), so those are kept. (The meaning of comparison 8 is read from
+  how the sample door uses it: estimated.)
+- An edge gives its points (first, in-between, last) as positions on the two faces it
+  joins: four numbers per point, two for each face. A face lies on a surface:
+  - flat: point = origin + u x + v y;
+  - round (cylinder): point = centre + radius (cos u x + sin u y) + v z.
+  Check: in the sample door type all 288 edges that join two such faces give the same
+  points (within 0.001 ft) on both. Faces on other kinds of surface (turned profiles,
+  free-form) are not worked out yet and are left out.
+- The edges around a face are joined end to end into outlines; the largest is the outside,
+  the others are holes. All 126 flat and round faces of the sample door close this way.
+- Which side of a face looks outwards: a surface carries a switch; when it is off the
+  outward side is the opposite of x cross y (for a cylinder: of the direction away from
+  the axis). Check: with this rule all 8 closed solids of the sample door enclose a volume
+  above zero; with the opposite rule all 8 come out inside out.
+- A solid names a line style; the line style record names the part of the category. Parts
+  -2000031 (in doors) and -2000016 (in windows) are see-through: in the sample door the
+  one solid of part -2000031 is a quarter-inch sheet set inside the panel, and all five
+  solids of part -2000016 in three window types are thin sheets.
+- Placing a family: the nine turning numbers of a placed family hold the directions of
+  its x, y and z side by side (first parts of each, then second, then third). Check: read
+  this way the x direction of all 302 doors and windows of the sample runs along the wall
+  they sit in; read the other way round 43 of them (those in walls that are not square to
+  the model) do not. (Turns 13-14 read them the other way round; fixed.)
+- A family placed inside another one (window trim) is already placed in the model's own
+  directions, not measured from the family it belongs to.
+
+Choices of this rebuild (estimated): round faces are drawn as flat strips of at most 22.5
+degrees; a shape keeps at most 160 faces, the largest first, and beyond the first 24 only
+faces of 0.02 sq ft and more (handles and bevels are dropped) so that large models stay
+quick to draw; in plan a shaped family shows its upward faces, lower ones first; the
+drawing of a view is kept between frames and pieces under about one pixel are skipped;
+views with more than 40,000 pieces are painted as one mesh without smoothing.
 
 ## Where this rebuild differs
 

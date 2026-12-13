@@ -13,6 +13,7 @@ mod render;
 mod rvt;
 mod rvt_mep;
 mod rvt_parts;
+mod rvt_shapes;
 mod rvt_sheets;
 #[cfg(test)]
 mod tests;
@@ -72,6 +73,8 @@ fn main() -> eframe::Result<()> {
     let (start_view, start_tab) = (after("--view"), after("--tab"));
     // optional: `--open <file>` opens a project (or one of the original program's files) at the start
     let open: Option<PathBuf> = after("--open").map(PathBuf::from);
+    // optional: `--zoom <times>` starts that much closer in than the whole drawing
+    let zoom: Option<f64> = after("--zoom").and_then(|z| z.parse().ok()).filter(|z: &f64| *z > 0.0);
 
     let mut viewport = egui::ViewportBuilder::default().with_title("Atrium - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(app_icon());
     if shot.is_some() {
@@ -102,6 +105,7 @@ fn main() -> eframe::Result<()> {
                     a.dlg = app::Dlg::None;
                 }
             }
+            a.start_zoom = zoom;
             if let Some(v) = start_view {
                 a.show_view_named(&v);
             }

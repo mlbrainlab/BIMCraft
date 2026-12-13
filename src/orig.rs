@@ -50,6 +50,8 @@ pub struct Extras {
     pub parts: Parts,
     /// the same for each linked file, in the order of `linked`
     pub linked_parts: Vec<Parts>,
+    /// true shapes of the opened file's types, floors and roofs, by element number
+    pub shapes: std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>,
 }
 
 /// Reads a linked file: its walls and the like, and its floors and roofs.
@@ -75,6 +77,17 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     mep.finish();
     sheets.finish();
     parts.finish();
+    // a second look at the file, beside the reading of linked files: the true shapes of the
+    // types that are placed, and of floors and roofs
+    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).collect();
+    let styles = parts.styles.clone();
+    let own = path.to_path_buf();
+    let shape_job = std::thread::spawn(move || {
+        let mut s = crate::rvt_shapes::Shapes::new(wanted);
+        s.styles = styles;
+        let _ = crate::rvt::scan_records(&own, &mut |l, r| s.take(l, r));
+        s.found
+    });
     let mut linked = vec![];
     let mut linked_parts = vec![];
     if let Some(folder) = path.parent() {
@@ -100,7 +113,8 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
             }
         }
     }
-    Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked, parts, linked_parts }))
+    let shapes = shape_job.join().unwrap_or_default();
+    Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked, parts, linked_parts, shapes }))
 }
 
 /// A new project holding what the reader understood of the file itself: levels, grids, straight
@@ -483,10 +497,10 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
 
     // floors, ceilings, roofs, rooms, doors, windows and other placed families of the file
     // itself, then the floors and roofs of the linked files
-    let got = add_parts(&mut d, f, &x.parts, None);
+    let got = add_parts(&mut d, f, &x.parts, None, &x.shapes);
     let mut n_linked_slabs = 0;
     for ((link, lf), found) in x.linked.iter().zip(&x.linked_parts) {
-        let c = add_parts(&mut d, lf, found, Some(link));
+        let c = add_parts(&mut d, lf, found, Some(link), &Default::default());
         n_linked_slabs += c.floors + c.roofs;
     }
 
@@ -702,8 +716,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     lines.push(format!("Drawings: {} of the file's own views, {} sheets ({} with their own title block) with {} views and schedules placed on them, {} text notes and labels, {} drawn lines, {} pictures.", n_views, sheets, n_blocks, on_sheets, n_notes, n_lines, n_pictures));
     if got.floors + got.ceilings + got.roofs + got.rooms + got.doors + got.windows + got.others > 0 {
         lines.push(format!(
-            "Also brought in: {} floors, {} ceilings, {} roofs (flat, at their lowest edge), {} rooms, {} doors and {} windows in their walls, {} other placed families (furniture, fixtures, equipment, planting) as boxes of their real size.",
-            got.floors, got.ceilings, got.roofs, got.rooms, got.doors, got.windows, got.others
+            "Also brought in: {} floors, {} ceilings, {} roofs, {} rooms, {} doors and {} windows in their walls, {} other placed families (furniture, fixtures, equipment, planting). {} of these are drawn in their true shapes (roof slopes, holes in floors, frames and glass, the real outlines of furniture); the rest as plain slabs and boxes of their real size.",
+            got.floors, got.ceilings, got.roofs, got.rooms, got.doors, got.windows, got.others, got.shaped
         ));
     }
     if got.left_out > 0 {
@@ -717,7 +731,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     if !missing.is_empty() {
         lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
     }
-    lines.push("Not brought in yet: schedules other than sheet lists, the true shapes of placed families (they come as boxes; fittings as short runs), roof slopes, holes in floors, flexible ducts, stairs, curtain panels; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of families built from free-form surfaces (their flat and round faces are shown, the rest is missing or a box) and of fittings (short runs); flexible ducts, stairs, railings, curtain panels; small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -801,6 +815,8 @@ pub struct PartCounts {
     pub windows: usize,
     pub others: usize,
     pub left_out: usize,
+    /// how many came with their true shape
+    pub shaped: usize,
 }
 
 /// The Atrium kind that stands for a category of the original (by its category number).
@@ -826,7 +842,8 @@ fn kind_of_category(cat: i64) -> Option<Kind> {
 /// Adds what `rvt_parts` found: floors, ceilings, roofs, rooms, doors and windows in the
 /// walls they belong to, and other placed families as boxes of their real size. For a
 /// linked file (`link` given) only floors and roofs are added, in grey.
-pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>) -> PartCounts {
+pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>) -> PartCounts {
+    let mut defs: std::collections::BTreeMap<u64, ShapeDef> = Default::default();
     let mut n = PartCounts::default();
     if d.levels.is_empty() {
         return n;
@@ -875,7 +892,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.h = s.thickness;
         }
         e.off = z - level.elev;
-        // the slopes of the original's roofs are not read: roofs come in flat, at their lowest edge
+        // the outline gives a flat slab at the lowest edge; the true shape (slopes, holes) goes on top
         e.slope = 0.0;
         if let Some(l) = link {
             e.linked = true;
@@ -883,6 +900,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.room_bounding = false;
             e.comments = l.name.clone();
         }
+        n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None) as usize;
         d.elems.push(e);
         match kind {
             Kind::Floor => n.floors += 1,
@@ -977,6 +995,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 e.mark = i.mark.clone();
             }
             e.comments = family.to_string();
+            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin))) as usize;
             d.elems.push(e);
             if kind == Kind::Door {
                 n.doors += 1;
@@ -1029,9 +1048,36 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             new_types.push(ElemType { kind, name: type_name.clone(), w: w.max(0.05), h: h.max(0.02), d: dep.max(0.05), material: String::new() });
         }
         let id = d.new_id();
-        d.elems.push(Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() });
+        let mut e = Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() };
+        n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin))) as usize;
+        d.elems.push(e);
         n.others += 1;
     }
     d.types.append(&mut new_types);
+    if !defs.is_empty() {
+        std::sync::Arc::make_mut(&mut d.shapes.0).append(&mut defs);
+    }
     n
+}
+
+/// Gives an element the true shape kept under `key`, if one was read. `placed` holds the
+/// directions and zero point of a placed family's type in the model; without it the shape is
+/// already where it stands in the model. True when a shape was put on.
+fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, defs: &mut std::collections::BTreeMap<u64, ShapeDef>, key: i64, placed: Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])>) -> bool {
+    let (Some(shape), Some((o, angle))) = (shapes.get(&key), d.shape_frame(e)) else { return false };
+    if shape.faces.is_empty() || key < 0 {
+        return false;
+    }
+    let (x, y, z, at) = placed.unwrap_or(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]));
+    // measured from the element's own place: moved back to its point, turned back by its angle
+    let (s, c) = angle.sin_cos();
+    let turn = |v: [f64; 3]| [c * v[0] + s * v[1], -s * v[0] + c * v[1], v[2]];
+    let (x, y, z, t) = (turn(x), turn(y), turn(z), turn([at[0] - o[0], at[1] - o[1], at[2] - o[2]]));
+    let m = [x[0], x[1], x[2], y[0], y[1], y[2], z[0], z[1], z[2], t[0], t[1], t[2]];
+    if m.iter().any(|v| !v.is_finite()) {
+        return false;
+    }
+    defs.entry(key as u64).or_insert_with(|| ShapeDef { faces: shape.faces.iter().map(|f| ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass }).collect() });
+    e.shape = Some(ShapeUse { def: key as u64, m });
+    true
 }

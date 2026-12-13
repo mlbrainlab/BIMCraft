@@ -32,7 +32,7 @@ pub fn pen_mm(pen: u8) -> f64 {
     T[(pen.clamp(1, 16) - 1) as usize]
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct Hide {
     pub temp_hide: Vec<Id>,
     pub isolate: Vec<Id>,
@@ -221,6 +221,58 @@ pub fn roof_parts(e: &Element) -> Vec<(Vec<P2>, P2, P2)> {
 
 /// Simple solids (extruded outlines) and extra sloping faces that make up an element in 3D.
 pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
+    let (solids, faces) = plain_geometry(doc, e);
+    // an element with a true shape (brought in from an original file) shows that instead;
+    // the simple solids stay for sections and clash checks
+    match doc.shape_faces(e) {
+        Some(placed) if !placed.is_empty() => {
+            let col = if e.kind == Kind::Window { [236, 234, 228] } else { e.color() };
+            let shaped = placed.into_iter().map(|(pts, edges, glass)| Face { id: e.id, pts, color: if glass { GLASS } else { col }, alpha: if glass { 110 } else { 255 }, edges }).collect();
+            (solids, shaped)
+        }
+        _ => (solids, faces),
+    }
+}
+
+/// The colour of see-through parts of true shapes.
+const GLASS: [u8; 3] = [185, 215, 235];
+
+/// What an element looks like from above when it has a true shape: its upward faces, the
+/// lower ones first so the higher ones cover them.
+fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
+    let Some(placed) = c.doc.shape_faces(e) else { return false };
+    let col = e.color();
+    let fill = if shaded { [col[0], col[1], col[2], 255] } else { [255, 255, 255, 255] };
+    let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>)> = vec![];
+    for (pts, edges, _) in placed {
+        let f = Face { id: e.id, pts, color: col, alpha: 255, edges: None };
+        if f.normal()[2] < 0.2 {
+            continue;
+        }
+        let flat = |p: &V3| p2(p[0], p[1]);
+        tops.push((f.centroid()[2], f.pts.iter().map(flat).collect(), edges.map(|l| l.iter().map(|(a, b)| (flat(a), flat(b))).collect())));
+    }
+    if tops.is_empty() {
+        return false;
+    }
+    tops.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    for (_, pts, edges) in tops {
+        match edges {
+            None => c.push(e.id, Shape::Poly(pts), 1, BLACK, Some(fill), false),
+            Some(lines) => {
+                c.push(e.id, Shape::Poly(pts), 0, BLACK, Some(fill), false);
+                for (a, b) in lines {
+                    if a.dist(b) > 1e-6 {
+                        c.line(e.id, a, b, 1);
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     use Kind::*;
     let mut solids = vec![];
     let mut faces = vec![];
@@ -851,7 +903,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             }
             Furniture | Plumbing | MechEquip | AirTerminal | Sprinkler | Light | ElecFixture | ElecEquip | SiteComp if !e.pts.is_empty() => {
                 let skip = ceiling && matches!(e.kind, Furniture | Plumbing | SiteComp);
-                if !skip {
+                if !skip && !shape_plan(c, e, shaded) {
                     symbol(c, e, shaded);
                 }
             }

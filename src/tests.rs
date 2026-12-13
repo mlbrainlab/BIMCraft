@@ -114,9 +114,27 @@ fn original_files_open_as_projects() {
     // windows in their walls with the size of the hole they cut, furniture and the like as boxes
     let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
     if arch.exists() {
+        let t0 = std::time::Instant::now();
         let (f, extras) = crate::orig::read_all(arch).unwrap();
+        let t_read = t0.elapsed().as_secs_f64();
         let (d, lines) = crate::orig::to_doc_with(&f, "Architectural", &extras);
         let count = |k: Kind| d.elems.iter().filter(|e| e.kind == k).count();
+        if std::env::var("ATRIUM_SHOW").is_ok() {
+            let shaped = d.elems.iter().filter(|e| e.shape.is_some()).count();
+            let kept: usize = d.shapes.0.values().map(|s| s.faces.len()).sum();
+            let placed: usize = d.elems.iter().filter_map(|e| e.shape.as_ref()).filter_map(|u| d.shapes.0.get(&u.def)).map(|s| s.faces.len()).sum();
+            println!("read in {:.1} s; shapes read {}, kept {} with {} faces; {} elements have one, {} faces placed", t_read, extras.shapes.len(), d.shapes.0.len(), kept, shaped, placed);
+            for k in [Kind::Floor, Kind::Roof, Kind::Ceiling, Kind::Door, Kind::Window, Kind::Furniture, Kind::Plumbing, Kind::Light, Kind::SiteComp] {
+                let of: Vec<&Element> = d.elems.iter().filter(|e| e.kind == k).collect();
+                let faces: usize = of.iter().filter_map(|e| e.shape.as_ref()).filter_map(|u| d.shapes.0.get(&u.def)).map(|s| s.faces.len()).sum();
+                println!("  {:?}: {} of {} with a shape, {} faces", k, of.iter().filter(|e| e.shape.is_some()).count(), of.len(), faces);
+            }
+            for v in d.views.iter().filter(|v| (v.kind == ViewKind::ThreeD && v.name == "{3D}") || (v.kind == ViewKind::Plan && v.name == "L1")) {
+                let t1 = std::time::Instant::now();
+                let prims = view_prims(&d, v, &Hide::default());
+                println!("  view {:?}: {} drawn pieces in {:.2} s", v.name, prims.len(), t1.elapsed().as_secs_f64());
+            }
+        }
         assert!(count(Kind::Floor) > 100 && count(Kind::Ceiling) > 20 && count(Kind::Roof) > 5, "{} floors, {} ceilings, {} roofs", count(Kind::Floor), count(Kind::Ceiling), count(Kind::Roof));
         assert!(count(Kind::Room) > 100 && d.elems.iter().any(|e| e.kind == Kind::Room && e.text == "Live/Work Unit"));
         assert!(count(Kind::Door) > 100 && count(Kind::Window) > 100, "{} doors, {} windows", count(Kind::Door), count(Kind::Window));
@@ -127,6 +145,41 @@ fn original_files_open_as_projects() {
             assert!(matches!(host.kind, Kind::Wall | Kind::CurtainWall) && e.pts[0].x > -0.3 && e.pts[0].x < host.pts[0].dist(host.pts[1]) + 0.3);
             assert!(e.w > 0.3 && e.h > 0.3);
         }
+        // true shapes: most doors, windows, furniture and roofs carry one, and it stands where
+        // the element stands (a door's or window's width runs along its wall, upright)
+        let shaped = |k: Kind| d.elems.iter().filter(|e| e.kind == k && e.shape.is_some()).count();
+        assert!(shaped(Kind::Door) > 100 && shaped(Kind::Window) > 100 && shaped(Kind::Furniture) > 1000 && shaped(Kind::Roof) > 10 && shaped(Kind::Floor) > 100, "{} doors, {} windows, {} furniture, {} roofs, {} floors with a shape", shaped(Kind::Door), shaped(Kind::Window), shaped(Kind::Furniture), shaped(Kind::Roof), shaped(Kind::Floor));
+        for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
+            if let Some(u) = &e.shape {
+                assert!(u.m[0].abs() > 0.99 && u.m[8] > 0.99, "{:?}", u.m);
+                let faces = d.shape_faces(e).unwrap();
+                let (z0, z1) = d.z_range(e);
+                let (lo, hi) = faces.iter().flat_map(|f| f.0.iter()).fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+                // (trim and arches reach a little past the opening)
+                assert!(lo > z0 - 3.0 && hi < z1 + 4.0, "shape from {lo} to {hi}, opening from {z0} to {z1}");
+            }
+        }
+        assert!(d.shapes.0.values().any(|s| s.faces.iter().any(|f| f.glass)), "no glass in any shape");
+        // glass is see-through, and some roof has a face that really slopes (falls to its drains)
+        let sloped = d.elems.iter().filter(|e| e.kind == Kind::Roof).filter_map(|e| d.shape_faces(e)).any(|faces| {
+            faces.iter().any(|f| {
+                let (lo, hi) = f.0.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+                let wide = f.0.iter().map(|p| (p[0] - f.0[0][0]).hypot(p[1] - f.0[0][1])).fold(0.0, f64::max);
+                hi - lo > 0.1 && wide > (hi - lo) * 3.0
+            })
+        });
+        assert!(sloped, "no roof has a sloping face");
+        // moving an element takes its shape along
+        let mut moved = d.clone();
+        let chair = moved.elems.iter_mut().find(|e| e.kind == Kind::Furniture && e.shape.is_some()).unwrap();
+        let before = d.shape_faces(d.get(chair.id).unwrap()).unwrap()[0].0[0];
+        chair.pts[0] = chair.pts[0] + p2(10.0, 0.0);
+        let id = chair.id;
+        let after = moved.shape_faces(moved.get(id).unwrap()).unwrap()[0].0[0];
+        assert!((after[0] - before[0] - 10.0).abs() < 1e-6 && (after[1] - before[1]).abs() < 1e-6);
+        // a project with shapes saves and reopens as an Atrium project
+        let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert!(back.shapes.0.len() == d.shapes.0.len() && back.elems.iter().filter(|e| e.shape.is_some()).count() == d.elems.iter().filter(|e| e.shape.is_some()).count());
         // a 36 x 84 inch door: the hole in the wall is 40 x 88 inches
         assert!(d.elems.iter().any(|e| e.kind == Kind::Door && (e.w - 40.0 / 12.0).abs() < 0.01 && (e.h - 88.0 / 12.0).abs() < 0.01));
         // floors lie at their own height: the lowest level's floors are below the top level's
