@@ -1,0 +1,58 @@
+#![windows_subsystem = "windows"]
+#![allow(unknown_lints, float_literal_f32_fallback)]
+//! Atrium: a building design program (plans, elevations, sections, 3D, schedules, sheets).
+
+mod app;
+mod canvas;
+mod catalog;
+mod export;
+mod geom;
+mod model;
+mod render;
+#[cfg(test)]
+mod tests;
+mod ui;
+mod units;
+
+use eframe::egui;
+use std::path::PathBuf;
+
+/// Direct3D/Vulkan/Metal when the computer has a graphics adapter for it (this includes
+/// Windows' built-in software adapter), OpenGL otherwise.
+fn pick_renderer() -> eframe::Renderer {
+    let instance = eframe::wgpu::Instance::new(eframe::wgpu::InstanceDescriptor::default());
+    if instance.enumerate_adapters(eframe::wgpu::Backends::PRIMARY).is_empty() {
+        eframe::Renderer::Glow
+    } else {
+        eframe::Renderer::Wgpu
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    // `--screenshot <file.png>`: start as usual, draw about 120 frames, save a picture of the window, and exit.
+    let args: Vec<String> = std::env::args().collect();
+    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    let shot: Option<PathBuf> = after("--screenshot").map(PathBuf::from);
+    // optional: `--view <name>` opens that drawing first, `--tab <name>` shows that ribbon tab
+    let (start_view, start_tab) = (after("--view"), after("--tab"));
+
+    let mut viewport = egui::ViewportBuilder::default().with_title("Atrium - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]);
+    if shot.is_some() {
+        // stay out of the way: no focus, and behind other windows
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+    }
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions { viewport, renderer: pick_renderer(), ..Default::default() };
+    #[cfg(target_os = "macos")]
+    if shot.is_some() {
+        options.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_activate_ignoring_other_apps(false);
+        }));
+    }
+    eframe::run_native("Atrium", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, shot, start_view, start_tab)))))
+}

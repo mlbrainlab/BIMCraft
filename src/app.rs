@@ -1,0 +1,1419 @@
+//! The window's state, its commands and the frame loop.
+use crate::export;
+use crate::geom::*;
+use crate::model::*;
+use crate::render::*;
+use crate::units::*;
+use eframe::egui;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tool {
+    Select,
+    Place(Kind),
+    Level,
+    Grid,
+    Tag(Option<Kind>),
+    Move,
+    Copy,
+    Rotate,
+    Mirror,
+    Array,
+    Offset,
+    Trim,
+    Split,
+    Align,
+    Measure,
+    Match,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cam {
+    /// Drawing point at the middle of the canvas.
+    pub c: P2,
+    /// Pixels per foot.
+    pub z: f64,
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Dlg {
+    None,
+    Units,
+    Snaps,
+    Info,
+    Visibility,
+    TypeProps,
+    NewSchedule,
+    PlaceView,
+    Warnings,
+    Interference,
+    Shortcuts,
+    About,
+    Materials,
+    SelectId,
+    Ids,
+    Rename(Id),
+    EditText(Id),
+    Discard(u8),
+}
+
+pub enum Drag {
+    None,
+    Box(egui::Pos2),
+    Move { start: P2, applied: P2, moved: bool },
+    Grip { id: Id, idx: usize, moved: bool },
+}
+
+#[derive(Clone, Copy)]
+pub enum Xf {
+    Move(P2),
+    Rot(P2, f64),
+    Mirror(P2, P2),
+}
+
+pub struct App {
+    pub doc: Doc,
+    pub undo: Vec<Doc>,
+    pub redo: Vec<Doc>,
+    pub open: Vec<Id>,
+    pub active: Id,
+    pub cams: HashMap<Id, Cam>,
+    pub hides: HashMap<Id, Hide>,
+    pub tab: usize,
+    pub tool: Tool,
+    pub tool_cmd: String,
+    pub sel: Vec<Id>,
+    pub pts: Vec<P2>,
+    pub typed: String,
+    pub keybuf: String,
+    pub cur_type: HashMap<Kind, String>,
+    pub chain: bool,
+    pub rect_mode: bool,
+    pub linear_dim: bool,
+    pub multiple: bool,
+    pub keep_original: bool,
+    pub tag_on_place: bool,
+    pub place_rot: f64,
+    pub place_structural: bool,
+    pub offset_dist: f64,
+    pub array_n: usize,
+    pub status: String,
+    pub path: Option<PathBuf>,
+    pub dirty: bool,
+    pub shot: Option<PathBuf>,
+    pub frame: u64,
+    pub thin: bool,
+    pub show_props: bool,
+    pub show_browser: bool,
+    pub dlg: Dlg,
+    pub clip: Vec<Element>,
+    pub match_src: Option<(Kind, String)>,
+    pub pick1: Option<(Id, P2)>,
+    pub align_ref: Option<(P2, P2)>,
+    pub measured: Option<(P2, P2)>,
+    pub drag: Drag,
+    pub cursor: P2,
+    pub pending: Option<P2>,
+    pub canvas_rect: egui::Rect,
+    pub img_export: Option<PathBuf>,
+    pub last_edit: f64,
+    pub text_buf: String,
+    pub sched_kind: Kind,
+    pub type_kind: Kind,
+    pub type_name: String,
+    pub clashes: Vec<(Id, Id, String)>,
+    pub snap_len_text: String,
+    pub snap_ang_text: String,
+    pub last_title: String,
+    pub hover_text: String,
+}
+
+pub fn mirror_pt(p: P2, a: P2, b: P2) -> P2 {
+    let d = (b - a).norm();
+    let v = p - a;
+    a + d * (2.0 * v.dot(d)) - v
+}
+
+/// "3" -> "4", "A" -> "B", "Level 2" -> "Level 3".
+pub fn next_name(last: &str) -> String {
+    let digits: String = last.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+    if !digits.is_empty() {
+        let n: u64 = digits.parse().unwrap_or(0);
+        return format!("{}{}", &last[..last.len() - digits.len()], n + 1);
+    }
+    match last.chars().last() {
+        Some(c) if c.is_ascii_alphabetic() && c != 'Z' && c != 'z' => {
+            let mut s: String = last[..last.len() - 1].to_string();
+            s.push((c as u8 + 1) as char);
+            s
+        }
+        _ => format!("{}1", last),
+    }
+}
+
+/// The detail level a drawing gets from its scale. Bounds read from the original:
+/// 1:50 and 1:10 for metric projects, 1:48 and 1:12 for imperial ones.
+pub fn detail_for_scale(u: UnitSys, scale: f64) -> u8 {
+    let (coarse, fine) = match u {
+        UnitSys::Metric => (50.0, 10.0),
+        UnitSys::Imperial => (48.0, 12.0),
+    };
+    if scale > coarse {
+        0
+    } else if scale > fine {
+        1
+    } else {
+        2
+    }
+}
+
+fn clean_file_name(s: &str) -> String {
+    s.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, shot: Option<PathBuf>, start_view: Option<String>, start_tab: Option<String>) -> App {
+        crate::ui::apply_theme(&cc.egui_ctx);
+        let doc = Doc::sample();
+        let mut app = App {
+            doc,
+            undo: vec![],
+            redo: vec![],
+            open: vec![],
+            active: 0,
+            cams: HashMap::new(),
+            hides: HashMap::new(),
+            tab: 0,
+            tool: Tool::Select,
+            tool_cmd: String::new(),
+            sel: vec![],
+            pts: vec![],
+            typed: String::new(),
+            keybuf: String::new(),
+            cur_type: HashMap::new(),
+            chain: true,
+            rect_mode: true,
+            linear_dim: false,
+            multiple: false,
+            keep_original: true,
+            tag_on_place: true,
+            place_rot: 0.0,
+            place_structural: false,
+            offset_dist: mm(1000.0),
+            array_n: 3,
+            status: "Ready".into(),
+            path: None,
+            dirty: false,
+            shot,
+            frame: 0,
+            thin: false,
+            show_props: true,
+            show_browser: true,
+            dlg: Dlg::None,
+            clip: vec![],
+            match_src: None,
+            pick1: None,
+            align_ref: None,
+            measured: None,
+            drag: Drag::None,
+            cursor: p2(0.0, 0.0),
+            pending: None,
+            canvas_rect: egui::Rect::NOTHING,
+            img_export: None,
+            last_edit: -10.0,
+            text_buf: String::new(),
+            sched_kind: Kind::Door,
+            type_kind: Kind::Wall,
+            type_name: String::new(),
+            clashes: vec![],
+            snap_len_text: String::new(),
+            snap_ang_text: String::new(),
+            last_title: String::new(),
+            hover_text: String::new(),
+        };
+        app.open_defaults();
+        if let Some(name) = start_view {
+            let found = app.doc.views.iter().find(|v| v.name.eq_ignore_ascii_case(&name) || v.sheet_no.eq_ignore_ascii_case(&name)).map(|v| v.id);
+            if let Some(id) = found {
+                app.open_view(id);
+            }
+        }
+        if let Some(name) = start_tab {
+            if let Some(i) = crate::catalog::TABS.iter().position(|t| t.name.eq_ignore_ascii_case(&name)) {
+                app.tab = i;
+            }
+        }
+        app
+    }
+
+    fn open_defaults(&mut self) {
+        self.open.clear();
+        for k in [ViewKind::Plan, ViewKind::ThreeD, ViewKind::Sheet] {
+            if let Some(v) = self.doc.views.iter().find(|v| v.kind == k) {
+                self.open.push(v.id);
+            }
+        }
+        if self.open.is_empty() {
+            if let Some(v) = self.doc.views.first() {
+                self.open.push(v.id);
+            }
+        }
+        self.active = self.open.first().copied().unwrap_or(0);
+    }
+
+    // ---------- undo ----------
+    pub fn push_undo(&mut self) {
+        self.undo.push(self.doc.clone());
+        if self.undo.len() > 80 {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.dirty = true;
+    }
+    pub fn do_undo(&mut self) {
+        if let Some(d) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.doc, d));
+            self.after_restore();
+            self.status = "Undid the last change.".into();
+        } else {
+            self.status = "Nothing to undo.".into();
+        }
+    }
+    pub fn do_redo(&mut self) {
+        if let Some(d) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.doc, d));
+            self.after_restore();
+            self.status = "Redid the change.".into();
+        } else {
+            self.status = "Nothing to redo.".into();
+        }
+    }
+    fn after_restore(&mut self) {
+        self.pts.clear();
+        self.typed.clear();
+        self.dirty = true;
+        let keep: Vec<Id> = self.sel.iter().copied().filter(|i| self.exists(*i)).collect();
+        self.sel = keep;
+    }
+    /// For panels that edit the model directly: remember the state before, and file an undo step if it changed.
+    pub fn track_end(&mut self, before: Doc, now: f64) {
+        if before != self.doc {
+            if now - self.last_edit > 0.7 {
+                self.undo.push(before);
+                if self.undo.len() > 80 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+            }
+            self.last_edit = now;
+            self.dirty = true;
+        }
+    }
+
+    // ---------- lookups ----------
+    pub fn av(&self) -> View {
+        self.doc.view(self.active).cloned().unwrap_or_default()
+    }
+    pub fn exists(&self, id: Id) -> bool {
+        self.doc.get(id).is_some() || self.doc.grids.iter().any(|g| g.id == id) || self.doc.level(id).is_some() || self.doc.view(id).is_some() || self.doc.views.iter().any(|v| v.placed.iter().any(|p| p.id == id))
+    }
+    pub fn describe(&self, id: Id) -> String {
+        if let Some(e) = self.doc.get(id) {
+            let extra = match e.kind {
+                Kind::Room => format!("{} {}", e.text, e.mark),
+                Kind::Tag => self.doc.tag_text(e).replace('\n', " "),
+                _ => e.ty.clone(),
+            };
+            return format!("{} : {}", e.kind.label(), extra);
+        }
+        if let Some(g) = self.doc.grids.iter().find(|g| g.id == id) {
+            return format!("Grids : Grid {}", g.name);
+        }
+        if let Some(l) = self.doc.level(id) {
+            return format!("Levels : {}", l.name);
+        }
+        if let Some(v) = self.doc.view(id) {
+            return format!("Views : {} : {}", v.kind.group(), v.name);
+        }
+        for v in &self.doc.views {
+            if let Some(p) = v.placed.iter().find(|p| p.id == id) {
+                return format!("Viewports : {}", self.doc.view(p.view).map(|x| x.name.clone()).unwrap_or_default());
+            }
+        }
+        String::new()
+    }
+    pub fn fix_views(&mut self) {
+        let ids: Vec<Id> = self.doc.views.iter().map(|v| v.id).collect();
+        self.open.retain(|i| ids.contains(i));
+        if self.open.is_empty() {
+            if let Some(f) = ids.first() {
+                self.open.push(*f);
+            }
+        }
+        if !self.open.contains(&self.active) {
+            self.active = self.open.first().copied().unwrap_or(0);
+        }
+    }
+    pub fn open_view(&mut self, id: Id) {
+        if self.doc.view(id).is_none() {
+            return;
+        }
+        if !self.open.contains(&id) {
+            self.open.push(id);
+        }
+        if self.active != id {
+            self.active = id;
+            self.pts.clear();
+            self.typed.clear();
+            self.sel.clear();
+            self.measured = None;
+        }
+    }
+    pub fn ty_of(&self, k: Kind) -> Option<String> {
+        if let Some(t) = self.cur_type.get(&k) {
+            if self.doc.find_type(k, t).is_some() {
+                return Some(t.clone());
+            }
+        }
+        self.doc.types.iter().find(|t| t.kind == k).map(|t| t.name.clone())
+    }
+    pub fn loc_of(&self, e: &Element) -> P2 {
+        match e.kind.geo() {
+            Geo::Hosted => self.doc.hosted_frame(e).map(|(c, _, n, hw)| c + n * (hw + mm(500.0))).unwrap_or(p2(0.0, 0.0)),
+            Geo::Line if e.pts.len() >= 2 => e.pts[0].lerp(e.pts[1], 0.5),
+            Geo::Poly if e.pts.len() >= 3 => poly_centroid(&e.pts),
+            _ => e.pts.first().copied().unwrap_or(p2(0.0, 0.0)),
+        }
+    }
+    pub fn sel_center(&self) -> P2 {
+        let mut lo = p2(f64::MAX, f64::MAX);
+        let mut hi = p2(f64::MIN, f64::MIN);
+        let mut add = |p: P2| {
+            lo = p2(lo.x.min(p.x), lo.y.min(p.y));
+            hi = p2(hi.x.max(p.x), hi.y.max(p.y));
+        };
+        for id in &self.sel {
+            if let Some(e) = self.doc.get(*id) {
+                if e.kind.geo() == Geo::Hosted {
+                    add(self.loc_of(e));
+                } else {
+                    e.pts.iter().for_each(|p| add(*p));
+                }
+            } else if let Some(g) = self.doc.grids.iter().find(|g| g.id == *id) {
+                add(g.a);
+                add(g.b);
+            }
+        }
+        if lo.x > hi.x {
+            p2(0.0, 0.0)
+        } else {
+            lo.lerp(hi, 0.5)
+        }
+    }
+
+    // ---------- tools ----------
+    pub fn set_tool(&mut self, t: Tool) {
+        self.tool = t;
+        self.pts.clear();
+        self.typed.clear();
+        self.match_src = None;
+        self.pick1 = None;
+        self.align_ref = None;
+        self.measured = None;
+        if t == Tool::Select {
+            self.tool_cmd.clear();
+        }
+        self.status = self.prompt();
+    }
+    pub fn prompt(&self) -> String {
+        let need_sel = self.sel.is_empty();
+        match self.tool {
+            Tool::Select => "Click to select, drag to move, drag on empty space to select with a box. Ctrl+click adds.".into(),
+            Tool::Place(k) => match k.geo() {
+                Geo::Line => {
+                    if self.pts.is_empty() {
+                        format!("{}: click the start point.", k.label())
+                    } else {
+                        format!("{}: click the end point, or type a length and press Enter. Esc to stop.", k.label())
+                    }
+                }
+                Geo::Poly => {
+                    if self.rect_mode {
+                        format!("{}: click two opposite corners.", k.label())
+                    } else {
+                        format!("{}: click each corner; double-click or press Enter to finish.", k.label())
+                    }
+                }
+                Geo::Point => format!("{}: click to place. Space turns it a quarter.", k.label()),
+                Geo::Hosted => format!("{}: click on a wall. Space flips the side.", k.label()),
+                Geo::Dim => {
+                    if k == Kind::AngDim {
+                        "Angular dimension: click the corner, a point on each side, then where the arc goes.".into()
+                    } else {
+                        "Dimension: click two points, then where the dimension line goes.".into()
+                    }
+                }
+                Geo::Tag => "Tag: click an element.".into(),
+            },
+            Tool::Level => "Level: click a height in an elevation or section.".into(),
+            Tool::Grid => "Grid: click the start and end of the grid line in a plan.".into(),
+            Tool::Tag(_) => "Tag: click an element to tag it.".into(),
+            Tool::Move if need_sel => "Move: click an element first.".into(),
+            Tool::Move => "Move: click a start point, then where it should go.".into(),
+            Tool::Copy if need_sel => "Copy: click an element first.".into(),
+            Tool::Copy => "Copy: click a start point, then where the copy should go.".into(),
+            Tool::Rotate if need_sel => "Rotate: click an element first.".into(),
+            Tool::Rotate => "Rotate: click a start direction and an end direction, or type an angle and press Enter.".into(),
+            Tool::Mirror if need_sel => "Mirror: click an element first.".into(),
+            Tool::Mirror => "Mirror: click two points of the mirror line.".into(),
+            Tool::Array if need_sel => "Array: click an element first.".into(),
+            Tool::Array => "Array: click a start point, then the position of the second copy.".into(),
+            Tool::Offset => "Offset: click beside a wall or line, on the side where the copy should go.".into(),
+            Tool::Trim => "Trim/Extend: click the first wall or line (the part to keep), then the second.".into(),
+            Tool::Split => "Split: click a wall or line where it should be cut.".into(),
+            Tool::Align => "Align: click the line to align to, then the edge that should move onto it.".into(),
+            Tool::Measure => "Measure: click two points.".into(),
+            Tool::Match => "Match Type: click the element to copy the type from, then the ones to change.".into(),
+        }
+    }
+    pub fn escape(&mut self) {
+        if !self.pts.is_empty() || !self.typed.is_empty() || self.pick1.is_some() || self.align_ref.is_some() {
+            self.pts.clear();
+            self.typed.clear();
+            self.pick1 = None;
+            self.align_ref = None;
+            self.status = self.prompt();
+        } else if self.tool != Tool::Select {
+            self.set_tool(Tool::Select);
+        } else {
+            self.sel.clear();
+        }
+        self.keybuf.clear();
+    }
+    pub fn enter(&mut self) {
+        if !self.typed.is_empty() {
+            let t = std::mem::take(&mut self.typed);
+            if self.tool == Tool::Rotate && !self.sel.is_empty() {
+                if let Ok(deg) = t.trim().parse::<f64>() {
+                    let v = self.av();
+                    let c = self.sel_center();
+                    self.push_undo();
+                    let ids = self.sel.clone();
+                    self.xform(&ids, Xf::Rot(c, deg.to_radians()), &v, false);
+                    self.status = format!("Rotated {:.2}°.", deg);
+                    self.pts.clear();
+                }
+                return;
+            }
+            if let (Some(base), Some(len)) = (self.pts.last().copied(), parse_len(&t, self.doc.units)) {
+                let dir = (self.cursor - base).norm();
+                self.pending = Some(base + dir * len);
+            }
+            return;
+        }
+        if let Tool::Place(k) = self.tool {
+            if k.geo() == Geo::Poly && self.pts.len() >= 3 {
+                self.finish_poly(k);
+            }
+        }
+    }
+
+    // ---------- changing elements ----------
+    pub fn xform(&mut self, ids: &[Id], xf: Xf, v: &View, stretch: bool) {
+        let set: HashSet<Id> = ids.iter().copied().collect();
+        let f = |p: P2| match xf {
+            Xf::Move(d) => p + d,
+            Xf::Rot(c, a) => p.rot_about(c, a),
+            Xf::Mirror(a, b) => mirror_pt(p, a, b),
+        };
+        let mut old_ends: Vec<(Id, P2)> = vec![];
+        for id in ids {
+            if let Some(i) = self.doc.elems.iter().position(|e| e.id == *id) {
+                let e = self.doc.elems[i].clone();
+                if e.pinned {
+                    self.status = "Pinned elements stay where they are. Unpin first (UP).".into();
+                    continue;
+                }
+                if !e.kind.is_anno() && !v.kind.is_plan() {
+                    self.status = "Move building elements in a floor plan.".into();
+                    continue;
+                }
+                let mut n = e.clone();
+                if e.kind.geo() == Geo::Hosted {
+                    if e.host.map(|h| set.contains(&h)).unwrap_or(false) {
+                        continue;
+                    }
+                    if let (Xf::Move(d), Some((_, dir, _, _))) = (xf, self.doc.hosted_frame(&e)) {
+                        if let Some(p) = n.pts.first_mut() {
+                            p.x += d.dot(dir);
+                        }
+                    }
+                } else {
+                    if e.kind == Kind::Wall && stretch {
+                        for p in &e.pts {
+                            old_ends.push((e.level, *p));
+                        }
+                    }
+                    for p in &mut n.pts {
+                        *p = f(*p);
+                    }
+                    match xf {
+                        Xf::Rot(_, a) => n.rot += a,
+                        Xf::Mirror(a, b) => n.rot = 2.0 * (b - a).angle() - n.rot,
+                        _ => {}
+                    }
+                }
+                self.doc.elems[i] = n;
+            } else if let Some(g) = self.doc.grids.iter_mut().find(|g| g.id == *id) {
+                g.a = f(g.a);
+                g.b = f(g.b);
+            } else if let Some(l) = self.doc.levels.iter_mut().find(|l| l.id == *id) {
+                if let Xf::Move(d) = xf {
+                    if matches!(v.kind, ViewKind::Elevation | ViewKind::Section) {
+                        l.elev += d.y;
+                    }
+                }
+            } else if let Xf::Move(d) = xf {
+                for vw in &mut self.doc.views {
+                    for pl in &mut vw.placed {
+                        if pl.id == *id {
+                            pl.pos = pl.pos + d;
+                        }
+                    }
+                }
+            }
+        }
+        if let Xf::Move(d) = xf {
+            if !old_ends.is_empty() {
+                for e in &mut self.doc.elems {
+                    if e.kind == Kind::Wall && !set.contains(&e.id) && !e.pinned {
+                        let level = e.level;
+                        for p in &mut e.pts {
+                            if old_ends.iter().any(|(l, q)| *l == level && q.dist(*p) < 1e-3) {
+                                *p = *p + d;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        self.doc.levels.sort_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap());
+    }
+
+    fn next_mark(&self, k: Kind) -> String {
+        let n = self.doc.elems.iter().filter(|x| x.kind == k).filter_map(|x| x.mark.parse::<u64>().ok()).max().unwrap_or(0);
+        format!("{}", n + 1)
+    }
+    pub fn next_grid_name(&self) -> String {
+        let mut name = self.doc.grids.iter().max_by_key(|g| g.id).map(|g| next_name(&g.name)).unwrap_or_else(|| "1".into());
+        while self.doc.grids.iter().any(|g| g.name == name) {
+            name = next_name(&name);
+        }
+        name
+    }
+    pub fn next_level_name(&self) -> String {
+        let mut name = self.doc.levels.iter().max_by_key(|l| l.id).map(|l| next_name(&l.name)).unwrap_or_else(|| "Level 1".into());
+        while self.doc.levels.iter().any(|l| l.name == name) {
+            name = next_name(&name);
+        }
+        name
+    }
+    /// Copies elements (and the doors and windows they carry); returns the new ids.
+    pub fn duplicate(&mut self, ids: &[Id]) -> Vec<Id> {
+        let mut src: Vec<Element> = self.doc.elems.iter().filter(|e| ids.contains(&e.id)).cloned().collect();
+        let kids: Vec<Element> = self.doc.elems.iter().filter(|e| e.kind.geo() == Geo::Hosted && e.host.map(|h| ids.contains(&h)).unwrap_or(false) && !ids.contains(&e.id)).cloned().collect();
+        src.extend(kids);
+        let mut out = self.insert_copies(src, None);
+        let grids: Vec<Grid> = self.doc.grids.iter().filter(|g| ids.contains(&g.id)).cloned().collect();
+        for mut g in grids {
+            g.id = self.doc.new_id();
+            g.name = self.next_grid_name();
+            out.push(g.id);
+            self.doc.grids.push(g);
+        }
+        out
+    }
+    pub fn insert_copies(&mut self, src: Vec<Element>, level: Option<Id>) -> Vec<Id> {
+        let mut map = HashMap::new();
+        for e in &src {
+            map.insert(e.id, self.doc.new_id());
+        }
+        let mut out = vec![];
+        for mut e in src {
+            e.id = map[&e.id];
+            if let Some(h) = e.host {
+                if let Some(n) = map.get(&h) {
+                    e.host = Some(*n);
+                } else if self.doc.get(h).is_none() {
+                    continue;
+                }
+            }
+            if let Some(l) = level {
+                if !e.kind.is_anno() && e.kind.geo() != Geo::Hosted && e.level != l {
+                    e.level = l;
+                    if e.top.is_some() {
+                        e.top = self.doc.level_above(l).map(|x| x.id);
+                    }
+                }
+            }
+            if matches!(e.kind, Kind::Door | Kind::Window | Kind::Room) {
+                e.mark = self.next_mark(e.kind);
+            }
+            out.push(e.id);
+            self.doc.elems.push(e);
+        }
+        out
+    }
+    pub fn add_tag(&mut self, host: Id, pos: P2, view: Id) {
+        let level = self.doc.view(view).map(|v| v.level).unwrap_or(0);
+        let mut t = self.doc.make(Kind::Tag, level, None);
+        t.view = Some(view);
+        t.host = Some(host);
+        t.pts = vec![pos];
+        self.doc.elems.push(t);
+    }
+    pub fn delete_sel(&mut self) {
+        if self.sel.is_empty() {
+            self.status = "Nothing is selected.".into();
+            return;
+        }
+        let mut ids = self.sel.clone();
+        let levels: Vec<Id> = ids.iter().copied().filter(|i| self.doc.level(*i).is_some()).collect();
+        let mut drop_levels = vec![];
+        for l in levels {
+            if self.doc.elems.iter().any(|e| e.level == l && !e.kind.is_anno()) || self.doc.levels.len() - drop_levels.len() <= 1 {
+                self.status = "That level still has elements on it (or it is the only level), so it stays.".into();
+                ids.retain(|i| *i != l);
+            } else {
+                drop_levels.push(l);
+            }
+        }
+        ids.retain(|i| self.doc.view(*i).is_none());
+        if ids.is_empty() {
+            return;
+        }
+        self.push_undo();
+        for l in &drop_levels {
+            let gone: Vec<Id> = self.doc.views.iter().filter(|v| v.kind.is_plan() && v.level == *l).map(|v| v.id).collect();
+            if self.doc.views.len() > gone.len() {
+                for g in gone {
+                    self.doc.remove_view(g);
+                }
+            }
+        }
+        let n = ids.len();
+        self.doc.remove(&ids);
+        self.sel.clear();
+        self.status = format!("Deleted {} item(s).", n);
+    }
+    pub fn finish_poly(&mut self, k: Kind) {
+        let v = self.av();
+        let pts = std::mem::take(&mut self.pts);
+        if pts.len() < 3 || poly_area(&pts).abs() < 1e-6 {
+            return;
+        }
+        self.push_undo();
+        let ty = self.ty_of(k);
+        let mut e = self.doc.make(k, v.level, ty.as_deref());
+        e.pts = pts;
+        if k.is_anno() {
+            e.view = Some(v.id);
+        }
+        if self.place_structural && k == Kind::Floor {
+            e.structural = true;
+        }
+        let id = e.id;
+        self.doc.elems.push(e);
+        self.sel = vec![id];
+        self.status = format!("Added to {}. {}", k.label(), self.prompt());
+    }
+
+    // ---------- commands ----------
+    pub fn cmd(&mut self, id: &str, ctx: &egui::Context) {
+        use Kind::*;
+        let place: Option<(Kind, Option<&str>)> = match id {
+            "wall" => Some((Wall, None)),
+            "struct_wall" => Some((Wall, Some("Structural Wall 250 mm"))),
+            "door" => Some((Door, None)),
+            "window" => Some((Window, None)),
+            "component" => Some((Furniture, None)),
+            "column" => Some((Column, None)),
+            "roof" => Some((Roof, None)),
+            "ceiling" => Some((Ceiling, None)),
+            "floor" => Some((Floor, None)),
+            "struct_floor" => Some((Floor, Some("Generic Floor 300 mm"))),
+            "found_slab" => Some((Floor, Some("Foundation Slab 300 mm"))),
+            "curtain_wall" => Some((CurtainWall, None)),
+            "railing" => Some((Railing, None)),
+            "ramp" => Some((Ramp, None)),
+            "stair" => Some((Stair, None)),
+            "model_text" => Some((ModelText, None)),
+            "model_line" => Some((ModelLine, None)),
+            "room" => Some((Room, None)),
+            "room_sep" => Some((RoomSep, None)),
+            "shaft" => Some((Shaft, None)),
+            "ref_plane" => Some((RefPlane, None)),
+            "beam" => Some((Beam, None)),
+            "struct_column" => Some((StructColumn, None)),
+            "brace" => Some((Brace, None)),
+            "found_isolated" => Some((Foundation, None)),
+            "found_wall" => Some((WallFooting, None)),
+            "duct" => Some((Duct, None)),
+            "air_terminal" => Some((AirTerminal, None)),
+            "mech_equipment" => Some((MechEquip, None)),
+            "pipe" => Some((Pipe, None)),
+            "plumbing_fixture" => Some((Plumbing, None)),
+            "sprinkler" => Some((Sprinkler, None)),
+            "cable_tray" => Some((CableTray, None)),
+            "conduit" => Some((Conduit, None)),
+            "light_fixture" => Some((Light, None)),
+            "elec_fixture" => Some((ElecFixture, None)),
+            "elec_equipment" => Some((ElecEquip, None)),
+            "dim_aligned" | "dim_linear" => Some((Dim, None)),
+            "dim_angular" => Some((AngDim, None)),
+            "spot_elev" => Some((SpotElev, None)),
+            "detail_line" => Some((DetailLine, None)),
+            "filled_region" => Some((Region, None)),
+            "masking_region" => Some((Mask, None)),
+            "rev_cloud" => Some((Cloud, None)),
+            "text" => Some((Text, None)),
+            "toposolid" => Some((Topo, None)),
+            "property_line" => Some((PropertyLine, None)),
+            "site_component" => Some((SiteComp, Some("Tree 4 m"))),
+            "parking" => Some((SiteComp, Some("Parking Space 2500 x 5000"))),
+            "section" => Some((SectionMark, None)),
+            _ => None,
+        };
+        if let Some((k, ty)) = place {
+            self.linear_dim = id == "dim_linear";
+            self.place_structural = matches!(id, "struct_wall" | "struct_floor" | "found_slab");
+            if let Some(t) = ty {
+                self.cur_type.insert(k, t.to_string());
+            }
+            self.set_tool(Tool::Place(k));
+            self.tool_cmd = id.to_string();
+            return;
+        }
+        let tool = match id {
+            "modify" => Some(Tool::Select),
+            "level" => Some(Tool::Level),
+            "grid" => Some(Tool::Grid),
+            "tag" => Some(Tool::Tag(None)),
+            "tag_room" => Some(Tool::Tag(Some(Room))),
+            "move" => Some(Tool::Move),
+            "copy" => Some(Tool::Copy),
+            "rotate" => Some(Tool::Rotate),
+            "mirror" => Some(Tool::Mirror),
+            "array" => Some(Tool::Array),
+            "offset" => Some(Tool::Offset),
+            "trim" => Some(Tool::Trim),
+            "split" => Some(Tool::Split),
+            "align" => Some(Tool::Align),
+            "measure" => Some(Tool::Measure),
+            "match_type" => Some(Tool::Match),
+            _ => None,
+        };
+        if let Some(t) = tool {
+            self.set_tool(t);
+            if t != Tool::Select {
+                self.tool_cmd = id.to_string();
+            }
+            return;
+        }
+        let v = self.av();
+        match id {
+            "undo" => self.do_undo(),
+            "redo" => self.do_redo(),
+            "new" => self.ask_discard(0),
+            "new_imperial" => self.ask_discard(1),
+            "open" => self.ask_discard(2),
+            "open_sample" => self.ask_discard(3),
+            "save" => self.save(false),
+            "save_as" => self.save(true),
+            "export_dxf" => self.export("dxf", ctx),
+            "export_svg" => self.export("svg", ctx),
+            "export_obj" => self.export("obj", ctx),
+            "export_csv" => self.export("csv", ctx),
+            "export_png" => self.export("png", ctx),
+            "import_dxf" => self.import_dxf(),
+            "exit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            "delete" => self.delete_sel(),
+            "pin" | "unpin" => {
+                if !self.sel.is_empty() {
+                    self.push_undo();
+                    for i in self.sel.clone() {
+                        if let Some(e) = self.doc.get_mut(i) {
+                            e.pinned = id == "pin";
+                        }
+                    }
+                    self.status = if id == "pin" { "Pinned.".into() } else { "Unpinned.".into() };
+                }
+            }
+            "demolish" => {
+                if !self.sel.is_empty() {
+                    self.push_undo();
+                    for i in self.sel.clone() {
+                        if let Some(e) = self.doc.get_mut(i) {
+                            e.demolished = !e.demolished;
+                        }
+                    }
+                    self.status = "Changed the demolished mark on the selection (shown dashed).".into();
+                }
+            }
+            "cut" | "copy_clip" => {
+                let ids = self.sel.clone();
+                self.clip = self.doc.elems.iter().filter(|e| ids.contains(&e.id) || (e.kind.geo() == Geo::Hosted && e.host.map(|h| ids.contains(&h)).unwrap_or(false))).cloned().collect();
+                self.status = format!("Copied {} element(s).", self.clip.len());
+                if id == "cut" {
+                    self.delete_sel();
+                }
+            }
+            "paste" | "paste_same" => {
+                if self.clip.is_empty() {
+                    self.status = "Nothing has been copied yet.".into();
+                } else {
+                    self.push_undo();
+                    let level = if v.kind.is_plan() { Some(v.level) } else { None };
+                    let mut src = self.clip.clone();
+                    for e in &mut src {
+                        if e.kind.is_anno() {
+                            e.view = Some(v.id);
+                        }
+                    }
+                    let new = self.insert_copies(src, level);
+                    if id == "paste" {
+                        let d = if self.doc.units == UnitSys::Metric { mm(1000.0) } else { 3.0 };
+                        let pv = View { kind: ViewKind::Plan, ..Default::default() };
+                        self.xform(&new, Xf::Move(p2(d, -d)), &pv, false);
+                    }
+                    self.status = format!("Pasted {} element(s). Drag them where they belong.", new.len());
+                    self.sel = new;
+                    self.set_tool(Tool::Select);
+                }
+            }
+            "create_similar" => {
+                if let Some(e) = self.sel.first().and_then(|i| self.doc.get(*i)).cloned() {
+                    self.cur_type.insert(e.kind, e.ty.clone());
+                    self.sel.clear();
+                    if e.kind == Tag {
+                        self.set_tool(Tool::Tag(None));
+                    } else {
+                        self.set_tool(Tool::Place(e.kind));
+                    }
+                } else if self.sel.iter().any(|i| self.doc.grids.iter().any(|g| g.id == *i)) {
+                    self.set_tool(Tool::Grid);
+                } else if self.sel.iter().any(|i| self.doc.level(*i).is_some()) {
+                    self.set_tool(Tool::Level);
+                } else {
+                    self.status = "Select an element first.".into();
+                }
+            }
+            "hide_elem" => {
+                if !self.sel.is_empty() {
+                    self.push_undo();
+                    let ids = self.sel.clone();
+                    if let Some(vw) = self.doc.view_mut(self.active) {
+                        vw.hidden_elems.extend(ids);
+                    }
+                    self.sel.clear();
+                    self.status = "Hidden in this view. Use Reveal Hidden at the bottom of the view to see it again.".into();
+                }
+            }
+            "hide_cat" => {
+                let kinds: Vec<Kind> = self.sel.iter().filter_map(|i| self.doc.get(*i)).map(|e| e.kind).collect();
+                if !kinds.is_empty() {
+                    self.push_undo();
+                    if let Some(vw) = self.doc.view_mut(self.active) {
+                        vw.hidden_kinds.extend(kinds);
+                    }
+                    self.sel.clear();
+                }
+            }
+            "isolate" => {
+                if !self.sel.is_empty() {
+                    self.hides.entry(self.active).or_default().isolate = self.sel.clone();
+                    self.status = "Showing only the selection. Reset Temporary brings everything back.".into();
+                }
+            }
+            "temp_hide" => {
+                if !self.sel.is_empty() {
+                    let ids = self.sel.clone();
+                    self.hides.entry(self.active).or_default().temp_hide.extend(ids);
+                    self.sel.clear();
+                }
+            }
+            "reset_hide" => {
+                let reveal = self.hides.get(&self.active).map(|h| h.reveal).unwrap_or(false);
+                self.hides.insert(self.active, Hide { reveal, ..Default::default() });
+            }
+            "unhide_all" => {
+                self.push_undo();
+                if let Some(vw) = self.doc.view_mut(self.active) {
+                    vw.hidden_elems.clear();
+                    vw.hidden_kinds.clear();
+                }
+            }
+            "reveal" => {
+                let h = self.hides.entry(self.active).or_default();
+                h.reveal = !h.reveal;
+            }
+            "thin_lines" => self.thin = !self.thin,
+            "zoom_fit" => {
+                self.cams.remove(&self.active);
+            }
+            "toggle_props" => self.show_props = !self.show_props,
+            "toggle_browser" => self.show_browser = !self.show_browser,
+            "close_inactive" => self.open.retain(|i| *i == self.active),
+            "view3d" => {
+                let found = self.doc.views.iter().find(|x| x.kind == ViewKind::ThreeD).map(|x| x.id);
+                let vid = match found {
+                    Some(i) => i,
+                    None => {
+                        self.push_undo();
+                        let i = self.doc.new_id();
+                        let scale = self.doc.default_scale();
+                        self.doc.views.push(View { id: i, kind: ViewKind::ThreeD, name: "{3D}".into(), scale, style: 2, ..Default::default() });
+                        i
+                    }
+                };
+                self.open_view(vid);
+            }
+            "plan_view" => {
+                self.push_undo();
+                let mut n = 0;
+                for l in self.doc.levels.clone() {
+                    for kind in [ViewKind::Plan, ViewKind::Ceiling] {
+                        if !self.doc.views.iter().any(|x| x.kind == kind && x.level == l.id) {
+                            let i = self.doc.new_id();
+                            let scale = self.doc.default_scale();
+                            self.doc.views.push(View { id: i, kind, name: l.name.clone(), level: l.id, scale, ..Default::default() });
+                            n += 1;
+                        }
+                    }
+                }
+                self.status = format!("Made {} plan view(s). Every level now has a floor plan and a ceiling plan.", n);
+            }
+            "drafting_view" | "legend" => {
+                self.push_undo();
+                let kind = if id == "legend" { ViewKind::Legend } else { ViewKind::Drafting };
+                let n = self.doc.views.iter().filter(|x| x.kind == kind).count() + 1;
+                let i = self.doc.new_id();
+                let name = format!("{} {}", if id == "legend" { "Legend" } else { "Drafting" }, n);
+                self.doc.views.push(View { id: i, kind, name, scale: if id == "legend" { 50.0 } else { 20.0 }, detail: 1, ..Default::default() });
+                self.open_view(i);
+            }
+            "dup_view" => {
+                self.push_undo();
+                let mut c = v.clone();
+                c.id = self.doc.new_id();
+                c.name = format!("{} Copy", v.name);
+                c.src = None;
+                if c.kind == ViewKind::Section {
+                    if let Some(m) = v.src.and_then(|s| self.doc.get(s)).cloned() {
+                        let mut m2 = m;
+                        m2.id = self.doc.new_id();
+                        c.src = Some(m2.id);
+                        self.doc.elems.push(m2);
+                    }
+                }
+                for p in &mut c.placed {
+                    p.id = self.doc.new_id();
+                }
+                let i = c.id;
+                self.doc.views.push(c);
+                self.open_view(i);
+            }
+            "new_sheet" => {
+                self.push_undo();
+                let last = self.doc.views.iter().filter(|x| x.kind == ViewKind::Sheet).map(|x| x.sheet_no.clone()).max().unwrap_or_else(|| "A100".into());
+                let i = self.doc.new_id();
+                self.doc.views.push(View { id: i, kind: ViewKind::Sheet, name: "Unnamed".into(), sheet_no: next_name(&last), scale: 1.0, ..Default::default() });
+                self.open_view(i);
+            }
+            "place_view" => {
+                if v.kind == ViewKind::Sheet {
+                    self.dlg = Dlg::PlaceView;
+                } else {
+                    self.status = "Open a sheet first, then choose Place View.".into();
+                }
+            }
+            "schedule" => self.dlg = Dlg::NewSchedule,
+            "takeoff" => {
+                self.push_undo();
+                let i = self.doc.new_id();
+                let n = self.doc.views.iter().filter(|x| x.takeoff).count();
+                let name = if n == 0 { "Material Takeoff".to_string() } else { format!("Material Takeoff {}", n + 1) };
+                self.doc.views.push(View { id: i, kind: ViewKind::Schedule, name, takeoff: true, ..Default::default() });
+                self.open_view(i);
+            }
+            "tag_all" => {
+                if !v.kind.is_plan() {
+                    self.status = "Tag All works in a plan view.".into();
+                } else {
+                    self.push_undo();
+                    let tagged: HashSet<Id> = self.doc.elems.iter().filter(|e| e.kind == Tag && e.view == Some(v.id)).filter_map(|e| e.host).collect();
+                    let todo: Vec<(Id, P2)> = self
+                        .doc
+                        .elems
+                        .iter()
+                        .filter(|e| matches!(e.kind, Door | Window | Room) && !tagged.contains(&e.id))
+                        .filter(|e| match e.kind {
+                            Room => e.level == v.level,
+                            _ => e.host.and_then(|h| self.doc.get(h)).map(|h| h.level == v.level).unwrap_or(false),
+                        })
+                        .map(|e| (e.id, self.loc_of(e)))
+                        .collect();
+                    let n = todo.len();
+                    for (h, p) in todo {
+                        self.add_tag(h, p, v.id);
+                    }
+                    self.status = format!("Added {} tag(s).", n);
+                }
+            }
+            "warnings" => self.dlg = Dlg::Warnings,
+            "interference" => {
+                self.clashes = interference(&self.doc);
+                self.dlg = Dlg::Interference;
+            }
+            "visibility" => self.dlg = Dlg::Visibility,
+            "materials" => self.dlg = Dlg::Materials,
+            "snaps" => {
+                let u = self.doc.units;
+                self.snap_len_text = self.doc.snaps.len_steps.iter().map(|s| fmt_len(*s, u)).collect::<Vec<_>>().join(" ; ");
+                self.snap_ang_text = self.doc.snaps.ang_steps.iter().map(|s| format!("{:.3}", s.to_degrees())).collect::<Vec<_>>().join(" ; ");
+                self.dlg = Dlg::Snaps;
+            }
+            "project_info" => self.dlg = Dlg::Info,
+            "project_units" => self.dlg = Dlg::Units,
+            "shortcuts" => self.dlg = Dlg::Shortcuts,
+            "about" => self.dlg = Dlg::About,
+            "ids_of_selection" => self.dlg = Dlg::Ids,
+            "select_by_id" => {
+                self.text_buf.clear();
+                self.dlg = Dlg::SelectId;
+            }
+            "type_props" => {
+                let k = self.sel.first().and_then(|i| self.doc.get(*i)).map(|e| (e.kind, e.ty.clone())).or_else(|| match self.tool {
+                    Tool::Place(k) => self.ty_of(k).map(|t| (k, t)),
+                    _ => None,
+                });
+                match k {
+                    Some((k, t)) if self.doc.find_type(k, &t).is_some() => {
+                        self.type_kind = k;
+                        self.type_name = t;
+                        self.dlg = Dlg::TypeProps;
+                    }
+                    _ => {
+                        self.type_kind = Kind::Wall;
+                        self.type_name = self.ty_of(Kind::Wall).unwrap_or_default();
+                        self.dlg = Dlg::TypeProps;
+                    }
+                }
+            }
+            "purge" => {
+                self.push_undo();
+                let before = self.doc.types.len();
+                let used: HashSet<(Kind, String)> = self.doc.elems.iter().map(|e| (e.kind, e.ty.clone())).collect();
+                let mut kept: HashSet<Kind> = HashSet::new();
+                let mut out = vec![];
+                for t in self.doc.types.clone() {
+                    if used.contains(&(t.kind, t.name.clone())) {
+                        kept.insert(t.kind);
+                        out.push(t);
+                    }
+                }
+                for t in self.doc.types.clone() {
+                    if !kept.contains(&t.kind) {
+                        kept.insert(t.kind);
+                        out.push(t);
+                    }
+                }
+                self.doc.types = out;
+                self.status = format!("Removed {} unused type(s). One type of each kind is always kept.", before - self.doc.types.len());
+            }
+            other => self.status = format!("\"{}\" is not built yet in this version.", other),
+        }
+    }
+
+    // ---------- files ----------
+    fn ask_discard(&mut self, action: u8) {
+        if self.dirty {
+            self.dlg = Dlg::Discard(action);
+        } else {
+            self.run_file_action(action);
+        }
+    }
+    pub fn run_file_action(&mut self, action: u8) {
+        match action {
+            0 => self.load_doc(Doc::new(UnitSys::Metric), None),
+            1 => self.load_doc(Doc::new(UnitSys::Imperial), None),
+            2 => self.open_file(),
+            _ => self.load_doc(Doc::sample(), None),
+        }
+    }
+    pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
+        self.doc = doc;
+        self.undo.clear();
+        self.redo.clear();
+        self.sel.clear();
+        self.cams.clear();
+        self.hides.clear();
+        self.cur_type.clear();
+        self.path = path;
+        self.dirty = false;
+        self.open_defaults();
+        self.set_tool(Tool::Select);
+        self.status = "Ready".into();
+    }
+    fn open_file(&mut self) {
+        if self.shot.is_some() {
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new().add_filter("Atrium project", &["atrium", "json"]).pick_file() else { return };
+        match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Doc>(&s).map_err(|e| e.to_string())) {
+            Ok(doc) if !doc.views.is_empty() && !doc.levels.is_empty() => {
+                self.load_doc(doc, Some(path.clone()));
+                self.status = format!("Opened {}", path.display());
+            }
+            Ok(_) => self.status = "That file has no levels or views, so it was not opened.".into(),
+            Err(e) => self.status = format!("Could not open that file: {}", e),
+        }
+    }
+    pub fn save(&mut self, as_new: bool) {
+        if self.shot.is_some() {
+            return;
+        }
+        let path = if as_new || self.path.is_none() {
+            rfd::FileDialog::new().add_filter("Atrium project", &["atrium"]).set_file_name(format!("{}.atrium", clean_file_name(&self.doc.info.name))).save_file()
+        } else {
+            self.path.clone()
+        };
+        let Some(path) = path else { return };
+        match serde_json::to_string_pretty(&self.doc) {
+            Ok(s) => match std::fs::write(&path, s) {
+                Ok(_) => {
+                    self.status = format!("Saved {}", path.display());
+                    self.path = Some(path);
+                    self.dirty = false;
+                }
+                Err(e) => self.status = format!("Could not save: {}", e),
+            },
+            Err(e) => self.status = format!("Could not save: {}", e),
+        }
+    }
+    fn export(&mut self, what: &str, ctx: &egui::Context) {
+        if self.shot.is_some() {
+            return;
+        }
+        let v = self.av();
+        if what == "csv" && v.kind != ViewKind::Schedule {
+            self.status = "Open a schedule first, then export it as a table.".into();
+            return;
+        }
+        let (ext, label, base) = match what {
+            "dxf" => ("dxf", "DXF drawing", v.name.clone()),
+            "svg" => ("svg", "SVG drawing", v.name.clone()),
+            "obj" => ("obj", "OBJ 3D model", self.doc.info.name.clone()),
+            "csv" => ("csv", "Table (CSV)", v.name.clone()),
+            _ => ("png", "PNG image", v.name.clone()),
+        };
+        let Some(path) = rfd::FileDialog::new().add_filter(label, &[ext]).set_file_name(format!("{}.{}", clean_file_name(&base), ext)).save_file() else { return };
+        let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
+        let data = match what {
+            "dxf" => export::dxf(&view_prims(&self.doc, &v, &hide), self.doc.units),
+            "svg" => export::svg(&view_prims(&self.doc, &v, &hide), self.doc.units),
+            "obj" => export::obj(&self.doc),
+            "csv" => {
+                let (h, r) = self.doc.schedule(&v);
+                export::csv(&h, &r)
+            }
+            _ => {
+                self.img_export = Some(path);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+                return;
+            }
+        };
+        match std::fs::write(&path, data) {
+            Ok(_) => self.status = format!("Exported {}", path.display()),
+            Err(e) => self.status = format!("Could not export: {}", e),
+        }
+    }
+    fn import_dxf(&mut self) {
+        if self.shot.is_some() {
+            return;
+        }
+        let v = self.av();
+        if matches!(v.kind, ViewKind::ThreeD | ViewKind::Schedule) {
+            self.status = "Open a plan, drafting view or sheet to bring lines into.".into();
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new().add_filter("DXF drawing", &["dxf"]).pick_file() else { return };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let lines = export::import_dxf(&text, self.doc.units);
+                if lines.is_empty() {
+                    self.status = "No lines were found in that drawing.".into();
+                    return;
+                }
+                self.push_undo();
+                let n = lines.len();
+                for (a, b) in lines {
+                    let mut e = self.doc.make(Kind::DetailLine, v.level, None);
+                    e.view = Some(v.id);
+                    e.pts = vec![a, b];
+                    self.doc.elems.push(e);
+                }
+                self.cams.remove(&v.id);
+                self.status = format!("Brought in {} line(s) as detail lines.", n);
+            }
+            Err(e) => self.status = format!("Could not read that file: {}", e),
+        }
+    }
+
+    // ---------- keyboard ----------
+    fn keys(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() || self.dlg != Dlg::None {
+            return;
+        }
+        let events = ctx.input(|i| i.events.clone());
+        for ev in events {
+            match ev {
+                egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                    if modifiers.command {
+                        match key {
+                            egui::Key::Z if modifiers.shift => self.do_redo(),
+                            egui::Key::Z => self.do_undo(),
+                            egui::Key::Y => self.do_redo(),
+                            egui::Key::S => self.save(modifiers.shift),
+                            egui::Key::O => self.cmd("open", ctx),
+                            egui::Key::N => self.cmd("new", ctx),
+                            egui::Key::A => {
+                                let v = self.av();
+                                let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
+                                let mut ids: Vec<Id> = view_prims(&self.doc, &v, &hide).iter().map(|p| p.id).filter(|i| *i != 0 && self.doc.get(*i).is_some()).collect();
+                                ids.sort();
+                                ids.dedup();
+                                self.sel = ids;
+                            }
+                            _ => {}
+                        }
+                        continue;
+                    }
+                    match key {
+                        egui::Key::Escape => self.escape(),
+                        egui::Key::Enter => self.enter(),
+                        egui::Key::Delete => self.delete_sel(),
+                        egui::Key::Backspace => {
+                            if self.typed.pop().is_none() {
+                                self.keybuf.pop();
+                            }
+                        }
+                        egui::Key::Space if self.typed.is_empty() => self.space(),
+                        _ => {}
+                    }
+                }
+                egui::Event::Text(t) => {
+                    for ch in t.chars() {
+                        let typing_ok = !self.pts.is_empty() || self.tool == Tool::Rotate;
+                        if ch.is_ascii_alphabetic() && self.typed.is_empty() {
+                            self.keybuf.push(ch.to_ascii_uppercase());
+                            if self.keybuf.len() >= 2 {
+                                let k = std::mem::take(&mut self.keybuf);
+                                if let Some((_, id)) = crate::catalog::KEYS.iter().find(|(s, _)| *s == k) {
+                                    self.cmd(id, ctx);
+                                } else {
+                                    self.status = format!("No command uses the keys {}.", k);
+                                }
+                            }
+                        } else if typing_ok && (ch.is_ascii_digit() || ".'\"/-".contains(ch) || (ch == ' ' && !self.typed.is_empty())) {
+                            self.typed.push(ch);
+                            self.keybuf.clear();
+                        }
+                    }
+                }
+                egui::Event::Copy => self.cmd("copy_clip", ctx),
+                egui::Event::Cut => self.cmd("cut", ctx),
+                egui::Event::Paste(_) => self.cmd("paste", ctx),
+                _ => {}
+            }
+        }
+    }
+    fn space(&mut self) {
+        match self.tool {
+            Tool::Place(k) if k.geo() == Geo::Point => self.place_rot = (self.place_rot + 90.0) % 360.0,
+            Tool::Select => {
+                // flip selected doors and windows, like pressing the flip arrows
+                let ids: Vec<Id> = self.sel.iter().copied().filter(|i| self.doc.get(*i).map(|e| e.kind.geo() == Geo::Hosted).unwrap_or(false)).collect();
+                if !ids.is_empty() {
+                    self.push_undo();
+                    for i in ids {
+                        if let Some(e) = self.doc.get_mut(i) {
+                            if e.flip2 {
+                                e.flip = !e.flip;
+                            }
+                            e.flip2 = !e.flip2;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ---------- pictures of the window ----------
+    fn shots(&mut self, ctx: &egui::Context) {
+        let img = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(path) = self.shot.clone() {
+            ctx.request_repaint();
+            if self.frame == 115 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+            }
+            if let Some(img) = &img {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = image::save_buffer(&path, img.as_raw(), img.size[0] as u32, img.size[1] as u32, image::ExtendedColorType::Rgba8);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if self.frame > 900 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
+        if let (Some(img), Some(path)) = (img, self.img_export.take()) {
+            let part = img.region(&self.canvas_rect, Some(ctx.pixels_per_point()));
+            match image::save_buffer(&path, part.as_raw(), part.size[0] as u32, part.size[1] as u32, image::ExtendedColorType::Rgba8) {
+                Ok(_) => self.status = format!("Exported {}", path.display()),
+                Err(e) => self.status = format!("Could not export the image: {}", e),
+            }
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.frame += 1;
+        self.fix_views();
+        self.shots(ctx);
+        self.keys(ctx);
+        self.top_bars(ctx);
+        self.status_bar(ctx);
+        self.left_dock(ctx);
+        self.view_tabs(ctx);
+        self.view_bar(ctx);
+        self.canvas(ctx);
+        self.dialogs(ctx);
+        self.fix_views();
+        let v = self.av();
+        let title = format!("Atrium - {}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.group().trim_end_matches('s'), v.name);
+        if title != self.last_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.last_title = title;
+        }
+    }
+}

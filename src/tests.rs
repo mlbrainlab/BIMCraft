@@ -1,0 +1,106 @@
+//! Checks of the building model's own rules, run with `cargo test`.
+use crate::export;
+use crate::geom::*;
+use crate::model::*;
+use crate::render::*;
+use crate::units::*;
+
+#[test]
+fn sample_rooms_are_enclosed_with_sensible_areas() {
+    let d = Doc::sample();
+    let rooms: Vec<&Element> = d.elems.iter().filter(|e| e.kind == Kind::Room).collect();
+    assert_eq!(rooms.len(), 3);
+    let mut total = 0.0;
+    for r in &rooms {
+        let poly = d.room_poly(r).unwrap_or_else(|| panic!("room {} is not enclosed", r.text));
+        let m2 = poly_area(&poly).abs() * 0.09290304;
+        assert!(m2 > 10.0 && m2 < 60.0, "room {} has area {}", r.text, m2);
+        total += m2;
+    }
+    // 12 x 8 m outside, minus 300 mm outer walls and 100 mm partitions
+    assert!(total > 80.0 && total < 96.0, "total {}", total);
+    assert!(d.warnings().is_empty(), "{:?}", d.warnings());
+}
+
+#[test]
+fn stair_follows_riser_rule() {
+    let d = Doc::sample();
+    let s = d.elems.iter().find(|e| e.kind == Kind::Stair).unwrap();
+    let c = d.stair_calc(s);
+    // 3000 mm at most 180 mm per riser: 17 risers
+    assert_eq!(c.n, 17);
+    assert!(c.riser <= mm(180.0) + 1e-9);
+    assert!((c.run - mm(280.0) * 16.0).abs() < 1e-6);
+}
+
+#[test]
+fn ramp_rules_warn() {
+    let mut d = Doc::new(UnitSys::Metric);
+    let l1 = d.levels[0].id;
+    let mut r = d.make(Kind::Ramp, l1, None);
+    r.pts = vec![p2(0.0, 0.0), p2(mm(6000.0), 0.0)];
+    assert!((r.h - mm(150.0)).abs() < 1e-9);
+    d.elems.push(r);
+    // 4000 mm rise over 6000 mm is far steeper than 1:12
+    assert!(d.warnings().iter().any(|w| w.0.contains("1 : 12")));
+}
+
+#[test]
+fn defaults_from_the_sheet() {
+    let m = Doc::new(UnitSys::Metric);
+    assert_eq!(m.default_scale(), 100.0);
+    assert_eq!(m.snaps.len_steps.len(), 4);
+    assert!((m.snaps.len_steps[0] - mm(1000.0)).abs() < 1e-9);
+    assert_eq!(m.snaps.ang_steps.len(), 5);
+    let i = Doc::new(UnitSys::Imperial);
+    assert_eq!(i.default_scale(), 96.0);
+    assert_eq!(i.snaps.len_steps, vec![4.0, 0.5, 1.0 / 12.0, 1.0 / 48.0]);
+    assert!(i.types.iter().any(|t| t.kind == Kind::Railing && (t.h - 3.0).abs() < 1e-9));
+    assert_eq!(m.types.iter().filter(|t| t.kind == Kind::Stair).count(), 3);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 100.0), 0);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 50.0), 1);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 10.0), 2);
+}
+
+#[test]
+fn every_view_draws_and_exports() {
+    let d = Doc::sample();
+    for v in &d.views {
+        let prims = view_prims(&d, v, &Hide::default());
+        if !matches!(v.kind, ViewKind::Ceiling) {
+            assert!(!prims.is_empty(), "view {} is empty", v.name);
+        }
+        let dxf = export::dxf(&prims, d.units);
+        assert!(dxf.ends_with("EOF\n"));
+        let svg = export::svg(&prims, d.units);
+        assert!(svg.contains("<svg"));
+    }
+    assert!(export::obj(&d).lines().filter(|l| l.starts_with("f ")).count() > 100);
+    let roof = d.elems.iter().find(|e| e.kind == Kind::Roof).unwrap();
+    assert_eq!(roof_parts(roof).len(), 4);
+    let back = export::import_dxf("0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1000\n21\n0\n0\nEOF\n", UnitSys::Metric);
+    assert_eq!(back.len(), 1);
+    assert!((back[0].1.x - mm(1000.0)).abs() < 1e-9);
+}
+
+#[test]
+fn schedules_and_save_round_trip() {
+    let d = Doc::sample();
+    let doors = d.views.iter().find(|v| v.name == "Door Schedule").unwrap();
+    let (head, rows) = d.schedule(doors);
+    assert_eq!(head[0], "Mark");
+    assert_eq!(rows.len(), 3);
+    let text = serde_json::to_string(&d).unwrap();
+    let back: Doc = serde_json::from_str(&text).unwrap();
+    assert!(back == d);
+}
+
+#[test]
+fn lengths_format_and_parse() {
+    assert_eq!(fmt_len(mm(1200.0), UnitSys::Metric), "1200");
+    assert_eq!(fmt_len(10.5417, UnitSys::Imperial), "10' - 6 1/2\"");
+    assert!((parse_len("10' 6 1/2\"", UnitSys::Imperial).unwrap() - 10.541666).abs() < 1e-4);
+    assert!((parse_len("2.5m", UnitSys::Metric).unwrap() - mm(2500.0)).abs() < 1e-9);
+    assert_eq!(crate::app::next_name("Level 2"), "Level 3");
+    assert_eq!(crate::app::next_name("A"), "B");
+}

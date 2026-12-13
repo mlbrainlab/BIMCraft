@@ -1,0 +1,1143 @@
+//! The building model: levels, grids, elements, types, views, and the numbers derived from them.
+use crate::geom::*;
+use crate::units::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+pub type Id = u64;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, PartialOrd, Ord)]
+pub enum Kind {
+    Wall,
+    CurtainWall,
+    Door,
+    Window,
+    Floor,
+    Roof,
+    Ceiling,
+    Column,
+    StructColumn,
+    Beam,
+    Brace,
+    Foundation,
+    WallFooting,
+    Stair,
+    Ramp,
+    Railing,
+    Room,
+    RoomSep,
+    Furniture,
+    Plumbing,
+    MechEquip,
+    AirTerminal,
+    Sprinkler,
+    Light,
+    ElecFixture,
+    ElecEquip,
+    Duct,
+    Pipe,
+    CableTray,
+    Conduit,
+    Shaft,
+    Topo,
+    PropertyLine,
+    SiteComp,
+    ModelLine,
+    ModelText,
+    RefPlane,
+    SectionMark,
+    Text,
+    DetailLine,
+    Dim,
+    AngDim,
+    SpotElev,
+    Tag,
+    Region,
+    Mask,
+    Cloud,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Geo {
+    Line,
+    Poly,
+    Point,
+    Hosted,
+    Dim,
+    Tag,
+}
+
+pub const ALL_KINDS: &[Kind] = &[
+    Kind::Wall, Kind::CurtainWall, Kind::Door, Kind::Window, Kind::Floor, Kind::Roof, Kind::Ceiling, Kind::Column,
+    Kind::StructColumn, Kind::Beam, Kind::Brace, Kind::Foundation, Kind::WallFooting, Kind::Stair, Kind::Ramp,
+    Kind::Railing, Kind::Room, Kind::RoomSep, Kind::Furniture, Kind::Plumbing, Kind::MechEquip, Kind::AirTerminal,
+    Kind::Sprinkler, Kind::Light, Kind::ElecFixture, Kind::ElecEquip, Kind::Duct, Kind::Pipe, Kind::CableTray,
+    Kind::Conduit, Kind::Shaft, Kind::Topo, Kind::PropertyLine, Kind::SiteComp, Kind::ModelLine, Kind::ModelText,
+    Kind::RefPlane, Kind::SectionMark, Kind::Text, Kind::DetailLine, Kind::Dim, Kind::AngDim, Kind::SpotElev, Kind::Tag,
+    Kind::Region, Kind::Mask, Kind::Cloud,
+];
+
+impl Kind {
+    pub fn geo(self) -> Geo {
+        use Kind::*;
+        match self {
+            Wall | CurtainWall | Beam | Brace | WallFooting | Stair | Ramp | Railing | RoomSep | Duct | Pipe | CableTray
+            | Conduit | PropertyLine | ModelLine | RefPlane | SectionMark | DetailLine => Geo::Line,
+            Floor | Roof | Ceiling | Shaft | Topo | Region | Mask | Cloud => Geo::Poly,
+            Door | Window => Geo::Hosted,
+            Dim | AngDim => Geo::Dim,
+            Tag => Geo::Tag,
+            _ => Geo::Point,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        use Kind::*;
+        match self {
+            Wall => "Walls",
+            CurtainWall => "Curtain Walls",
+            Door => "Doors",
+            Window => "Windows",
+            Floor => "Floors",
+            Roof => "Roofs",
+            Ceiling => "Ceilings",
+            Column => "Columns",
+            StructColumn => "Structural Columns",
+            Beam => "Structural Framing",
+            Brace => "Braces",
+            Foundation => "Structural Foundations",
+            WallFooting => "Wall Foundations",
+            Stair => "Stairs",
+            Ramp => "Ramps",
+            Railing => "Railings",
+            Room => "Rooms",
+            RoomSep => "Room Separation Lines",
+            Furniture => "Furniture",
+            Plumbing => "Plumbing Fixtures",
+            MechEquip => "Mechanical Equipment",
+            AirTerminal => "Air Terminals",
+            Sprinkler => "Sprinklers",
+            Light => "Lighting Fixtures",
+            ElecFixture => "Electrical Fixtures",
+            ElecEquip => "Electrical Equipment",
+            Duct => "Ducts",
+            Pipe => "Pipes",
+            CableTray => "Cable Trays",
+            Conduit => "Conduits",
+            Shaft => "Shaft Openings",
+            Topo => "Ground (Toposolid)",
+            PropertyLine => "Property Lines",
+            SiteComp => "Site Components",
+            ModelLine => "Model Lines",
+            ModelText => "Model Text",
+            RefPlane => "Reference Planes",
+            SectionMark => "Sections",
+            Text => "Text Notes",
+            DetailLine => "Detail Lines",
+            Dim => "Dimensions",
+            AngDim => "Angular Dimensions",
+            SpotElev => "Spot Elevations",
+            Tag => "Tags",
+            Region => "Filled Regions",
+            Mask => "Masking Regions",
+            Cloud => "Revision Clouds",
+        }
+    }
+    /// Belongs to one drawing only (notes, dimensions, tags).
+    pub fn is_anno(self) -> bool {
+        use Kind::*;
+        matches!(self, Text | DetailLine | Dim | AngDim | SpotElev | Tag | Region | Mask | Cloud)
+    }
+    pub fn color(self) -> [u8; 3] {
+        use Kind::*;
+        match self {
+            Wall => [226, 222, 212],
+            CurtainWall | Window => [150, 200, 230],
+            Door => [150, 110, 70],
+            Floor => [200, 200, 196],
+            Roof => [170, 96, 80],
+            Ceiling => [235, 235, 235],
+            Column | StructColumn | Foundation | WallFooting => [170, 170, 172],
+            Beam | Brace => [120, 130, 150],
+            Stair | Ramp => [205, 190, 160],
+            Railing => [90, 90, 96],
+            Furniture => [190, 150, 105],
+            Plumbing => [240, 240, 245],
+            MechEquip | AirTerminal => [120, 170, 200],
+            Duct => [110, 160, 215],
+            Pipe | Sprinkler => [70, 170, 120],
+            CableTray | Conduit | ElecEquip | ElecFixture => [215, 170, 70],
+            Light => [250, 240, 170],
+            Topo => [150, 180, 120],
+            SiteComp => [90, 150, 80],
+            _ => [200, 200, 200],
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Element {
+    pub id: Id,
+    pub kind: Kind,
+    pub ty: String,
+    pub level: Id,
+    /// The drawing that owns a note, dimension or tag.
+    pub view: Option<Id>,
+    pub pts: Vec<P2>,
+    pub host: Option<Id>,
+    /// Width (wall thickness, door width, stair width, duct width ...).
+    pub w: f64,
+    /// Height (wall height, door height, beam depth, slab thickness, text height ...).
+    pub h: f64,
+    /// Depth (column depth, window sill, tread depth, wall top offset ...).
+    pub d: f64,
+    /// Offset from the level.
+    pub off: f64,
+    pub slope: f64,
+    pub rot: f64,
+    /// Top constraint level.
+    pub top: Option<Id>,
+    pub flip: bool,
+    pub flip2: bool,
+    pub text: String,
+    pub mark: String,
+    pub comments: String,
+    pub pinned: bool,
+    pub structural: bool,
+    pub room_bounding: bool,
+    pub demolished: bool,
+}
+impl Default for Element {
+    fn default() -> Self {
+        Element {
+            id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
+            d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
+            mark: String::new(), comments: String::new(), pinned: false, structural: false, room_bounding: true,
+            demolished: false,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ElemType {
+    pub kind: Kind,
+    pub name: String,
+    pub w: f64,
+    pub h: f64,
+    pub d: f64,
+    pub material: String,
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Level {
+    pub id: Id,
+    pub name: String,
+    pub elev: f64,
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Grid {
+    pub id: Id,
+    pub name: String,
+    pub a: P2,
+    pub b: P2,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum ViewKind {
+    Plan,
+    Ceiling,
+    Elevation,
+    Section,
+    ThreeD,
+    Drafting,
+    Legend,
+    Schedule,
+    Sheet,
+}
+impl ViewKind {
+    pub fn group(self) -> &'static str {
+        match self {
+            ViewKind::Plan => "Floor Plans",
+            ViewKind::Ceiling => "Ceiling Plans",
+            ViewKind::Elevation => "Elevations",
+            ViewKind::Section => "Sections",
+            ViewKind::ThreeD => "3D Views",
+            ViewKind::Drafting => "Drafting Views",
+            ViewKind::Legend => "Legends",
+            ViewKind::Schedule => "Schedules/Quantities",
+            ViewKind::Sheet => "Sheets",
+        }
+    }
+    pub fn is_plan(self) -> bool {
+        matches!(self, ViewKind::Plan | ViewKind::Ceiling)
+    }
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Placed {
+    pub id: Id,
+    pub view: Id,
+    pub pos: P2,
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct View {
+    pub id: Id,
+    pub kind: ViewKind,
+    pub name: String,
+    pub level: Id,
+    /// Looking direction (radians) for elevations.
+    pub dir: f64,
+    /// Section mark element that owns a section drawing.
+    pub src: Option<Id>,
+    /// 100 means 1 : 100.
+    pub scale: f64,
+    /// 0 coarse, 1 medium, 2 fine.
+    pub detail: u8,
+    /// 0 wireframe, 1 hidden line, 2 shaded, 3 consistent colours.
+    pub style: u8,
+    pub hidden_kinds: BTreeSet<Kind>,
+    pub hidden_elems: BTreeSet<Id>,
+    pub sched_kind: Option<Kind>,
+    pub takeoff: bool,
+    pub placed: Vec<Placed>,
+    pub sheet_no: String,
+    pub yaw: f64,
+    pub pitch: f64,
+}
+impl Default for View {
+    fn default() -> Self {
+        View {
+            id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0,
+            style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
+            placed: vec![], sheet_no: String::new(), yaw: 0.9, pitch: 0.6,
+        }
+    }
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct ProjectInfo {
+    pub name: String,
+    pub number: String,
+    pub client: String,
+    pub address: String,
+    pub author: String,
+    pub status: String,
+    pub issue_date: String,
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snaps {
+    pub on: bool,
+    pub length: bool,
+    pub angle: bool,
+    pub endpoints: bool,
+    pub midpoints: bool,
+    pub nearest: bool,
+    pub intersections: bool,
+    /// Length steps in feet, largest first.
+    pub len_steps: Vec<f64>,
+    /// Angle steps in radians, largest first.
+    pub ang_steps: Vec<f64>,
+}
+impl Snaps {
+    /// Default steps read from the original (see MECHANICS.md): 1000/100/20/5 mm or 4'/6"/1"/1/4"; 90/45/15/5/1 degrees.
+    pub fn for_units(u: UnitSys) -> Snaps {
+        let len_steps = match u {
+            UnitSys::Metric => vec![mm(1000.0), mm(100.0), mm(20.0), mm(5.0)],
+            UnitSys::Imperial => vec![4.0, 0.5, 1.0 / 12.0, 1.0 / 48.0],
+        };
+        let ang_steps = [90.0f64, 45.0, 15.0, 5.0, 1.0].iter().map(|d| d.to_radians()).collect();
+        Snaps { on: true, length: true, angle: true, endpoints: true, midpoints: true, nearest: true, intersections: true, len_steps, ang_steps }
+    }
+}
+impl Default for Snaps {
+    fn default() -> Self {
+        Snaps::for_units(UnitSys::Metric)
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Doc {
+    pub next_id: Id,
+    pub units: UnitSys,
+    pub levels: Vec<Level>,
+    pub grids: Vec<Grid>,
+    pub elems: Vec<Element>,
+    pub types: Vec<ElemType>,
+    pub views: Vec<View>,
+    pub info: ProjectInfo,
+    pub snaps: Snaps,
+}
+
+pub struct StairCalc {
+    pub n: usize,
+    pub riser: f64,
+    pub tread: f64,
+    pub run: f64,
+    pub height: f64,
+}
+
+/// Ramp limits read from the original: slope 1:12, longest run 30 ft / 10 m.
+pub const RAMP_MAX_SLOPE: f64 = 1.0 / 12.0;
+pub fn ramp_max_len(u: UnitSys) -> f64 {
+    match u {
+        UnitSys::Metric => mm(10000.0),
+        UnitSys::Imperial => 30.0,
+    }
+}
+
+fn default_types() -> Vec<ElemType> {
+    use Kind::*;
+    let t = |kind: Kind, name: &str, w: f64, h: f64, d: f64, material: &str| ElemType { kind, name: name.into(), w: mm(w), h: mm(h), d: mm(d), material: material.into() };
+    vec![
+        t(Wall, "Generic Wall 200 mm", 200.0, 8000.0, 0.0, "Concrete block"),
+        t(Wall, "Exterior Wall 300 mm", 300.0, 8000.0, 0.0, "Brick and block"),
+        t(Wall, "Interior Partition 100 mm", 100.0, 8000.0, 0.0, "Gypsum board on studs"),
+        t(Wall, "Structural Wall 250 mm", 250.0, 8000.0, 0.0, "Reinforced concrete"),
+        t(CurtainWall, "Glazed Curtain Wall", 50.0, 8000.0, 1500.0, "Glass"),
+        t(CurtainWall, "Storefront", 50.0, 3000.0, 1200.0, "Glass"),
+        t(CurtainWall, "Curtain Wall 4 Panels", 50.0, 8000.0, 0.0, "Glass"),
+        t(Door, "Single Door 900 x 2100", 900.0, 2100.0, 0.0, "Wood"),
+        t(Door, "Single Door 800 x 2100", 800.0, 2100.0, 0.0, "Wood"),
+        t(Door, "Double Door 1800 x 2100", 1800.0, 2100.0, 0.0, "Wood"),
+        t(Window, "Fixed Window 1200 x 1500", 1200.0, 1500.0, 900.0, "Glass"),
+        t(Window, "Fixed Window 600 x 600", 600.0, 600.0, 1500.0, "Glass"),
+        t(Window, "Wide Window 1800 x 1500", 1800.0, 1500.0, 900.0, "Glass"),
+        t(Floor, "Generic Floor 150 mm", 0.0, 150.0, 0.0, "Concrete"),
+        t(Floor, "Generic Floor 300 mm", 0.0, 300.0, 0.0, "Concrete"),
+        t(Floor, "Foundation Slab 300 mm", 0.0, 300.0, 0.0, "Reinforced concrete"),
+        t(Roof, "Generic Roof 400 mm", 0.0, 400.0, 0.0, "Roof tiles on timber"),
+        t(Roof, "Generic Roof 125 mm", 0.0, 125.0, 0.0, "Metal deck"),
+        t(Roof, "Sloped Glazing 100 mm", 0.0, 100.0, 0.0, "Glass"),
+        t(Ceiling, "Grid Ceiling 600 x 600", 0.0, 50.0, 2600.0, "Mineral tile"),
+        t(Ceiling, "Plain Ceiling", 0.0, 30.0, 2600.0, "Gypsum board"),
+        t(Column, "Rectangular Column 450 x 450", 450.0, 0.0, 450.0, "Plaster"),
+        t(Column, "Rectangular Column 300 x 300", 300.0, 0.0, 300.0, "Plaster"),
+        t(StructColumn, "Concrete Column 450 x 450", 450.0, 0.0, 450.0, "Reinforced concrete"),
+        t(StructColumn, "Steel Column 254 x 254", 254.0, 0.0, 254.0, "Steel"),
+        t(Beam, "Steel Beam 200 x 400", 200.0, 400.0, 0.0, "Steel"),
+        t(Beam, "Concrete Beam 300 x 600", 300.0, 600.0, 0.0, "Reinforced concrete"),
+        t(Brace, "Steel Brace 150 x 150", 150.0, 150.0, 0.0, "Steel"),
+        t(Foundation, "Footing 1200 x 1200 x 450", 1200.0, 450.0, 1200.0, "Reinforced concrete"),
+        t(Foundation, "Footing 1800 x 1800 x 600", 1800.0, 600.0, 1800.0, "Reinforced concrete"),
+        t(WallFooting, "Strip Footing 900 x 300", 900.0, 300.0, 0.0, "Reinforced concrete"),
+        t(Stair, "Assembled stair", 1000.0, 180.0, 280.0, "Steel and wood"),
+        t(Stair, "Cast-in-place stair", 1000.0, 180.0, 280.0, "Concrete"),
+        t(Stair, "Precast stair", 1000.0, 180.0, 280.0, "Precast concrete"),
+        t(Ramp, "Ramp 1", 1000.0, 150.0, 0.0, "Concrete"),
+        t(Railing, "Railing 900 mm", 50.0, 900.0, 140.0, "Steel"),
+        t(Railing, "Guardrail 1100 mm", 50.0, 1100.0, 140.0, "Steel"),
+        t(Furniture, "Desk 1500 x 750", 1500.0, 750.0, 750.0, "Wood"),
+        t(Furniture, "Chair 500 x 500", 500.0, 450.0, 500.0, "Fabric"),
+        t(Furniture, "Bed 1500 x 2000", 1500.0, 500.0, 2000.0, "Fabric"),
+        t(Furniture, "Sofa 2000 x 900", 2000.0, 800.0, 900.0, "Fabric"),
+        t(Furniture, "Table 1800 x 900", 1800.0, 750.0, 900.0, "Wood"),
+        t(Furniture, "Wardrobe 1200 x 600", 1200.0, 2000.0, 600.0, "Wood"),
+        t(Plumbing, "Toilet 400 x 700", 400.0, 400.0, 700.0, "Porcelain"),
+        t(Plumbing, "Sink 600 x 450", 600.0, 850.0, 450.0, "Porcelain"),
+        t(Plumbing, "Bathtub 1700 x 750", 1700.0, 550.0, 750.0, "Acrylic"),
+        t(Plumbing, "Shower 900 x 900", 900.0, 100.0, 900.0, "Acrylic"),
+        t(MechEquip, "Air Handling Unit 2000 x 1200", 2000.0, 1500.0, 1200.0, "Steel"),
+        t(MechEquip, "Boiler 800 x 800", 800.0, 1600.0, 800.0, "Steel"),
+        t(AirTerminal, "Supply Diffuser 600 x 600", 600.0, 100.0, 600.0, "Aluminium"),
+        t(Sprinkler, "Pendent Sprinkler", 100.0, 100.0, 100.0, "Brass"),
+        t(Light, "Ceiling Light 600 x 600", 600.0, 80.0, 600.0, "Aluminium"),
+        t(Light, "Downlight 200", 200.0, 100.0, 200.0, "Aluminium"),
+        t(ElecFixture, "Duplex Receptacle", 120.0, 120.0, 60.0, "Plastic"),
+        t(ElecEquip, "Panelboard 600 x 150", 600.0, 1200.0, 150.0, "Steel"),
+        t(Duct, "Rectangular Duct 400 x 300", 400.0, 300.0, 0.0, "Galvanized steel"),
+        t(Duct, "Rectangular Duct 600 x 400", 600.0, 400.0, 0.0, "Galvanized steel"),
+        t(Pipe, "Pipe 100 mm", 100.0, 100.0, 0.0, "Copper"),
+        t(Pipe, "Pipe 50 mm", 50.0, 50.0, 0.0, "Copper"),
+        t(CableTray, "Cable Tray 300 x 100", 300.0, 100.0, 0.0, "Steel"),
+        t(Conduit, "Conduit 25 mm", 25.0, 25.0, 0.0, "Steel"),
+        t(Topo, "Ground 1000 mm", 0.0, 1000.0, 0.0, "Earth"),
+        t(SiteComp, "Tree 4 m", 3000.0, 4000.0, 3000.0, "Vegetation"),
+        t(SiteComp, "Parking Space 2500 x 5000", 2500.0, 20.0, 5000.0, "Paint"),
+        t(Text, "2.5 mm Text", 0.0, 2.5, 0.0, ""),
+        t(Text, "3.5 mm Text", 0.0, 3.5, 0.0, ""),
+        t(Text, "5 mm Text", 0.0, 5.0, 0.0, ""),
+        t(ModelText, "Model Text 600 mm", 0.0, 600.0, 150.0, "Steel"),
+        t(Dim, "Linear 2.5 mm", 0.0, 2.5, 0.0, ""),
+        t(AngDim, "Angular 2.5 mm", 0.0, 2.5, 0.0, ""),
+        t(Tag, "Tag 2.5 mm", 0.0, 2.5, 0.0, ""),
+        t(SpotElev, "Spot Elevation 2.5 mm", 0.0, 2.5, 0.0, ""),
+        t(Region, "Solid Grey", 0.0, 0.0, 0.0, ""),
+        t(Region, "Diagonal Hatch", 0.0, 0.0, 0.0, ""),
+    ]
+}
+
+impl Doc {
+    pub fn new(units: UnitSys) -> Doc {
+        let mut d = Doc {
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![],
+            info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
+            snaps: Snaps::for_units(units),
+        };
+        if units == UnitSys::Imperial {
+            // imperial defaults read from the original (see MECHANICS.md)
+            for t in &mut d.types {
+                match (t.kind, t.name.as_str()) {
+                    (Kind::Railing, "Railing 900 mm") => {
+                        t.name = "Railing 3'".into();
+                        t.h = 3.0;
+                        t.d = 5.5 / 12.0;
+                    }
+                    (Kind::Ramp, _) => t.h = 0.25,
+                    (Kind::Roof, "Sloped Glazing 100 mm") => {
+                        t.name = "Sloped Glazing 4\"".into();
+                        t.h = 4.0 / 12.0;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let h2 = if units == UnitSys::Metric { mm(4000.0) } else { 10.0 };
+        d.add_level("Level 1", 0.0, true);
+        d.add_level("Level 2", h2, true);
+        for (name, deg) in [("North", 270.0f64), ("East", 180.0), ("South", 90.0), ("West", 0.0)] {
+            let id = d.new_id();
+            d.views.push(View { id, kind: ViewKind::Elevation, name: name.into(), dir: deg.to_radians(), scale: d.default_scale(), ..Default::default() });
+        }
+        let id = d.new_id();
+        d.views.push(View { id, kind: ViewKind::ThreeD, name: "{3D}".into(), scale: d.default_scale(), style: 2, ..Default::default() });
+        d
+    }
+    /// Default drawing scale read from the original: 1:100 metric, 1/8" = 1'-0" (1:96) imperial.
+    pub fn default_scale(&self) -> f64 {
+        match self.units {
+            UnitSys::Metric => 100.0,
+            UnitSys::Imperial => 96.0,
+        }
+    }
+    pub fn new_id(&mut self) -> Id {
+        let i = self.next_id;
+        self.next_id += 1;
+        i
+    }
+    pub fn add_level(&mut self, name: &str, elev: f64, with_views: bool) -> Id {
+        let id = self.new_id();
+        self.levels.push(Level { id, name: name.into(), elev });
+        self.levels.sort_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap());
+        if with_views {
+            for kind in [ViewKind::Plan, ViewKind::Ceiling] {
+                let vid = self.new_id();
+                self.views.push(View { id: vid, kind, name: name.into(), level: id, scale: self.default_scale(), ..Default::default() });
+            }
+        }
+        id
+    }
+    pub fn level(&self, id: Id) -> Option<&Level> {
+        self.levels.iter().find(|l| l.id == id)
+    }
+    pub fn elev(&self, id: Id) -> f64 {
+        self.level(id).map(|l| l.elev).unwrap_or(0.0)
+    }
+    pub fn level_name(&self, id: Id) -> String {
+        self.level(id).map(|l| l.name.clone()).unwrap_or_else(|| "-".into())
+    }
+    pub fn level_above(&self, id: Id) -> Option<&Level> {
+        let e = self.elev(id);
+        self.levels.iter().filter(|l| l.elev > e + 1e-6).min_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap())
+    }
+    pub fn get(&self, id: Id) -> Option<&Element> {
+        self.elems.iter().find(|e| e.id == id)
+    }
+    pub fn get_mut(&mut self, id: Id) -> Option<&mut Element> {
+        self.elems.iter_mut().find(|e| e.id == id)
+    }
+    pub fn view(&self, id: Id) -> Option<&View> {
+        self.views.iter().find(|v| v.id == id)
+    }
+    pub fn view_mut(&mut self, id: Id) -> Option<&mut View> {
+        self.views.iter_mut().find(|v| v.id == id)
+    }
+    pub fn types_of(&self, k: Kind) -> Vec<&ElemType> {
+        self.types.iter().filter(|t| t.kind == k).collect()
+    }
+    pub fn find_type(&self, k: Kind, name: &str) -> Option<&ElemType> {
+        self.types.iter().find(|t| t.kind == k && t.name == name)
+    }
+    /// Builds a new element of a kind with its type's sizes applied.
+    pub fn make(&mut self, kind: Kind, level: Id, ty: Option<&str>) -> Element {
+        let id = self.new_id();
+        let mut e = Element { id, kind, level, ..Default::default() };
+        let t = ty.and_then(|n| self.find_type(kind, n)).or_else(|| self.types.iter().find(|t| t.kind == kind)).cloned();
+        if let Some(t) = t {
+            e.ty = t.name.clone();
+            e.w = t.w;
+            e.h = t.h;
+            e.d = t.d;
+        }
+        match kind {
+            Kind::Wall | Kind::CurtainWall => {
+                e.top = self.level_above(level).map(|l| l.id);
+                e.d = 0.0;
+                e.structural = e.ty.contains("Structural");
+            }
+            Kind::Column | Kind::StructColumn | Kind::Stair | Kind::Ramp | Kind::Brace => {
+                e.top = self.level_above(level).map(|l| l.id);
+                e.structural = matches!(kind, Kind::StructColumn | Kind::Brace);
+            }
+            Kind::Ceiling => {
+                e.off = e.d;
+                e.d = 0.0;
+            }
+            Kind::Roof => e.slope = 30f64.to_radians(),
+            Kind::Door | Kind::Window => {
+                e.mark = format!("{}", self.elems.iter().filter(|x| x.kind == kind).count() + 1);
+                if kind == Kind::Door {
+                    e.d = 0.0;
+                }
+            }
+            Kind::Room => {
+                e.text = "Room".into();
+                e.mark = format!("{}", self.elems.iter().filter(|x| x.kind == Kind::Room).count() + 1);
+            }
+            Kind::Duct | Kind::Pipe | Kind::CableTray | Kind::Conduit | Kind::AirTerminal | Kind::Light | Kind::Sprinkler => e.off = mm(2700.0),
+            Kind::Beam | Kind::Foundation | Kind::WallFooting | Kind::Topo => e.structural = kind != Kind::Topo,
+            Kind::ElecFixture => e.off = mm(300.0),
+            Kind::Text => e.text = "Text".into(),
+            Kind::ModelText => e.text = "Model Text".into(),
+            Kind::SectionMark => e.d = 30.0,
+            _ => {}
+        }
+        e
+    }
+    pub fn set_type(&mut self, id: Id, name: &str) {
+        let Some(e) = self.get(id) else { return };
+        let Some(t) = self.find_type(e.kind, name).cloned() else { return };
+        let e = self.get_mut(id).unwrap();
+        e.ty = t.name;
+        match e.kind {
+            Kind::Wall | Kind::CurtainWall => e.w = t.w,
+            Kind::Door | Kind::Window => {
+                e.w = t.w;
+                e.h = t.h;
+            }
+            Kind::Ceiling => e.h = t.h,
+            _ => {
+                e.w = t.w;
+                e.h = t.h;
+                e.d = t.d;
+            }
+        }
+    }
+    /// Removes elements along with whatever they carry (hosted doors, tags, section drawings).
+    pub fn remove(&mut self, ids: &[Id]) {
+        let mut all: HashSet<Id> = ids.iter().copied().collect();
+        loop {
+            let more: Vec<Id> = self.elems.iter().filter(|e| e.host.map(|h| all.contains(&h)).unwrap_or(false) && !all.contains(&e.id)).map(|e| e.id).collect();
+            if more.is_empty() {
+                break;
+            }
+            all.extend(more);
+        }
+        self.elems.retain(|e| !all.contains(&e.id));
+        self.grids.retain(|g| !all.contains(&g.id));
+        if self.levels.len() > 1 {
+            let before: Vec<Id> = self.levels.iter().map(|l| l.id).collect();
+            self.levels.retain(|l| !all.contains(&l.id));
+            if self.levels.is_empty() {
+                // never leave the project without a level
+                self.levels.push(Level { id: before[0], name: "Level 1".into(), elev: 0.0 });
+            }
+        }
+        let gone: Vec<Id> = self.views.iter().filter(|v| v.src.map(|s| all.contains(&s)).unwrap_or(false)).map(|v| v.id).collect();
+        self.views.retain(|v| !gone.contains(&v.id));
+        for v in &mut self.views {
+            v.placed.retain(|p| !all.contains(&p.id) && !gone.contains(&p.view));
+        }
+    }
+    pub fn remove_view(&mut self, id: Id) {
+        let src = self.view(id).and_then(|v| v.src);
+        self.views.retain(|v| v.id != id);
+        for v in &mut self.views {
+            v.placed.retain(|p| p.view != id);
+        }
+        self.elems.retain(|e| e.view != Some(id) && Some(e.id) != src);
+    }
+
+    // ---------- derived numbers ----------
+    pub fn z_range(&self, e: &Element) -> (f64, f64) {
+        let base = self.elev(e.level) + e.off;
+        let up = |fallback: f64| -> f64 {
+            let z = match e.top.and_then(|t| self.level(t)) {
+                Some(l) => l.elev,
+                None => base + fallback,
+            };
+            if z > base + 1e-6 { z } else { base + fallback }
+        };
+        use Kind::*;
+        match e.kind {
+            Wall | CurtainWall => {
+                let z1 = match e.top.and_then(|t| self.level(t)) {
+                    Some(l) if l.elev + e.d > base + 1e-6 => l.elev + e.d,
+                    _ => base + e.h.max(0.5),
+                };
+                (base, z1)
+            }
+            Column | StructColumn | Brace | Stair => (base, up(10.0)),
+            // default ramp height read from the original: 3 ft
+            Ramp => (base, up(3.0)),
+            Floor | Topo | Foundation | WallFooting | Beam => (base - e.h, base),
+            Roof | Ceiling => (base, base + e.h),
+            Door => (base, base + e.h),
+            Window => (base + e.d, base + e.d + e.h),
+            Duct | Pipe | CableTray | Conduit => (base - e.h * 0.5, base + e.h * 0.5),
+            Railing => (base, base + e.h),
+            _ => (base, base + e.h),
+        }
+    }
+    /// Number of panels along a curtain wall: by the type's grid spacing, or the
+    /// original's default "fixed number" rule of 4 when the type has no spacing.
+    pub fn curtain_divisions(&self, e: &Element, len: f64) -> usize {
+        let sp = self.find_type(e.kind, &e.ty).map(|t| t.d).unwrap_or(0.0);
+        if sp <= 1e-6 {
+            4
+        } else {
+            (len / sp).round().max(1.0) as usize
+        }
+    }
+    pub fn stair_calc(&self, e: &Element) -> StairCalc {
+        let (z0, z1) = self.z_range(e);
+        let height = (z1 - z0).max(0.1);
+        let max_r = if e.h > 1e-6 { e.h } else { mm(180.0) };
+        let n = ((height / max_r) - 1e-9).ceil().max(1.0) as usize;
+        let tread = if e.d > 1e-6 { e.d } else { mm(280.0) };
+        StairCalc { n, riser: height / n as f64, tread, run: (n.max(1) - 1) as f64 * tread, height }
+    }
+    /// Start, end and centre of a door or window along its wall.
+    pub fn hosted_frame(&self, e: &Element) -> Option<(P2, P2, P2, f64)> {
+        let w = self.get(e.host?)?;
+        if w.pts.len() < 2 {
+            return None;
+        }
+        let d = (w.pts[1] - w.pts[0]).norm();
+        let t = e.pts.first().map(|p| p.x).unwrap_or(0.0);
+        let c = w.pts[0] + d * t;
+        Some((c, d, d.perp(), w.w * 0.5))
+    }
+    pub fn length(&self, e: &Element) -> f64 {
+        match e.kind.geo() {
+            Geo::Line if e.pts.len() >= 2 => {
+                if e.kind == Kind::Stair {
+                    self.stair_calc(e).run
+                } else {
+                    e.pts[0].dist(e.pts[1])
+                }
+            }
+            Geo::Poly => poly_perimeter(&e.pts),
+            _ => 0.0,
+        }
+    }
+    pub fn area(&self, e: &Element) -> f64 {
+        use Kind::*;
+        match e.kind {
+            Wall | CurtainWall => {
+                let (z0, z1) = self.z_range(e);
+                let gross = self.length(e) * (z1 - z0);
+                let holes: f64 = self.elems.iter().filter(|x| x.host == Some(e.id) && matches!(x.kind, Door | Window)).map(|x| x.w * x.h).sum();
+                (gross - holes).max(0.0)
+            }
+            Floor | Ceiling | Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
+            Roof => poly_area(&e.pts).abs() / e.slope.cos().max(0.2),
+            Room => self.room_poly(e).map(|p| poly_area(&p).abs()).unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+    pub fn volume(&self, e: &Element) -> f64 {
+        use Kind::*;
+        let (z0, z1) = self.z_range(e);
+        match e.kind {
+            Wall | CurtainWall => self.area(e) * e.w,
+            Floor | Ceiling | Topo | Roof => self.area(e) * e.h,
+            Column | StructColumn => e.w * e.d * (z1 - z0),
+            Foundation => e.w * e.d * e.h,
+            Beam | Brace | WallFooting | Duct | Pipe | CableTray | Conduit => self.length(e) * e.w * e.h,
+            Room => self.area(e) * self.level_above(e.level).map(|l| l.elev - self.elev(e.level)).unwrap_or(mm(2400.0)),
+            _ => 0.0,
+        }
+    }
+
+    // ---------- rooms ----------
+    /// Closed regions bounded by walls and room separation lines on a level, measured at the wall faces.
+    pub fn level_faces(&self, level: Id) -> Vec<Vec<P2>> {
+        let segs: Vec<(P2, P2, f64)> = self
+            .elems
+            .iter()
+            .filter(|e| e.level == level && e.room_bounding && !e.demolished && matches!(e.kind, Kind::Wall | Kind::CurtainWall | Kind::RoomSep) && e.pts.len() >= 2 && e.pts[0].dist(e.pts[1]) > 1e-6)
+            .map(|e| (e.pts[0], e.pts[1], if e.kind == Kind::RoomSep { 0.0 } else { e.w * 0.5 }))
+            .collect();
+        let n = segs.len();
+        let mut cuts: Vec<Vec<P2>> = segs.iter().map(|s| vec![s.0, s.1]).collect();
+        for i in 0..n {
+            for j in i + 1..n {
+                let (a, b, hi) = segs[i];
+                let (c, d, hj) = segs[j];
+                if let Some((x, t, u)) = line_isect(a, b, c, d) {
+                    let ei = (hj + 0.1) / a.dist(b);
+                    let ej = (hi + 0.1) / c.dist(d);
+                    if t >= -ei && t <= 1.0 + ei && u >= -ej && u <= 1.0 + ej {
+                        cuts[i].push(x);
+                        cuts[j].push(x);
+                    }
+                }
+            }
+        }
+        let mut nodes: Vec<P2> = vec![];
+        let mut index: HashMap<(i64, i64), usize> = HashMap::new();
+        let mut adj: Vec<Vec<(usize, f64)>> = vec![];
+        let mut node = |p: P2, nodes: &mut Vec<P2>, adj: &mut Vec<Vec<(usize, f64)>>| -> usize {
+            let key = ((p.x * 500.0).round() as i64, (p.y * 500.0).round() as i64);
+            *index.entry(key).or_insert_with(|| {
+                nodes.push(p);
+                adj.push(vec![]);
+                nodes.len() - 1
+            })
+        };
+        for (i, c) in cuts.iter_mut().enumerate() {
+            let (a, b, hw) = segs[i];
+            let dir = (b - a).norm();
+            c.sort_by(|p, q| (*p - a).dot(dir).partial_cmp(&(*q - a).dot(dir)).unwrap());
+            let ids: Vec<usize> = c.iter().map(|p| node(*p, &mut nodes, &mut adj)).collect();
+            for w in ids.windows(2) {
+                if w[0] != w[1] && !adj[w[0]].iter().any(|x| x.0 == w[1]) {
+                    adj[w[0]].push((w[1], hw));
+                    adj[w[1]].push((w[0], hw));
+                }
+            }
+        }
+        // drop dangling ends
+        loop {
+            let Some(k) = (0..adj.len()).find(|&k| adj[k].len() == 1) else { break };
+            let o = adj[k][0].0;
+            adj[k].clear();
+            adj[o].retain(|x| x.0 != k);
+        }
+        for k in 0..adj.len() {
+            let c = nodes[k];
+            adj[k].sort_by(|a, b| (nodes[a.0] - c).angle().partial_cmp(&(nodes[b.0] - c).angle()).unwrap());
+        }
+        let mut seen: HashSet<(usize, usize)> = HashSet::new();
+        let mut faces = vec![];
+        for u0 in 0..adj.len() {
+            for k in 0..adj[u0].len() {
+                let v0 = adj[u0][k].0;
+                if seen.contains(&(u0, v0)) {
+                    continue;
+                }
+                let (mut u, mut v) = (u0, v0);
+                let mut pts = vec![];
+                let mut hws = vec![];
+                let mut guard = 0;
+                loop {
+                    seen.insert((u, v));
+                    pts.push(nodes[u]);
+                    hws.push(adj[u].iter().find(|x| x.0 == v).map(|x| x.1).unwrap_or(0.0));
+                    let Some(idx) = adj[v].iter().position(|x| x.0 == u) else { break };
+                    let nx = adj[v][(idx + adj[v].len() - 1) % adj[v].len()].0;
+                    u = v;
+                    v = nx;
+                    guard += 1;
+                    if (u == u0 && v == v0) || guard > 5000 {
+                        break;
+                    }
+                }
+                if pts.len() >= 3 && poly_area(&pts) > 1e-4 {
+                    // move every edge inwards by half its wall's thickness
+                    let m = pts.len();
+                    let lines: Vec<(P2, P2)> = (0..m)
+                        .map(|i| {
+                            let d = (pts[(i + 1) % m] - pts[i]).norm();
+                            let o = d.perp() * hws[i];
+                            (pts[i] + o, pts[(i + 1) % m] + o)
+                        })
+                        .collect();
+                    let inset: Vec<P2> = (0..m)
+                        .map(|i| {
+                            let (a, b) = lines[(i + m - 1) % m];
+                            let (c, d) = lines[i];
+                            line_isect(a, b, c, d).map(|x| x.0).unwrap_or(c)
+                        })
+                        .collect();
+                    if poly_area(&inset) > 1e-4 {
+                        faces.push(inset);
+                    } else {
+                        faces.push(pts);
+                    }
+                }
+            }
+        }
+        faces
+    }
+    pub fn room_poly(&self, room: &Element) -> Option<Vec<P2>> {
+        let p = *room.pts.first()?;
+        self.level_faces(room.level).into_iter().filter(|f| pt_in_poly(p, f)).min_by(|a, b| poly_area(a).abs().partial_cmp(&poly_area(b).abs()).unwrap())
+    }
+
+    // ---------- text shown by notes ----------
+    pub fn tag_text(&self, tag: &Element) -> String {
+        let Some(h) = tag.host.and_then(|h| self.get(h)) else { return "?".into() };
+        match h.kind {
+            Kind::Room => {
+                let area = self.area(h);
+                let a = if area > 0.0 { fmt_area(area, self.units) } else { "Not Enclosed".into() };
+                format!("{}\n{}\n{}", h.text, h.mark, a)
+            }
+            Kind::Door | Kind::Window => h.mark.clone(),
+            _ => {
+                if h.mark.is_empty() {
+                    h.ty.clone()
+                } else {
+                    h.mark.clone()
+                }
+            }
+        }
+    }
+    pub fn dim_value(&self, e: &Element) -> f64 {
+        if e.pts.len() < 3 {
+            return 0.0;
+        }
+        let (a, b) = (e.pts[0], e.pts[1]);
+        if e.flip {
+            let (ax, _) = dim_axis(e);
+            ((b - a).dot(ax)).abs()
+        } else {
+            a.dist(b)
+        }
+    }
+
+    // ---------- schedules ----------
+    pub fn schedule(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
+        let u = self.units;
+        if v.takeoff {
+            let mut map: BTreeMap<(String, String), (f64, f64, usize)> = BTreeMap::new();
+            for e in &self.elems {
+                if e.kind.is_anno() || self.volume(e) <= 0.0 || e.kind == Kind::Room {
+                    continue;
+                }
+                let mat = self.find_type(e.kind, &e.ty).map(|t| t.material.clone()).unwrap_or_default();
+                let ent = map.entry((mat, e.kind.label().to_string())).or_insert((0.0, 0.0, 0));
+                ent.0 += self.volume(e);
+                ent.1 += self.area(e);
+                ent.2 += 1;
+            }
+            let rows = map.into_iter().map(|((m, c), (vol, ar, n))| vec![m, c, format!("{}", n), fmt_area(ar, u), fmt_vol(vol, u)]).collect();
+            return (["Material", "Category", "Count", "Area", "Volume"].iter().map(|s| s.to_string()).collect(), rows);
+        }
+        let Some(k) = v.sched_kind else { return (vec![], vec![]) };
+        let items: Vec<&Element> = self.elems.iter().filter(|e| e.kind == k).collect();
+        let lv = |e: &Element| self.level_name(e.level);
+        let (head, mut rows): (Vec<&str>, Vec<Vec<String>>) = match k {
+            Kind::Wall | Kind::CurtainWall => (
+                vec!["Type", "Level", "Length", "Height", "Width", "Area", "Volume"],
+                items.iter().map(|e| {
+                    let (z0, z1) = self.z_range(e);
+                    vec![e.ty.clone(), lv(e), fmt_len(self.length(e), u), fmt_len(z1 - z0, u), fmt_len(e.w, u), fmt_area(self.area(e), u), fmt_vol(self.volume(e), u)]
+                }).collect(),
+            ),
+            Kind::Door | Kind::Window => (
+                vec!["Mark", "Type", "Level", "Width", "Height", "Sill Height", "Comments"],
+                items.iter().map(|e| {
+                    let level = e.host.and_then(|h| self.get(h)).map(|h| self.level_name(h.level)).unwrap_or_default();
+                    vec![e.mark.clone(), e.ty.clone(), level, fmt_len(e.w, u), fmt_len(e.h, u), fmt_len(e.d, u), e.comments.clone()]
+                }).collect(),
+            ),
+            Kind::Room => (
+                vec!["Number", "Name", "Level", "Area", "Perimeter", "Volume"],
+                items.iter().map(|e| {
+                    let poly = self.room_poly(e);
+                    let (a, p) = poly.map(|p| (fmt_area(poly_area(&p).abs(), u), fmt_len(poly_perimeter(&p), u))).unwrap_or(("Not Enclosed".into(), "-".into()));
+                    vec![e.mark.clone(), e.text.clone(), lv(e), a, p, fmt_vol(self.volume(e), u)]
+                }).collect(),
+            ),
+            Kind::Floor | Kind::Roof | Kind::Ceiling | Kind::Topo => (
+                vec!["Type", "Level", "Area", "Thickness", "Perimeter", "Volume"],
+                items.iter().map(|e| vec![e.ty.clone(), lv(e), fmt_area(self.area(e), u), fmt_len(e.h, u), fmt_len(poly_perimeter(&e.pts), u), fmt_vol(self.volume(e), u)]).collect(),
+            ),
+            Kind::Stair => (
+                vec!["Type", "Level", "Risers", "Riser Height", "Tread Depth", "Width"],
+                items.iter().map(|e| {
+                    let c = self.stair_calc(e);
+                    vec![e.ty.clone(), lv(e), format!("{}", c.n), fmt_len(c.riser, u), fmt_len(c.tread, u), fmt_len(e.w, u)]
+                }).collect(),
+            ),
+            _ if k.geo() == Geo::Line => (
+                vec!["Type", "Level", "Mark", "Length", "Size", "Comments"],
+                items.iter().map(|e| vec![e.ty.clone(), lv(e), e.mark.clone(), fmt_len(self.length(e), u), format!("{} x {}", fmt_len(e.w, u), fmt_len(e.h, u)), e.comments.clone()]).collect(),
+            ),
+            _ => (
+                vec!["Type", "Level", "Mark", "Comments"],
+                items.iter().map(|e| vec![e.ty.clone(), lv(e), e.mark.clone(), e.comments.clone()]).collect(),
+            ),
+        };
+        rows.sort();
+        (head.iter().map(|s| s.to_string()).collect(), rows)
+    }
+
+    // ---------- checks ----------
+    pub fn warnings(&self) -> Vec<(String, Vec<Id>)> {
+        let mut out = vec![];
+        for e in &self.elems {
+            match e.kind {
+                Kind::Room if self.room_poly(e).is_none() => out.push((format!("Room {} \"{}\" is not in a properly enclosed region.", e.mark, e.text), vec![e.id])),
+                Kind::Door | Kind::Window => {
+                    if let Some(w) = e.host.and_then(|h| self.get(h)) {
+                        let len = self.length(w);
+                        let t = e.pts.first().map(|p| p.x).unwrap_or(0.0);
+                        if t - e.w * 0.5 < -1e-6 || t + e.w * 0.5 > len + 1e-6 {
+                            out.push((format!("{} {} extends past the end of its wall.", if e.kind == Kind::Door { "Door" } else { "Window" }, e.mark), vec![e.id]));
+                        }
+                    }
+                }
+                Kind::Ramp if e.pts.len() >= 2 => {
+                    let (z0, z1) = self.z_range(e);
+                    let len = e.pts[0].dist(e.pts[1]);
+                    if len > 1e-6 && (z1 - z0) / len > RAMP_MAX_SLOPE + 1e-9 {
+                        out.push((format!("Ramp is steeper than 1 : 12 (it rises {} over {}).", fmt_len(z1 - z0, self.units), fmt_len(len, self.units)), vec![e.id]));
+                    }
+                    if len > ramp_max_len(self.units) + 1e-9 {
+                        out.push((format!("Ramp run is longer than the maximum incline length of {}.", fmt_len(ramp_max_len(self.units), self.units)), vec![e.id]));
+                    }
+                }
+                Kind::Stair if e.pts.len() >= 2 => {
+                    let c = self.stair_calc(e);
+                    if c.riser > e.h + 1e-6 && e.h > 0.0 {
+                        out.push(("Stair riser is higher than the maximum riser height of its type.".into(), vec![e.id]));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let walls: Vec<&Element> = self.elems.iter().filter(|e| e.kind == Kind::Wall && e.pts.len() >= 2).collect();
+        for i in 0..walls.len() {
+            for j in i + 1..walls.len() {
+                let (a, b) = (walls[i], walls[j]);
+                if a.level == b.level && ((a.pts[0].dist(b.pts[0]) < 1e-3 && a.pts[1].dist(b.pts[1]) < 1e-3) || (a.pts[0].dist(b.pts[1]) < 1e-3 && a.pts[1].dist(b.pts[0]) < 1e-3)) {
+                    out.push(("There are identical walls in the same place.".into(), vec![a.id, b.id]));
+                }
+            }
+        }
+        for k in [Kind::Door, Kind::Window, Kind::Room] {
+            let mut seen: HashMap<&str, Id> = HashMap::new();
+            for e in self.elems.iter().filter(|e| e.kind == k && !e.mark.is_empty()) {
+                if let Some(o) = seen.insert(e.mark.as_str(), e.id) {
+                    out.push((format!("Two {} have the same number \"{}\".", k.label().to_lowercase(), e.mark), vec![o, e.id]));
+                }
+            }
+        }
+        out
+    }
+
+    /// A small house so every drawing has something in it.
+    pub fn sample() -> Doc {
+        let mut d = Doc::new(UnitSys::Metric);
+        d.info.name = "Sample House".into();
+        let l1 = d.levels[0].id;
+        let l2 = d.levels[1].id;
+        d.levels[1].elev = mm(3000.0);
+        let m = |x: f64, y: f64| p2(mm(x), mm(y));
+        let wall = |d: &mut Doc, a: P2, b: P2, ty: &str| -> Id {
+            let mut e = d.make(Kind::Wall, l1, Some(ty));
+            e.pts = vec![a, b];
+            let id = e.id;
+            d.elems.push(e);
+            id
+        };
+        let ext = "Exterior Wall 300 mm";
+        let s = wall(&mut d, m(0.0, 0.0), m(12000.0, 0.0), ext);
+        let ea = wall(&mut d, m(12000.0, 0.0), m(12000.0, 8000.0), ext);
+        let n = wall(&mut d, m(12000.0, 8000.0), m(0.0, 8000.0), ext);
+        let w = wall(&mut d, m(0.0, 8000.0), m(0.0, 0.0), ext);
+        let p1 = wall(&mut d, m(7000.0, 0.0), m(7000.0, 8000.0), "Interior Partition 100 mm");
+        let p2w = wall(&mut d, m(7000.0, 4500.0), m(12000.0, 4500.0), "Interior Partition 100 mm");
+        let hosted = |d: &mut Doc, kind: Kind, host: Id, t: f64, ty: &str, flip2: bool| {
+            let mut e = d.make(kind, l1, Some(ty));
+            e.host = Some(host);
+            e.pts = vec![p2(mm(t), 0.0)];
+            e.flip2 = flip2;
+            d.elems.push(e);
+        };
+        hosted(&mut d, Kind::Door, s, 3000.0, "Single Door 900 x 2100", true);
+        hosted(&mut d, Kind::Door, p1, 2200.0, "Single Door 800 x 2100", false);
+        hosted(&mut d, Kind::Door, p1, 6300.0, "Single Door 800 x 2100", true);
+        hosted(&mut d, Kind::Window, s, 9500.0, "Wide Window 1800 x 1500", false);
+        hosted(&mut d, Kind::Window, s, 5500.0, "Fixed Window 1200 x 1500", false);
+        hosted(&mut d, Kind::Window, n, 2500.0, "Fixed Window 1200 x 1500", false);
+        hosted(&mut d, Kind::Window, n, 8500.0, "Wide Window 1800 x 1500", false);
+        hosted(&mut d, Kind::Window, ea, 2200.0, "Fixed Window 1200 x 1500", false);
+        hosted(&mut d, Kind::Window, ea, 6300.0, "Fixed Window 1200 x 1500", false);
+        hosted(&mut d, Kind::Window, w, 4000.0, "Wide Window 1800 x 1500", false);
+        let _ = p2w;
+        let mut fl = d.make(Kind::Floor, l1, None);
+        fl.pts = vec![m(0.0, 0.0), m(12000.0, 0.0), m(12000.0, 8000.0), m(0.0, 8000.0)];
+        d.elems.push(fl);
+        let mut topo = d.make(Kind::Topo, l1, None);
+        topo.pts = vec![m(-6000.0, -5000.0), m(18000.0, -5000.0), m(18000.0, 13000.0), m(-6000.0, 13000.0)];
+        topo.off = mm(-150.0);
+        d.elems.push(topo);
+        let mut roof = d.make(Kind::Roof, l2, None);
+        roof.pts = vec![m(-600.0, -600.0), m(12600.0, -600.0), m(12600.0, 8600.0), m(-600.0, 8600.0)];
+        d.elems.push(roof);
+        let mut st = d.make(Kind::Stair, l1, None);
+        st.pts = vec![m(1200.0, 7000.0), m(5680.0, 7000.0)];
+        d.elems.push(st);
+        let l1v = d.views.iter().find(|v| v.kind == ViewKind::Plan && v.level == l1).unwrap().id;
+        for (name, x, y) in [("Living Room", 4300.0, 2600.0), ("Kitchen", 8800.0, 2900.0), ("Bedroom", 8700.0, 5900.0)] {
+            let mut r = d.make(Kind::Room, l1, None);
+            r.pts = vec![m(x, y)];
+            r.text = name.into();
+            let rid = r.id;
+            d.elems.push(r);
+            let mut t = d.make(Kind::Tag, l1, None);
+            t.view = Some(l1v);
+            t.host = Some(rid);
+            t.pts = vec![m(x, y)];
+            d.elems.push(t);
+        }
+        for (ty, x, y, rot) in [("Sofa 2000 x 900", 3000.0, 800.0, 0.0f64), ("Table 1800 x 900", 3500.0, 4200.0, 0.0), ("Bed 1500 x 2000", 10800.0, 6500.0, 0.0), ("Desk 1500 x 750", 8000.0, 7400.0, 0.0), ("Table 1800 x 900", 10900.0, 2200.0, 90.0)] {
+            let mut f = d.make(Kind::Furniture, l1, Some(ty));
+            f.pts = vec![m(x, y)];
+            f.rot = rot.to_radians();
+            d.elems.push(f);
+        }
+        for (name, a, b) in [("1", m(0.0, -3000.0), m(0.0, 10500.0)), ("2", m(7000.0, -3000.0), m(7000.0, 10500.0)), ("3", m(12000.0, -3000.0), m(12000.0, 10500.0)), ("A", m(-2500.0, 0.0), m(14500.0, 0.0)), ("B", m(-2500.0, 8000.0), m(14500.0, 8000.0))] {
+            let id = d.new_id();
+            d.grids.push(Grid { id, name: name.into(), a, b });
+        }
+        for (a, b) in [(m(0.0, 0.0), m(7000.0, 0.0)), (m(7000.0, 0.0), m(12000.0, 0.0))] {
+            let mut e = d.make(Kind::Dim, l1, None);
+            e.view = Some(l1v);
+            e.pts = vec![a, b, a.lerp(b, 0.5) + m(0.0, -1600.0)];
+            d.elems.push(e);
+        }
+        let mut e = d.make(Kind::Dim, l1, None);
+        e.view = Some(l1v);
+        e.pts = vec![m(12000.0, 0.0), m(12000.0, 8000.0), m(13600.0, 4000.0)];
+        d.elems.push(e);
+        // schedules and a sheet
+        for (name, k) in [("Door Schedule", Kind::Door), ("Room Schedule", Kind::Room), ("Wall Schedule", Kind::Wall)] {
+            let id = d.new_id();
+            d.views.push(View { id, kind: ViewKind::Schedule, name: name.into(), sched_kind: Some(k), ..Default::default() });
+        }
+        let sheet = d.new_id();
+        let v3 = d.views.iter().find(|v| v.kind == ViewKind::ThreeD).unwrap().id;
+        let (pa, pb) = (d.new_id(), d.new_id());
+        d.views.push(View { id: sheet, kind: ViewKind::Sheet, name: "Ground Floor Plan".into(), sheet_no: "A101".into(), scale: 1.0, placed: vec![Placed { id: pa, view: l1v, pos: m(210.0, 320.0) }, Placed { id: pb, view: v3, pos: m(540.0, 330.0) }], ..Default::default() });
+        d
+    }
+}
+
+/// For a horizontal/vertical dimension: the measured axis and the side it sits on.
+pub fn dim_axis(e: &Element) -> (P2, P2) {
+    let (a, b, p) = (e.pts[0], e.pts[1], e.pts[2]);
+    let mid = a.lerp(b, 0.5);
+    let dx = (b.x - a.x).abs();
+    let dy = (b.y - a.y).abs();
+    // sit horizontally when the placement point is mostly above/below the measured points
+    let horizontal = if dx < 1e-9 { false } else if dy < 1e-9 { true } else { (p.y - mid.y).abs() * dx >= (p.x - mid.x).abs() * dy };
+    if horizontal {
+        (p2(1.0, 0.0), p2(0.0, 1.0))
+    } else {
+        (p2(0.0, 1.0), p2(1.0, 0.0))
+    }
+}

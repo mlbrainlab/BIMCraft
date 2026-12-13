@@ -1,0 +1,6 @@
+# build output
+/target/
+/dist/
+
+# build setup that only fits this one computer (absolute paths and copied toolchain programs, one of them 67 MB)
+/.cargo/

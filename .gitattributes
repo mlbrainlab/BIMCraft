@@ -1,0 +1,2 @@
+# the Mac and Ubuntu build helpers must keep Unix line endings
+*.sh text eol=lf
