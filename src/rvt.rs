@@ -522,6 +522,9 @@ impl<'a> Layout<'a> {
             self.read(self.by_index(c.parent)?, r, out, depth + 1)?;
         }
         for f in &c.fields {
+            if TRACE.load(std::sync::atomic::Ordering::Relaxed) {
+                eprintln!("{}{}.{} kind {:02x} flags {:02x} extra {:04x} at {:#x}", "  ".repeat(depth as usize), c.name, f.name, f.kind, f.flags, f.extra, r.o);
+            }
             if f.kind != 0x0d && f.extra & 0x0002 != 0 {
                 // a working value: not kept in the file
                 continue;
@@ -648,6 +651,24 @@ impl<'a> Layout<'a> {
                     }
                     Val::Nums(v)
                 }
+                (0x0d, 0x50) => {
+                    // a list of fixed rows: how many, then each row's plain values
+                    let (ik, ifl, ic) = f.inner?;
+                    let n = r.u32()? as usize;
+                    if n > 1_000_000 || ifl != 0x10 {
+                        return None;
+                    }
+                    let each = match ik {
+                        0x07 | 0x0b => 8usize,
+                        0x04 | 0x05 | 0x06 => 4,
+                        0x01 | 0x02 => 1,
+                        _ => return None,
+                    };
+                    let bytes = n * ic.min(64) as usize * each;
+                    r.d.get(r.o..r.o + bytes)?;
+                    r.o += bytes;
+                    Val::Other
+                }
                 (0x0d, 0x10) => {
                     let (ik, ifl, ic) = f.inner?;
                     if (ik, ifl) == (0x0e, 0x10) {
@@ -762,6 +783,12 @@ pub struct Walk {
     /// blocks (or parts of blocks) that are not laid out as records this reader knows
     pub unknown_blocks: usize,
 }
+
+/// For study: when on, the reader prints every field as it reaches it.
+pub static TRACE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// For study prints: stands between the rows of a short list.
+static SEP: (String, Val) = (String::new(), Val::Span(0, 0));
 
 const MAX_RECORD: usize = 256 << 20;
 
@@ -995,7 +1022,7 @@ pub fn record_graph(classes: &[Class], rec: &Record) -> (usize, bool, String, Ve
                     Val::Num(n) if *n != 0.0 => Some(format!("{k}={n:.4}")),
                     Val::Nums(n) => Some(format!("{k}={n:.3?}")),
                     Val::Text(t) => Some(format!("{k}={t:?}")),
-                    Val::Rows(r) if r.len() == 1 => Some(format!("{k}={{{}}}", r[0].iter().filter_map(|(n, v)| match v { Val::Nums(x) => Some(format!("{n}={x:.3?}")), Val::Text(t) => Some(format!("{n}={t:?}")), Val::Int(i) => Some(format!("{n}={i}")), Val::Num(x) => Some(format!("{n}={x:.4}")), Val::Flag(b) => Some(format!("{n}={b}")), _ => None }).collect::<Vec<_>>().join(" "))),
+                    Val::Rows(r) if !r.is_empty() && r.len() <= 6 => Some(format!("{k}={{{}}}", r.iter().flat_map(|row| row.iter().chain(std::iter::once(&SEP))).filter_map(|(n, v)| match v { Val::Nums(x) => Some(format!("{n}={x:.3?}")), Val::Text(t) => Some(format!("{n}={t:?}")), Val::Int(i) => Some(format!("{n}={i}")), Val::Num(x) => Some(format!("{n}={x:.4}")), Val::Flag(b) => Some(format!("{n}={b}")), Val::Span(..) => Some(";".to_string()), _ => None }).collect::<Vec<_>>().join(" "))),
                     Val::Rows(r) if !r.is_empty() => Some(format!("{k}=({} rows)", r.len())),
                     _ => None,
                 })

@@ -12,6 +12,7 @@ mod orig;
 mod render;
 mod rvt;
 mod rvt_mep;
+mod rvt_parts;
 mod rvt_sheets;
 #[cfg(test)]
 mod tests;

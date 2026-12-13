@@ -605,6 +605,9 @@ fn wall_rect(a: P2, b: P2, hw: f64, ea: f64, eb: f64) -> Vec<P2> {
     vec![a - n, b - n, b + n, a + n]
 }
 
+/// Top of a plan's view range above its level: 7 ft 6 in (estimated: the usual default).
+const PLAN_TOP: f64 = 7.5;
+
 fn plan(c: &mut Ctx, hide: &Hide) {
     use Kind::*;
     let doc = c.doc;
@@ -613,10 +616,23 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     let shaded = v.style >= 2;
     let wire = v.style == 0;
     let pm = c.pm;
+    // a plan shows what belongs to its level, and what stands on another level but reaches
+    // into the slice between this level and the top of its view range (split levels, tall walls)
+    let (lo, hi) = (doc.elev(v.level) + 0.05, doc.elev(v.level) + PLAN_TOP);
+    let in_slice = |e: &Element| -> bool {
+        if e.level == v.level {
+            return true;
+        }
+        if e.kind.is_anno() || e.pts.is_empty() {
+            return false;
+        }
+        let (z0, z1) = doc.z_range(e);
+        (z0 < hi && z1 > lo) || (z0 >= lo && z0 < hi)
+    };
     let on_level = |e: &Element| -> bool {
         match e.kind.geo() {
-            Geo::Hosted => e.host.and_then(|h| doc.get(h)).map(|h| h.level == v.level).unwrap_or(false),
-            _ => e.level == v.level,
+            Geo::Hosted => e.host.and_then(|h| doc.get(h)).map(|h| in_slice(h)).unwrap_or(false),
+            _ => in_slice(e),
         }
     };
     // parts shown from linked files: thin grey outlines under everything else

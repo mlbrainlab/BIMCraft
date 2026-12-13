@@ -1,0 +1,344 @@
+//! Add-on to the reader in `rvt.rs`: floors, ceilings, roofs, rooms and placed families
+//! (doors, windows, furniture, equipment ...) in the original program's project files.
+//! Own code, written from looking at the records of sample files. Lengths are in feet.
+
+use crate::rvt::{Layout, Obj, Record, Val};
+use std::collections::BTreeMap;
+
+/// A family: its name and the number of the category it belongs to.
+#[derive(Clone, Debug, Default)]
+pub struct RvtFamily {
+    pub name: String,
+    pub category: i64,
+}
+
+/// One type of a family, with the box around its shape in the type's own directions
+/// (x along its width, y front to back, z up) and, for doors and windows, the hole it cuts.
+#[derive(Clone, Debug, Default)]
+pub struct RvtSymbol {
+    pub family_id: i64,
+    pub name: String,
+    /// low corner, high corner
+    pub lo: [f64; 3],
+    pub hi: [f64; 3],
+    /// the cut in the host wall: left, right, bottom, top
+    pub cut: Option<[f64; 4]>,
+}
+
+/// A family placed in the model.
+#[derive(Clone, Debug, Default)]
+pub struct RvtInst {
+    pub symbol_id: i64,
+    pub level_id: i64,
+    /// the wall (or other element) it sits in, -1 for none
+    pub host_id: i64,
+    pub origin: [f64; 3],
+    /// the directions of the type's x and y after placing
+    pub x: [f64; 3],
+    pub y: [f64; 3],
+    pub mark: String,
+}
+
+/// A floor, ceiling or roof: its outlines (the first is the largest) at their real heights.
+#[derive(Clone, Debug, Default)]
+pub struct RvtSlab {
+    /// "floor", "ceiling" or "roof"
+    pub kind: String,
+    pub level_id: i64,
+    pub loops: Vec<Vec<[f64; 3]>>,
+    pub thickness: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RvtRoom {
+    pub level_id: i64,
+    pub at: [f64; 2],
+    pub name: String,
+    pub number: String,
+}
+
+#[derive(Default)]
+pub struct Parts {
+    pub families: BTreeMap<i64, RvtFamily>,
+    pub symbols: BTreeMap<i64, RvtSymbol>,
+    pub instances: Vec<RvtInst>,
+    pub slabs: Vec<RvtSlab>,
+    pub rooms: Vec<RvtRoom>,
+    found_instances: BTreeMap<i64, Option<RvtInst>>,
+    found_slabs: BTreeMap<i64, Option<RvtSlab>>,
+    found_rooms: BTreeMap<i64, Option<RvtRoom>>,
+    classes: Option<Classes>,
+}
+
+struct Classes {
+    family: u16,
+    symbol: u16,
+    instance: u16,
+    floor: u16,
+    ceiling: u16,
+    roof: u16,
+    room: u16,
+    line: u16,
+    arc: u16,
+    loop_: u16,
+}
+
+fn sane(v: &[f64], limit: f64) -> bool {
+    v.iter().all(|x| x.is_finite() && x.abs() < limit)
+}
+fn xyz(v: &[f64]) -> [f64; 3] {
+    [v[0], v[1], v[2]]
+}
+
+/// The corner points of every outline the record holds, each in drawing order.
+fn outlines(objs: &[Obj], c: &Classes) -> Vec<Vec<[f64; 3]>> {
+    let mut out = vec![];
+    for l in objs.iter().filter(|o| o.class == c.loop_) {
+        let mut pts: Vec<[f64; 3]> = vec![];
+        for (_, t) in l.links.iter().filter(|(k, _)| k == "m_curves") {
+            let Some(curve) = objs.get(*t) else { continue };
+            let mut piece: Vec<[f64; 3]> = vec![];
+            if curve.class == c.line {
+                let (Some(t), Some(o), Some(d)) = (curve.nums("m_endParams", 2), curve.nums("m_origin", 3), curve.nums("m_dirVec", 3)) else { continue };
+                for t in [t[0], t[1]] {
+                    piece.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
+                }
+            } else if curve.class == c.arc {
+                let (Some(t), Some(o), Some(x), Some(y), Some(r)) = (curve.nums("m_endParams", 2), curve.nums("m_center", 3), curve.nums("m_xVec", 3), curve.nums("m_yVec", 3), curve.num("m_radius")) else { continue };
+                let steps = (((t[1] - t[0]).abs() / (std::f64::consts::PI / 12.0)).ceil() as usize).clamp(2, 48);
+                for i in 0..=steps {
+                    let a = t[0] + (t[1] - t[0]) * i as f64 / steps as f64;
+                    piece.push([o[0] + r * (a.cos() * x[0] + a.sin() * y[0]), o[1] + r * (a.cos() * x[1] + a.sin() * y[1]), o[2] + r * (a.cos() * x[2] + a.sin() * y[2])]);
+                }
+            } else {
+                continue;
+            }
+            if piece.iter().any(|p| !sane(p, 1.0e6)) {
+                continue;
+            }
+            // pieces follow each other head to tail; one stored the other way round is turned
+            if let Some(last) = pts.last() {
+                let far = |p: &[f64; 3]| (p[0] - last[0]).powi(2) + (p[1] - last[1]).powi(2) + (p[2] - last[2]).powi(2);
+                if far(&piece[piece.len() - 1]) < far(&piece[0]) {
+                    piece.reverse();
+                }
+            }
+            for p in piece {
+                let same = pts.last().map(|q| (q[0] - p[0]).abs() < 1e-6 && (q[1] - p[1]).abs() < 1e-6 && (q[2] - p[2]).abs() < 1e-6).unwrap_or(false);
+                if !same {
+                    pts.push(p);
+                }
+            }
+        }
+        if pts.len() > 2 {
+            let (a, b) = (pts[0], pts[pts.len() - 1]);
+            if (a[0] - b[0]).abs() < 1e-6 && (a[1] - b[1]).abs() < 1e-6 && (a[2] - b[2]).abs() < 1e-6 {
+                pts.pop();
+            }
+        }
+        if pts.len() >= 3 {
+            out.push(pts);
+        }
+    }
+    out
+}
+
+/// Area of an outline seen from above.
+pub fn plan_area(pts: &[[f64; 3]]) -> f64 {
+    let mut a = 0.0;
+    for i in 0..pts.len() {
+        let (p, q) = (pts[i], pts[(i + 1) % pts.len()]);
+        a += p[0] * q[1] - q[0] * p[1];
+    }
+    a.abs() * 0.5
+}
+
+impl Parts {
+    pub fn new() -> Parts {
+        Parts::default()
+    }
+
+    pub fn take(&mut self, layout: &Layout, rec: &Record) {
+        if self.classes.is_none() {
+            let n = |s: &str| layout.number(s);
+            self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
+        }
+        let Some(c) = self.classes.as_ref() else { return };
+        let k = rec.class;
+        if k == 0 || rec.header || ![c.family, c.symbol, c.instance, c.floor, c.ceiling, c.roof, c.room].contains(&k) {
+            return;
+        }
+        if k == c.family {
+            // name and category are among the family's own fields
+            let Some(e) = layout.own_fields(rec).or_else(|| layout.graph(rec).0.into_iter().next()) else { return };
+            if e.int("m_id") == Some(rec.id) {
+                self.families.insert(rec.id, RvtFamily { name: e.text("m_name").unwrap_or("").to_string(), category: e.int("m_categoryId").unwrap_or(-1) });
+            }
+            return;
+        }
+        let (objs, _whole) = layout.graph(rec);
+        let Some(e) = objs.first() else { return };
+        if e.int("m_id") != Some(rec.id) {
+            return;
+        }
+        if k == c.symbol {
+            let (Some(b), Some(family_id)) = (e.nums("m_outline", 6), e.int("m_familyId")) else { return };
+            if !sane(b, 1.0e5) || b[3] < b[0] || b[4] < b[1] || b[5] < b[2] {
+                return;
+            }
+            let name = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|s| s.text("m_name")).unwrap_or("").to_string();
+            // the hole a door or window cuts in its wall: an upright rectangle
+            let mut cut: Option<[f64; 4]> = None;
+            for (_, t) in e.links.iter().filter(|(k, _)| k == "m_pCutLoops") {
+                let Some(l) = objs.get(*t) else { continue };
+                let mut ends: Vec<[f64; 3]> = vec![];
+                for (_, ci) in l.links.iter().filter(|(k, _)| k == "m_curves") {
+                    let Some(curve) = objs.get(*ci).filter(|x| x.class == c.line) else { continue };
+                    let (Some(t), Some(o), Some(d)) = (curve.nums("m_endParams", 2), curve.nums("m_origin", 3), curve.nums("m_dirVec", 3)) else { continue };
+                    for t in [t[0], t[1]] {
+                        ends.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]);
+                    }
+                }
+                if ends.len() >= 6 && ends.iter().all(|p| sane(p, 1.0e4)) {
+                    let low = |i: usize| ends.iter().map(|p| p[i]).fold(f64::MAX, f64::min);
+                    let high = |i: usize| ends.iter().map(|p| p[i]).fold(f64::MIN, f64::max);
+                    let found = [low(0), high(0), low(2), high(2)];
+                    if found[1] - found[0] > 0.2 && found[3] - found[2] > 0.2 && cut.map(|c| (c[1] - c[0]) * (c[3] - c[2]) < (found[1] - found[0]) * (found[3] - found[2])).unwrap_or(true) {
+                        cut = Some(found);
+                    }
+                }
+            }
+            self.symbols.insert(rec.id, RvtSymbol { family_id, name, lo: [b[0], b[1], b[2]], hi: [b[3], b[4], b[5]], cut });
+            return;
+        }
+        // from here on: things that stand in the model itself, built and not taken down
+        let gone = !e.own(false) || e.int("m_demolishedPhaseId").unwrap_or(-1) > 0;
+        if k == c.instance {
+            if gone || e.int("m_ownerDBViewId").unwrap_or(-1) > 0 {
+                self.found_instances.insert(rec.id, None);
+                return;
+            }
+            let info = e.link("m_pInstanceInfo").and_then(|i| objs.get(i));
+            let placed = info.and_then(|i| Some((i.part_nums("m_Trf", "m_or", 3)?, i.part_nums("m_Trf", "m_3x3", 9)?)));
+            let (origin, x, y) = match placed {
+                Some((o, b)) if sane(o, 1.0e6) && sane(b, 10.0) => (xyz(o), xyz(&b[0..3]), xyz(&b[3..6])),
+                _ => {
+                    let (Some(o), Some(x)) = (e.nums("m_instOrigin", 3).filter(|v| sane(v, 1.0e6)), e.nums("m_RefDir", 3).filter(|v| sane(v, 10.0))) else { return };
+                    (xyz(o), xyz(x), [-x[1], x[0], 0.0])
+                }
+            };
+            let symbol_id = info.and_then(|i| i.int("m_symbolId")).filter(|s| *s > 0).or_else(|| e.int("m_masterSymbolId")).unwrap_or(-1);
+            if symbol_id <= 0 {
+                return;
+            }
+            // the mark a person gave it ("HRU202"), when it has one
+            let mark = objs
+                .iter()
+                .filter_map(|o| match o.get("m_paramSet") {
+                    Some(Val::Rows(rows)) => rows.iter().find_map(|row| {
+                        let id = row.iter().find(|(k, _)| k == "m_paramId").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                        let text = row.iter().find(|(k, _)| k == "m_value").and_then(|(_, v)| if let Val::Text(t) = v { Some(t.clone()) } else { None });
+                        if id == Some(-1001203) { text } else { None }
+                    }),
+                    _ => None,
+                })
+                .next()
+                .unwrap_or_default();
+            self.found_instances.insert(rec.id, Some(RvtInst { symbol_id, level_id: e.int("m_assocLevelId").unwrap_or(-1), host_id: e.int("m_hostId").unwrap_or(-1), origin, x, y, mark }));
+        } else if k == c.room {
+            let Some(at) = e.nums("m_point", 2).filter(|v| sane(v, 1.0e6)) else { return };
+            if gone {
+                self.found_rooms.insert(rec.id, None);
+                return;
+            }
+            // an unplaced room keeps its name but has no place: the place is then far out
+            let mut room = RvtRoom { level_id: e.int("m_levelId").or_else(|| e.int("m_assocLevelId")).unwrap_or(-1), at: [at[0], at[1]], ..Default::default() };
+            for o in &objs {
+                if let Some(Val::Rows(rows)) = o.get("m_paramSet") {
+                    for row in rows {
+                        let id = row.iter().find(|(k, _)| k == "m_paramId").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                        let text = row.iter().find(|(k, _)| k == "m_value").and_then(|(_, v)| if let Val::Text(t) = v { Some(t.clone()) } else { None });
+                        match (id, text) {
+                            (Some(-1006900), Some(t)) => room.name = t,
+                            (Some(-1006901), Some(t)) => room.number = t,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            let has_place = e.link("m_pPlacement").is_some();
+            self.found_rooms.insert(rec.id, if has_place { Some(room) } else { None });
+        } else {
+            if gone {
+                self.found_slabs.insert(rec.id, None);
+                return;
+            }
+            let mut loops = outlines(&objs, c);
+            if loops.is_empty() {
+                return;
+            }
+            loops.sort_by(|a, b| plan_area(b).partial_cmp(&plan_area(a)).unwrap_or(std::cmp::Ordering::Equal));
+            let kind = if k == c.floor { "floor" } else if k == c.ceiling { "ceiling" } else { "roof" };
+            let thickness = match (e.num("m_top"), e.num("m_bottom")) {
+                (Some(t), Some(b)) if t > b && t - b < 20.0 => t - b,
+                _ => 0.0,
+            };
+            self.found_slabs.insert(rec.id, Some(RvtSlab { kind: kind.to_string(), level_id: e.int("m_assocLevelId").unwrap_or(-1), loops, thickness }));
+        }
+    }
+
+    pub fn finish(&mut self) {
+        self.instances = std::mem::take(&mut self.found_instances).into_values().flatten().collect();
+        self.slabs = std::mem::take(&mut self.found_slabs).into_values().flatten().collect();
+        self.rooms = std::mem::take(&mut self.found_rooms).into_values().flatten().collect();
+    }
+
+    /// The category number of a placed family's type (-1 unknown).
+    pub fn category_of(&self, symbol_id: i64) -> i64 {
+        self.symbols.get(&symbol_id).and_then(|s| self.families.get(&s.family_id)).map(|f| f.category).unwrap_or(-1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn sample_floors_rooms_doors_and_windows_are_read() {
+        let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
+        if !arch.exists() {
+            return;
+        }
+        let mut p = Parts::new();
+        crate::rvt::read_with(arch, &mut |l, r| p.take(l, r)).unwrap();
+        p.finish();
+        let count = |k: &str| p.slabs.iter().filter(|s| s.kind == k).count();
+        let of = |cat: i64| p.instances.iter().filter(|i| p.category_of(i.symbol_id) == cat).count();
+        if std::env::var("ATRIUM_SHOW").is_ok() {
+            println!("families {} symbols {} instances {} floors {} ceilings {} roofs {} rooms {}", p.families.len(), p.symbols.len(), p.instances.len(), count("floor"), count("ceiling"), count("roof"), p.rooms.len());
+            println!("doors {} windows {} furniture {} unknown category {}", of(-2000023), of(-2000014), of(-2000080), of(-1));
+            let mut cats: BTreeMap<i64, usize> = BTreeMap::new();
+            for i in &p.instances {
+                *cats.entry(p.category_of(i.symbol_id)).or_default() += 1;
+            }
+            println!("by category {:?}", cats);
+            for r in p.rooms.iter().take(4) {
+                println!("{:?}", r);
+            }
+            for i in p.instances.iter().filter(|i| p.category_of(i.symbol_id) == -2000023).take(3) {
+                println!("{:?} {:?}", i, p.symbols.get(&i.symbol_id));
+            }
+            for s in p.slabs.iter().take(3) {
+                println!("{} level {} loops {} first {} pts area {:.1} z {:.2} thick {:.3}", s.kind, s.level_id, s.loops.len(), s.loops[0].len(), plan_area(&s.loops[0]), s.loops[0][0][2], s.thickness);
+            }
+        }
+        assert!(count("floor") > 20 && count("ceiling") > 5 && p.rooms.len() > 20, "{} floors, {} ceilings, {} rooms", count("floor"), count("ceiling"), p.rooms.len());
+        assert!(of(-2000023) > 20 && of(-2000014) > 20, "{} doors, {} windows", of(-2000023), of(-2000014));
+        assert!(p.rooms.iter().any(|r| r.name == "Live/Work Unit"));
+        // a 36 x 84 inch door cuts a hole a little larger than itself
+        let door = p.symbols.values().find(|s| s.name == "36\" x 84\"" && s.cut.is_some()).unwrap();
+        let cut = door.cut.unwrap();
+        assert!((cut[1] - cut[0] - 3.3333).abs() < 0.01 && (cut[3] - cut[2] - 7.3333).abs() < 0.01, "{:?}", cut);
+    }
+}

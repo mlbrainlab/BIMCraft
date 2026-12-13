@@ -5,6 +5,7 @@ use crate::geom::*;
 use crate::model::*;
 use crate::rvt::{RvtFamily, RvtFile};
 use crate::rvt_mep::RvtRun;
+use crate::rvt_parts::Parts;
 use crate::rvt_sheets::{RvtInstance, RvtLink, Sheets};
 use crate::units::*;
 
@@ -45,6 +46,18 @@ pub struct Extras {
     pub notes: Vec<String>,
     /// linked files found next to the opened one, with what was read from them
     pub linked: Vec<(RvtLink, RvtFile)>,
+    /// floors, ceilings, roofs, rooms and placed families of the opened file
+    pub parts: Parts,
+    /// the same for each linked file, in the order of `linked`
+    pub linked_parts: Vec<Parts>,
+}
+
+/// Reads a linked file: its walls and the like, and its floors and roofs.
+fn read_linked(path: &std::path::Path) -> Option<(RvtFile, Parts)> {
+    let mut parts = Parts::new();
+    let f = crate::rvt::read_with(path, &mut |l, r| parts.take(l, r)).ok()?;
+    parts.finish();
+    Some((f, parts))
 }
 
 /// Reads one of the original program's files with everything the add-on readers know about:
@@ -53,13 +66,17 @@ pub struct Extras {
 pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     let mut mep = crate::rvt_mep::Mep::new();
     let mut sheets = Sheets::new();
+    let mut parts = Parts::new();
     let f = crate::rvt::read_with(path, &mut |l, r| {
         mep.take(l, r);
         sheets.take(l, r);
+        parts.take(l, r);
     })?;
     mep.finish();
     sheets.finish();
+    parts.finish();
     let mut linked = vec![];
+    let mut linked_parts = vec![];
     if let Some(folder) = path.parent() {
         let mut wanted: Vec<(RvtLink, std::path::PathBuf)> = vec![];
         for l in sheets.links.iter().filter(|l| !l.file.is_empty()).take(8) {
@@ -69,18 +86,21 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
             }
         }
         // the linked files are read side by side
-        let results: Vec<Option<RvtFile>> = std::thread::scope(|s| {
-            let jobs: Vec<_> = wanted.iter().map(|(_, p)| s.spawn(move || crate::rvt::read(p).ok())).collect();
+        let results: Vec<Option<(RvtFile, Parts)>> = std::thread::scope(|s| {
+            let jobs: Vec<_> = wanted.iter().map(|(_, p)| s.spawn(move || read_linked(p))).collect();
             jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
         });
         for ((link, _), file) in wanted.into_iter().zip(results) {
             match file {
-                Some(file) if !file.walls.is_empty() => linked.push((link, file)),
+                Some((file, found)) if !file.walls.is_empty() => {
+                    linked.push((link, file));
+                    linked_parts.push(found);
+                }
                 _ => {}
             }
         }
     }
-    Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked }))
+    Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked, parts, linked_parts }))
 }
 
 /// A new project holding what the reader understood of the file itself: levels, grids, straight
@@ -461,6 +481,15 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         }
     }
 
+    // floors, ceilings, roofs, rooms, doors, windows and other placed families of the file
+    // itself, then the floors and roofs of the linked files
+    let got = add_parts(&mut d, f, &x.parts, None);
+    let mut n_linked_slabs = 0;
+    for ((link, lf), found) in x.linked.iter().zip(&x.linked_parts) {
+        let c = add_parts(&mut d, lf, found, Some(link));
+        n_linked_slabs += c.floors + c.roofs;
+    }
+
     // the project's own details
     let detail = |id: i64| s.project.iter().find(|p| p.0 == id).map(|p| p.1.clone()).filter(|t| !t.is_empty());
     if let Some(t) = detail(-1006316) {
@@ -671,15 +700,24 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         lines.push(format!("Building services: {} ducts, {} pipes, {} cable trays and conduits (straight runs, coloured by what they carry), and {} pieces of fittings and equipment (elbows, tees and the ways through units, drawn as short runs).", ducts, pipes, trays, fittings));
     }
     lines.push(format!("Drawings: {} of the file's own views, {} sheets ({} with their own title block) with {} views and schedules placed on them, {} text notes and labels, {} drawn lines, {} pictures.", n_views, sheets, n_blocks, on_sheets, n_notes, n_lines, n_pictures));
+    if got.floors + got.ceilings + got.roofs + got.rooms + got.doors + got.windows + got.others > 0 {
+        lines.push(format!(
+            "Also brought in: {} floors, {} ceilings, {} roofs (flat, at their lowest edge), {} rooms, {} doors and {} windows in their walls, {} other placed families (furniture, fixtures, equipment, planting) as boxes of their real size.",
+            got.floors, got.ceilings, got.roofs, got.rooms, got.doors, got.windows, got.others
+        ));
+    }
+    if got.left_out > 0 {
+        lines.push(format!("{} placed families and outlines were left out: their kind is not drawn here, their type could not be read, or no wall was found for them.", got.left_out));
+    }
     if n_linked > 0 {
         let names: Vec<String> = x.linked.iter().map(|l| l.0.file.clone()).collect();
-        lines.push(format!("Linked files shown in grey (walls only): {} walls from {}.", n_linked, names.join(", ")));
+        lines.push(format!("Linked files shown in grey: {} walls, {} floors and roofs from {}.", n_linked, n_linked_slabs, names.join(", ")));
     }
     let missing: Vec<String> = s.links.iter().filter(|l| !x.linked.iter().any(|k| k.0.file == l.file)).map(|l| l.file.clone()).collect();
     if !missing.is_empty() {
         lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
     }
-    lines.push("Not brought in yet: schedules other than sheet lists, the true shapes of fittings and equipment (they come as short runs), flexible ducts, doors, windows, floors, roofs and rooms; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: schedules other than sheet lists, the true shapes of placed families (they come as boxes; fittings as short runs), roof slopes, holes in floors, flexible ducts, stairs, curtain panels; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -750,4 +788,250 @@ pub fn add_family(d: &mut Doc, fam: &RvtFamily) -> (usize, Kind) {
         added += 1;
     }
     (added, kind)
+}
+
+/// How many of each kind `add_parts` brought in.
+#[derive(Default)]
+pub struct PartCounts {
+    pub floors: usize,
+    pub ceilings: usize,
+    pub roofs: usize,
+    pub rooms: usize,
+    pub doors: usize,
+    pub windows: usize,
+    pub others: usize,
+    pub left_out: usize,
+}
+
+/// The Atrium kind that stands for a category of the original (by its category number).
+/// Doors and windows are handled apart; fittings come in as short runs; None is left out.
+fn kind_of_category(cat: i64) -> Option<Kind> {
+    Some(match cat {
+        // furniture, furniture systems, casework, specialty equipment, generic models,
+        // food service equipment, entourage, columns (their real height is kept this way)
+        -2000080 | -2001100 | -2001000 | -2001350 | -2000151 | -2001043 | -2001370 | -2000100 | -2001330 => Kind::Furniture,
+        -2001160 => Kind::Plumbing,
+        -2001120 => Kind::Light,
+        -2001140 => Kind::MechEquip,
+        -2008013 => Kind::AirTerminal,
+        -2001040 => Kind::ElecEquip,
+        -2001060 => Kind::ElecFixture,
+        -2008099 => Kind::Sprinkler,
+        // planting, site, parking
+        -2001360 | -2001260 | -2001180 => Kind::SiteComp,
+        _ => return None,
+    })
+}
+
+/// Adds what `rvt_parts` found: floors, ceilings, roofs, rooms, doors and windows in the
+/// walls they belong to, and other placed families as boxes of their real size. For a
+/// linked file (`link` given) only floors and roofs are added, in grey.
+pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>) -> PartCounts {
+    let mut n = PartCounts::default();
+    if d.levels.is_empty() {
+        return n;
+    }
+    let linked = link.is_some();
+    // where a point and a direction of the file land in the project
+    let place = |p: [f64; 3]| -> [f64; 3] {
+        match link {
+            Some(l) => [l.origin[0] + l.x[0] * p[0] + l.y[0] * p[1], l.origin[1] + l.x[1] * p[0] + l.y[1] * p[1], l.origin[2] + p[2]],
+            None => p,
+        }
+    };
+    let level_named = |d: &Doc, id: i64| -> Option<Level> {
+        if linked {
+            return None;
+        }
+        let name = f.level_ids.iter().position(|x| *x == id).and_then(|i| f.levels.get(i)).map(|l| l.0.clone())?;
+        d.levels.iter().find(|l| l.name == name).cloned()
+    };
+    let level_at = |d: &Doc, z: f64| -> Level { d.levels.iter().filter(|l| l.elev <= z + 0.5).last().unwrap_or(&d.levels[0]).clone() };
+
+    for s in &parts.slabs {
+        let kind = match s.kind.as_str() {
+            "floor" => Kind::Floor,
+            "ceiling" => Kind::Ceiling,
+            _ => Kind::Roof,
+        };
+        if linked && kind == Kind::Ceiling {
+            continue;
+        }
+        let mut outline: Vec<[f64; 3]> = s.loops[0].iter().map(|p| place(*p)).collect();
+        // an outline that stands upright (no size seen from above) cannot be a slab here
+        if outline.len() < 3 || crate::rvt_parts::plan_area(&outline) < 0.05 {
+            n.left_out += 1;
+            continue;
+        }
+        let turn: f64 = (0..outline.len()).map(|i| outline[i][0] * outline[(i + 1) % outline.len()][1] - outline[(i + 1) % outline.len()][0] * outline[i][1]).sum();
+        if turn < 0.0 {
+            outline.reverse();
+        }
+        let z = outline.iter().map(|p| p[2]).fold(f64::MAX, f64::min);
+        let level = level_named(d, s.level_id).unwrap_or_else(|| level_at(d, z));
+        let mut e = d.make(kind, level.id, None);
+        e.pts = outline.iter().map(|p| p2(p[0], p[1])).collect();
+        if s.thickness > 1e-4 {
+            e.h = s.thickness;
+        }
+        e.off = z - level.elev;
+        // the slopes of the original's roofs are not read: roofs come in flat, at their lowest edge
+        e.slope = 0.0;
+        if let Some(l) = link {
+            e.linked = true;
+            e.pinned = true;
+            e.room_bounding = false;
+            e.comments = l.name.clone();
+        }
+        d.elems.push(e);
+        match kind {
+            Kind::Floor => n.floors += 1,
+            Kind::Ceiling => n.ceilings += 1,
+            _ => n.roofs += 1,
+        }
+    }
+    if linked {
+        return n;
+    }
+
+    for r in &parts.rooms {
+        let Some(level) = level_named(d, r.level_id) else {
+            n.left_out += 1;
+            continue;
+        };
+        let mut e = d.make(Kind::Room, level.id, None);
+        e.pts = vec![p2(r.at[0], r.at[1])];
+        if !r.name.is_empty() {
+            e.text = r.name.clone();
+        }
+        if !r.number.is_empty() {
+            e.mark = r.number.clone();
+        }
+        d.elems.push(e);
+        n.rooms += 1;
+    }
+
+    // walls a door or window can sit in: line, half width, height range
+    let walls: Vec<(Id, Id, P2, P2, f64, f64, f64)> = d
+        .elems
+        .iter()
+        .filter(|e| matches!(e.kind, Kind::Wall | Kind::CurtainWall) && !e.linked && e.pts.len() >= 2)
+        .map(|e| {
+            let (z0, z1) = d.z_range(e);
+            (e.id, e.level, e.pts[0], e.pts[1], e.w * 0.5, z0, z1)
+        })
+        .collect();
+    let mut new_types: Vec<ElemType> = vec![];
+    for i in &parts.instances {
+        let Some(sym) = parts.symbols.get(&i.symbol_id) else {
+            n.left_out += 1;
+            continue;
+        };
+        let cat = parts.category_of(i.symbol_id);
+        let family = parts.families.get(&sym.family_id).map(|f| f.name.as_str()).unwrap_or("");
+        if cat == -2000023 || cat == -2000014 {
+            let cut = sym.cut.unwrap_or([sym.lo[0], sym.hi[0], sym.lo[2], sym.hi[2]]);
+            let (w, h) = (cut[1] - cut[0], cut[3] - cut[2]);
+            if !(w > 0.3 && w < 40.0 && h > 0.3 && h < 40.0) {
+                n.left_out += 1;
+                continue;
+            }
+            let mid = (cut[0] + cut[1]) * 0.5;
+            let c = p2(i.origin[0] + i.x[0] * mid, i.origin[1] + i.x[1] * mid);
+            let (zb, zm) = (i.origin[2] + cut[2], i.origin[2] + (cut[2] + cut[3]) * 0.5);
+            let mut best: Option<(f64, usize, f64)> = None;
+            for (k, (_, _, a, b, half, z0, z1)) in walls.iter().enumerate() {
+                let len = a.dist(*b);
+                if len < 1e-6 || zm < *z0 - 0.5 || zm > *z1 + 0.5 {
+                    continue;
+                }
+                let dir = (*b - *a).norm();
+                let t = (c - *a).dot(dir);
+                let off = (c - *a).dot(dir.perp()).abs();
+                if t < -0.25 || t > len + 0.25 || off > half + 0.75 {
+                    continue;
+                }
+                if best.map(|x| off < x.0).unwrap_or(true) {
+                    best = Some((off, k, t));
+                }
+            }
+            let Some((_, k, t)) = best else {
+                n.left_out += 1;
+                continue;
+            };
+            let (wall_id, wall_level) = (walls[k].0, walls[k].1);
+            let kind = if cat == -2000023 { Kind::Door } else { Kind::Window };
+            let mut e = d.make(kind, wall_level, None);
+            e.host = Some(wall_id);
+            e.pts = vec![p2(t, 0.0)];
+            e.w = w;
+            e.h = h;
+            let above = zb - d.elev(wall_level);
+            if kind == Kind::Door {
+                e.off = above;
+            } else {
+                e.off = 0.0;
+                e.d = above;
+            }
+            if !i.mark.is_empty() {
+                e.mark = i.mark.clone();
+            }
+            e.comments = family.to_string();
+            d.elems.push(e);
+            if kind == Kind::Door {
+                n.doors += 1;
+            } else {
+                n.windows += 1;
+            }
+            continue;
+        }
+        let Some(kind) = kind_of_category(cat) else {
+            n.left_out += 1;
+            continue;
+        };
+        // the box around the type's shape, placed: corners in the model
+        let up = [i.x[1] * i.y[2] - i.x[2] * i.y[1], i.x[2] * i.y[0] - i.x[0] * i.y[2], i.x[0] * i.y[1] - i.x[1] * i.y[0]];
+        let at = |px: f64, py: f64, pz: f64| [i.origin[0] + i.x[0] * px + i.y[0] * py + up[0] * pz, i.origin[1] + i.x[1] * px + i.y[1] * py + up[1] * pz, i.origin[2] + i.x[2] * px + i.y[2] * py + up[2] * pz];
+        let upright = up[2] > 0.999;
+        let (centre, w, dep, h, z0, rot) = if upright {
+            let c = at((sym.lo[0] + sym.hi[0]) * 0.5, (sym.lo[1] + sym.hi[1]) * 0.5, sym.lo[2]);
+            (p2(c[0], c[1]), sym.hi[0] - sym.lo[0], sym.hi[1] - sym.lo[1], sym.hi[2] - sym.lo[2], c[2], i.x[1].atan2(i.x[0]))
+        } else {
+            // placed on a wall or a slope: the box that holds it, square to the model
+            let mut lo = [f64::MAX; 3];
+            let mut hi = [f64::MIN; 3];
+            for px in [sym.lo[0], sym.hi[0]] {
+                for py in [sym.lo[1], sym.hi[1]] {
+                    for pz in [sym.lo[2], sym.hi[2]] {
+                        let p = at(px, py, pz);
+                        for a in 0..3 {
+                            lo[a] = lo[a].min(p[a]);
+                            hi[a] = hi[a].max(p[a]);
+                        }
+                    }
+                }
+            }
+            (p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5), hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], 0.0)
+        };
+        let sizes = [w, dep, h, centre.x, centre.y, z0];
+        if sizes.iter().any(|v| !v.is_finite()) || w > 300.0 || dep > 300.0 || h > 300.0 || (w < 0.02 && dep < 0.02) {
+            n.left_out += 1;
+            continue;
+        }
+        let level = level_named(d, i.level_id).unwrap_or_else(|| level_at(d, z0));
+        let type_name = match (family.is_empty(), sym.name.is_empty()) {
+            (false, false) => format!("{} : {}", family, sym.name),
+            (false, true) => family.to_string(),
+            (true, false) => sym.name.clone(),
+            _ => "Family".to_string(),
+        };
+        if d.find_type(kind, &type_name).is_none() && !new_types.iter().any(|t| t.kind == kind && t.name == type_name) {
+            new_types.push(ElemType { kind, name: type_name.clone(), w: w.max(0.05), h: h.max(0.02), d: dep.max(0.05), material: String::new() });
+        }
+        let id = d.new_id();
+        d.elems.push(Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() });
+        n.others += 1;
+    }
+    d.types.append(&mut new_types);
+    n
 }

@@ -150,11 +150,36 @@ the services sample read to their exact end), drawn as short runs that take the 
 of the straight run they meet (estimated). Where a sheet has no title block its paper
 size is estimated: the smallest usual size that holds everything placed on the file's
 sheets. Estimated as well: 1.2 letter sizes per text row, the letter widths used for
-breaking lines, pictures kept at 1,400 px at most. Not read: schedules other than
-sheet lists, the true shapes of fittings and equipment, flexible ducts, title block
-parts switched by the sheet's type (all are shown), text colours, doors, windows,
-floors, roofs, ceilings, stairs, rooms, curved walls and grids, materials, parameters,
-family shapes. Writing these files is not built.
+breaking lines, pictures kept at 1,400 px at most.
+
+Read since then (checked on the architecture sample: 188 floors, 78 ceilings, 20
+roofs, 214 rooms, 148 doors, 154 windows; all 204 floor, 86 ceiling, 30 roof, 214 room
+and 9,285 placed-family records read to their exact end, 3,194 of 3,275 family types):
+
+| Rule | Value |
+| --- | --- |
+| Floor, ceiling, roof | level, and its outlines as rows of straight lines and arcs in 3D at their real height; a floor also gives its top and bottom |
+| Room | level, a point inside it, and texts by number: -1006900 name, -1006901 number |
+| Family | name and category number (seen with matching names: -2000023 doors, -2000014 windows, -2000080 furniture, -2001000 casework, -2001350 specialty equipment, -2000151 generic models, -2000100 columns, -2001120 lighting fixtures, -2001160 plumbing fixtures, -2001043 food service equipment, -2001360 planting, -2001260 site, -2001180 parking, -2000170 curtain panels, -2000171 mullions) |
+| Family type | its family, name, the box around its shape (low and high corner), and for doors and windows the outline of the hole it cuts in its wall (a 36 x 84 in door cuts 40 x 88 in) |
+| Placed family | type, level, host, and its place as a point with three directions; a mark text under number -1001203 |
+| Text style | font name, text size and colour sit in a font record owned by the style (1 in for the cover's project name; its box is 1.62 sizes high) |
+
+How Atrium uses them: floors, ceilings and roofs become slabs with the largest
+outline; doors and windows go into the nearest wall of the project at their place,
+with the size of the hole they cut; other placed families become boxes of their real
+size (the box around the type's shape). Estimated: roofs are drawn flat at their
+lowest edge (slopes are not read); a door or window is given to a wall within 0.75 ft
+of its face; holes in floors are not cut; columns come in as boxes. A plan now also
+shows what stands on another level but reaches into the slice from its level up to
+7 ft 6 in above it (estimated: the usual top of a plan's view range), so buildings
+with split ground levels show whole.
+
+Not read: schedules other than sheet lists, the true shapes of placed families,
+roof slopes, flexible ducts, title block parts switched by the sheet's type (all are
+shown), text colours (the cover's blue titles: not found in the text styles looked
+at), the "not for construction" stamp, stairs, railings, curtain panels and mullions,
+curved walls and grids, materials, parameters. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
 In-Place") and which Architecture buttons carry an arrow were read from the person's

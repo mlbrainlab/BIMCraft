@@ -110,6 +110,37 @@ fn original_files_open_as_projects() {
         let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert!(back == d);
     }
+    // a building project: floors, ceilings, roofs and rooms on their levels, doors and
+    // windows in their walls with the size of the hole they cut, furniture and the like as boxes
+    let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
+    if arch.exists() {
+        let (f, extras) = crate::orig::read_all(arch).unwrap();
+        let (d, lines) = crate::orig::to_doc_with(&f, "Architectural", &extras);
+        let count = |k: Kind| d.elems.iter().filter(|e| e.kind == k).count();
+        assert!(count(Kind::Floor) > 100 && count(Kind::Ceiling) > 20 && count(Kind::Roof) > 5, "{} floors, {} ceilings, {} roofs", count(Kind::Floor), count(Kind::Ceiling), count(Kind::Roof));
+        assert!(count(Kind::Room) > 100 && d.elems.iter().any(|e| e.kind == Kind::Room && e.text == "Live/Work Unit"));
+        assert!(count(Kind::Door) > 100 && count(Kind::Window) > 100, "{} doors, {} windows", count(Kind::Door), count(Kind::Window));
+        assert!(count(Kind::Furniture) > 300 && count(Kind::Plumbing) > 50 && count(Kind::Light) > 100);
+        // every door and window sits inside the length of a wall of the project
+        for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
+            let host = d.get(e.host.unwrap()).unwrap();
+            assert!(matches!(host.kind, Kind::Wall | Kind::CurtainWall) && e.pts[0].x > -0.3 && e.pts[0].x < host.pts[0].dist(host.pts[1]) + 0.3);
+            assert!(e.w > 0.3 && e.h > 0.3);
+        }
+        // a 36 x 84 inch door: the hole in the wall is 40 x 88 inches
+        assert!(d.elems.iter().any(|e| e.kind == Kind::Door && (e.w - 40.0 / 12.0).abs() < 0.01 && (e.h - 88.0 / 12.0).abs() < 0.01));
+        // floors lie at their own height: the lowest level's floors are below the top level's
+        let floors: Vec<f64> = d.elems.iter().filter(|e| e.kind == Kind::Floor).map(|e| d.z_range(e).1).collect();
+        let spread = floors.iter().cloned().fold(f64::MIN, f64::max) - floors.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(spread > 40.0, "floors spread over {} ft", spread);
+        assert!(lines.iter().any(|l| l.contains("doors") && l.contains("rooms")));
+        // the ground floor plan draws walls that stand on the other blocks' ground levels too
+        let plan = d.views.iter().find(|v| v.kind == ViewKind::Plan && v.name == "L1").unwrap();
+        let prims = view_prims(&d, plan, &Hide::default());
+        let drawn: std::collections::HashSet<Id> = prims.iter().map(|p| p.id).collect();
+        let other_block = d.elems.iter().filter(|e| e.kind == Kind::Wall && e.level != plan.level && drawn.contains(&e.id)).count();
+        assert!(other_block > 20, "{} walls of other levels on the plan", other_block);
+    }
     let family = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\rac_basic_sample_family.rfa");
     if family.exists() {
         let f = crate::rvt::read(family).unwrap();
