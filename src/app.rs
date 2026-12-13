@@ -86,6 +86,10 @@ pub struct App {
     pub prim_cache: Option<(Doc, View, crate::render::Hide, std::rc::Rc<Vec<crate::render::Prim>>)>,
     /// Textures of the pictures drawn so far (none for a picture that could not be read).
     pub pic_tex: std::cell::RefCell<HashMap<Id, Option<egui::TextureHandle>>>,
+    /// counts the workings-out of what the view in front shows
+    pub prim_stamp: u64,
+    /// what a view with very many pieces paints, kept from frame to frame
+    pub fast_paint: std::cell::RefCell<Option<crate::canvas::FastPaint>>,
     pub hides: HashMap<Id, Hide>,
     pub tab: usize,
     /// What the Modify tab is currently about ("Place Wall", "Walls", ...), and the tab to go back to.
@@ -201,6 +205,8 @@ impl App {
             prim_cache: None,
             start_zoom: None,
             pic_tex: Default::default(),
+            prim_stamp: 0,
+            fast_paint: Default::default(),
             hides: HashMap::new(),
             tab: 0,
             ctx_name: String::new(),

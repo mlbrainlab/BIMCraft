@@ -43,6 +43,13 @@ pub struct ShapeStats {
     /// that came out inside out)
     pub outward_solids: usize,
     pub inward_solids: usize,
+    /// of those: solids whose faces all look the same way
+    pub outward_even: usize,
+    pub inward_even: usize,
+    /// faces whose outlines could be followed edge to edge, and of those the ones whose
+    /// outside outline runs anticlockwise exactly when the surface's switch is on
+    pub walked_faces: usize,
+    pub turn_agrees: usize,
 }
 
 struct Classes {
@@ -54,17 +61,28 @@ struct Classes {
     cut: u16,
     dirs: [u16; 3],
     selected: u16,
+    ginstance: u16,
 }
 
 #[derive(Default)]
 pub struct Shapes {
     pub wanted: HashSet<i64>,
     pub found: HashMap<i64, RvtShape>,
+    /// placed families: their own record counts only when it holds solids of its own
+    pub own_only: HashSet<i64>,
+    /// for study: why outlines could not be followed edge to edge, and how often
+    pub why: std::collections::BTreeMap<&'static str, usize>,
+    /// until `finish`: the faces read from each record, and the shapes of other records it
+    /// shows inside itself (which record, and how that one is placed)
+    raw: HashMap<i64, Vec<(f64, ShapeFace)>>,
+    uses: HashMap<i64, Vec<(i64, Trf)>>,
     /// line styles by number: the category (or part of one) each stands for
     pub styles: std::collections::BTreeMap<i64, i64>,
     /// for study: per part-of-category number, how many solids and how many of them are thin sheets
     pub kinds: std::collections::BTreeMap<i64, (usize, usize)>,
     pub stats: ShapeStats,
+    /// for study: the size of each placed thing's own record, and whether it held faces
+    pub sizes: Vec<(usize, bool)>,
     classes: Option<Classes>,
 }
 
@@ -75,6 +93,11 @@ const SMALL_FACE: f64 = 0.02;
 /// The parts of categories that are see-through. Found by looking: in the sample files the
 /// solids of these parts are thin sheets set inside door panels and window frames.
 const GLASS: [i64; 2] = [-2000031, -2000016];
+/// Switches of a group whose contents are helpers, not part of what is seen. Found by
+/// looking: in the sample file all 5,680 solids under such groups are single open faces.
+const HELPERS: i64 = 0x0a00_0000;
+/// A placed thing's own record is read for faces only from this many bytes on.
+const OWN_FACES_FROM: usize = 1200;
 /// Round faces are cut into flat strips this wide (radians).
 const STRIP: f64 = std::f64::consts::PI / 8.0;
 
@@ -83,9 +106,6 @@ type Uv = [f64; 2];
 
 fn add(a: P3, b: P3) -> P3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn sub(a: P3, b: P3) -> P3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 fn mul(a: P3, k: f64) -> P3 {
     [a[0] * k, a[1] * k, a[2] * k]
@@ -162,6 +182,114 @@ fn chain(mut pieces: Vec<Vec<Uv>>) -> Option<Vec<Vec<Uv>>> {
     Some(loops)
 }
 
+/// The points of an edge (first, in-between, last): four numbers each, the place on the
+/// edge's first face and the place on its second.
+fn edge_points(e: &Obj) -> Option<Vec<&[f64]>> {
+    let rows = |n: &str| -> Vec<&[f64]> {
+        match e.get(n) {
+            Some(Val::Rows(rows)) => rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Nums(x) = v { (x.len() == 4).then_some(x.as_slice()) } else { None })).collect(),
+            _ => vec![],
+        }
+    };
+    let ends = rows("m_firstAndLastEdgePnts");
+    if ends.len() != 2 {
+        return None;
+    }
+    let mut pts = vec![ends[0]];
+    pts.extend(rows("m_interiorEdgePnts"));
+    pts.push(ends[1]);
+    Some(pts)
+}
+
+/// The outlines of a face, followed the way the file links them: a face names its first
+/// outline, an outline its first edge, and every edge the next edge on each of its two
+/// sides, until the chain comes back to the outline. Which way an edge runs along the
+/// outline is not told by the side it lies on (tried on the sample door: that holds for
+/// 16 of 134 outlines only); each edge is laid so that it starts where the one before ended.
+fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize, u32>, edge_class: u16, f: usize) -> Result<Vec<Vec<Uv>>, &'static str> {
+    let near = |a: Uv, b: Uv| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    let face_number = *number_of.get(&f).ok_or("face without a number")? as f64;
+    let mut loops = vec![];
+    let mut at = objs.get(f).ok_or("no face")?.link("m_pFirstLoop");
+    let mut count = 0;
+    while let Some(l) = at {
+        count += 1;
+        if count > 2000 {
+            return Err("too long");
+        }
+        let outline = objs.get(l).ok_or("no outline")?;
+        let own = *number_of.get(&l).ok_or("outline without a number")? as i64;
+        let mut cur = outline.int("m_next").ok_or("outline without a first edge")?;
+        let mut prev = own;
+        let mut pieces: Vec<Vec<Uv>> = vec![];
+        let mut steps = 0;
+        while cur != own {
+            steps += 1;
+            if steps > 20000 {
+                return Err("too long");
+            }
+            let e = objs.get(*numbered.get(&(cur as u32)).ok_or("link to nothing")?).filter(|e| e.class == edge_class).ok_or("link to something else")?;
+            let (sides, next, before) = (e.nums("m_pFace", 2).ok_or("edge without faces")?, e.nums("m_next", 2).ok_or("edge without next")?, e.nums("m_prev", 2).ok_or("edge without previous")?);
+            let k = match (sides[0] == face_number, sides[1] == face_number) {
+                // a seam: the face lies on both sides of the edge
+                (true, true) => {
+                    if before[0] as i64 == prev {
+                        0
+                    } else {
+                        1
+                    }
+                }
+                (true, false) => 0,
+                (false, true) => 1,
+                _ => return Err("edge of another face"),
+            };
+            let line: Vec<Uv> = edge_points(e).ok_or("edge without points")?.iter().map(|p| [p[k * 2], p[k * 2 + 1]]).collect();
+            // (which way an edge runs along the outline is not kept apart from its points:
+            // each one is laid so that it starts where the one before it ended)
+            pieces.push(line);
+            prev = cur;
+            cur = next[k] as i64;
+        }
+        let mut pts: Vec<Uv> = vec![];
+        for i in 0..pieces.len() {
+            let mut line = pieces[i].clone();
+            match pts.last() {
+                None => {
+                    if let Some(after) = pieces.get(1) {
+                        let (a, b) = (line[0], line[line.len() - 1]);
+                        let meets = |p: Uv| near(p, after[0]) || near(p, after[after.len() - 1]);
+                        if !meets(b) && meets(a) {
+                            line.reverse();
+                        } else if !meets(b) {
+                            return Err("edges do not meet");
+                        }
+                    }
+                    pts = line;
+                }
+                Some(last) => {
+                    if !near(*last, line[0]) {
+                        line.reverse();
+                        if !near(*last, line[0]) {
+                            return Err("edges do not meet");
+                        }
+                    }
+                    pts.extend(line.into_iter().skip(1));
+                }
+            }
+        }
+        if pts.len() > 2 && near(pts[0], pts[pts.len() - 1]) {
+            pts.pop();
+        } else if !pts.is_empty() {
+            return Err("outline does not close");
+        }
+        if pts.len() >= 3 {
+            loops.push(pts);
+        }
+        at = outline.link("m_nextLoop");
+    }
+    Ok(loops)
+}
+
 /// The part of an outline on one side of the line u = at.
 fn clip_u(p: &[Uv], at: f64, keep_above: bool) -> Vec<Uv> {
     let mut out = vec![];
@@ -203,6 +331,38 @@ fn with_holes(mut outer: Vec<Uv>, holes: Vec<Vec<Uv>>) -> Vec<Uv> {
     outer
 }
 
+/// A placing: nine turning numbers (three rows) and the zero point. point' = rows * point + zero.
+type Trf = [f64; 12];
+
+fn place(t: &Trf, p: P3) -> P3 {
+    [t[0] * p[0] + t[1] * p[1] + t[2] * p[2] + t[9], t[3] * p[0] + t[4] * p[1] + t[5] * p[2] + t[10], t[6] * p[0] + t[7] * p[1] + t[8] * p[2] + t[11]]
+}
+/// The placing that does `inner` first and `outer` after it.
+fn then(outer: &Trf, inner: &Trf) -> Trf {
+    let mut out = [0.0; 12];
+    for r in 0..3 {
+        for c in 0..3 {
+            out[r * 3 + c] = (0..3).map(|k| outer[r * 3 + k] * inner[k * 3 + c]).sum();
+        }
+    }
+    let at = place(outer, [inner[9], inner[10], inner[11]]);
+    out[9..].copy_from_slice(&at);
+    out
+}
+/// A face after a placing (a mirroring one turns it inside out, so its corners are turned back).
+fn moved(f: &ShapeFace, t: &Trf) -> ShapeFace {
+    let at = |p: &[f32; 3]| -> [f32; 3] {
+        let q = place(t, [p[0] as f64, p[1] as f64, p[2] as f64]);
+        [q[0] as f32, q[1] as f32, q[2] as f32]
+    };
+    let det = t[0] * (t[4] * t[8] - t[5] * t[7]) - t[1] * (t[3] * t[8] - t[5] * t[6]) + t[2] * (t[3] * t[7] - t[4] * t[6]);
+    let mut pts: Vec<[f32; 3]> = f.pts.iter().map(at).collect();
+    if det < 0.0 {
+        pts.reverse();
+    }
+    ShapeFace { pts, lines: f.lines.as_ref().map(|l| l.iter().map(|s| [at(&s[0]), at(&s[1])]).collect()), glass: f.glass }
+}
+
 fn area3(p: &[P3]) -> (P3, f64) {
     let mut n = [0.0; 3];
     for i in 0..p.len() {
@@ -220,10 +380,16 @@ impl Shapes {
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
             let n = |s: &str| layout.number(s);
-            self.classes = Some(Classes { gelement: n("GElement"), geometry: n("Geometry"), edge: n("Edge"), plane: n("Plane"), cyl: n("CylSurf"), cut: n("GConditionCut"), dirs: [n("GConditionDir"), n("GConditionDirection"), n("GConditionHemisphere")], selected: n("GConditionSelected") });
+            self.classes = Some(Classes { gelement: n("GElement"), geometry: n("Geometry"), edge: n("Edge"), plane: n("Plane"), cyl: n("CylSurf"), cut: n("GConditionCut"), dirs: [n("GConditionDir"), n("GConditionDirection"), n("GConditionHemisphere")], selected: n("GConditionSelected"), ginstance: n("GInstance") });
         }
         let Some(c) = self.classes.as_ref() else { return };
         if rec.header || rec.class == 0 || rec.class != c.gelement || !self.wanted.contains(&rec.id) {
+            return;
+        }
+        // a placed thing's own record mostly just names its type's shape: such a record is
+        // short (in the sample file at most 2,604 bytes, against 4,446 and more with faces of
+        // its own; a solid of four faces alone takes more than this)
+        if rec.data.len() < OWN_FACES_FROM && self.own_only.contains(&rec.id) {
             return;
         }
         self.stats.records += 1;
@@ -234,10 +400,15 @@ impl Shapes {
         self.stats.whole += 1;
         // the solids that show in a 3D view: not those kept for one viewing direction only
         // (plan symbols, cut shapes), which stand under a condition
-        let mut solids: Vec<usize> = vec![];
-        let mut stack = vec![0usize];
+        // A record can also show another shape inside itself, moved and turned: either one
+        // kept in the record, or the shape of another record (a stair run shows its treads
+        // this way, a railing its rails).
+        let (ginstance, geometry) = (c.ginstance, c.geometry);
+        let mut solids: Vec<(usize, Option<Trf>)> = vec![];
+        let mut uses: Vec<(i64, Trf)> = vec![];
+        let mut stack: Vec<(usize, Option<Trf>)> = vec![(0, None)];
         let mut seen: HashSet<usize> = HashSet::new();
-        while let Some(k) = stack.pop() {
+        while let Some((k, trf)) = stack.pop() {
             let Some(o) = objs.get(k) else { continue };
             if !seen.insert(k) {
                 continue;
@@ -246,41 +417,122 @@ impl Shapes {
             if hidden {
                 continue;
             }
-            if o.class == c.geometry {
-                solids.push(k);
+            if o.class == geometry {
+                solids.push((k, trf));
             }
-            stack.extend(o.links.iter().filter(|(n, _)| n == "m_subNodes").map(|(_, t)| *t));
+            if o.class == ginstance {
+                let Some(info) = o.link("m_instanceInfo").and_then(|i| objs.get(i)) else { continue };
+                let (Some(m), Some(at)) = (info.part_nums("m_Trf", "m_3x3", 9), info.part_nums("m_Trf", "m_or", 3)) else { continue };
+                let mut placed: Trf = [0.0; 12];
+                placed[..9].copy_from_slice(m);
+                placed[9..].copy_from_slice(at);
+                if placed.iter().any(|v| !v.is_finite() || v.abs() > 1.0e6) {
+                    continue;
+                }
+                let placed = match &trf {
+                    Some(outer) => then(outer, &placed),
+                    None => placed,
+                };
+                match o.link("m_oEmbeddedSymbolGRep") {
+                    Some(inner) => stack.push((inner, Some(placed))),
+                    None => {
+                        if let Some(other) = info.int("m_symbolId").filter(|s| *s > 0 && *s != rec.id) {
+                            uses.push((other, placed));
+                        }
+                    }
+                }
+                continue;
+            }
+            let flags = match o.part("m_GInfo", "m_flags") {
+                Some(Val::Int(f)) => *f,
+                _ => 0,
+            };
+            // groups with these switches hold single faces that are never drawn (the sides a
+            // stair landing or a wall trim is measured from)
+            if flags & HELPERS != 0 {
+                continue;
+            }
+            stack.extend(o.links.iter().filter(|(n, _)| n == "m_subNodes").map(|(_, t)| (*t, trf)));
         }
+        let number_of: HashMap<usize, u32> = numbered.iter().map(|(n, i)| (*i, *n)).collect();
         let mut faces: Vec<(f64, ShapeFace)> = vec![];
-        for g in solids {
-            self.solid(&objs, &numbered, g, &mut faces);
-        }
-        if faces.is_empty() {
-            return;
-        }
-        faces.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-        // the largest faces are kept; small ones (handles, bevels) only while the shape is still simple
-        let mut kept = 0;
-        faces.retain(|f| {
-            kept += 1;
-            kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
-        });
-        let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3] };
-        for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
-            for a in 0..3 {
-                shape.lo[a] = shape.lo[a].min(p[a] as f64);
-                shape.hi[a] = shape.hi[a].max(p[a] as f64);
+        for (g, trf) in solids {
+            let begin = faces.len();
+            let closed = self.solid(&objs, &numbered, &number_of, g, &mut faces);
+            if let Some(t) = trf {
+                for f in &mut faces[begin..] {
+                    f.1 = moved(&f.1, &t);
+                }
+            }
+            // a solid made as the mirror image of another is kept inside out as a whole (in the
+            // sample door: the handle on the far side of the panel); it is turned round
+            if closed && !self.tally(&faces[begin..]) {
+                for f in &mut faces[begin..] {
+                    f.1.pts.reverse();
+                }
             }
         }
-        self.found.insert(rec.id, shape);
+        if self.own_only.contains(&rec.id) {
+            self.sizes.push((rec.data.len(), !faces.is_empty()));
+        }
+        self.raw.insert(rec.id, faces);
+        self.uses.insert(rec.id, uses);
     }
 
-    fn solid(&mut self, objs: &[Obj], numbered: &HashMap<u32, usize>, g: usize, out: &mut Vec<(f64, ShapeFace)>) {
-        let Some(c) = self.classes.as_ref() else { return };
+    /// Call after the last record: puts each shape together with the shapes it shows inside itself.
+    pub fn finish(&mut self) {
+        fn gather(s: &Shapes, id: i64, depth: u32, out: &mut Vec<(f64, ShapeFace)>) {
+            if let Some(own) = s.raw.get(&id) {
+                out.extend(own.iter().cloned());
+            }
+            if depth >= 3 {
+                return;
+            }
+            for (other, placed) in s.uses.get(&id).map(|u| u.as_slice()).unwrap_or(&[]) {
+                let mut inner = vec![];
+                gather(s, *other, depth + 1, &mut inner);
+                out.extend(inner.into_iter().map(|(a, f)| (a, moved(&f, placed))));
+            }
+        }
+        let ids: Vec<i64> = self.raw.keys().cloned().collect();
+        for id in ids {
+            if self.own_only.contains(&id) && self.raw.get(&id).map(|f| f.is_empty()).unwrap_or(true) {
+                continue;
+            }
+            let mut faces = vec![];
+            gather(self, id, 0, &mut faces);
+            if faces.is_empty() {
+                continue;
+            }
+            faces.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            // the largest faces are kept; small ones (handles, bevels) only while the shape is still simple
+            let mut kept = 0;
+            faces.retain(|f| {
+                kept += 1;
+                kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
+            });
+            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3] };
+            for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
+                for a in 0..3 {
+                    shape.lo[a] = shape.lo[a].min(p[a] as f64);
+                    shape.hi[a] = shape.hi[a].max(p[a] as f64);
+                }
+            }
+            self.found.insert(id, shape);
+        }
+        self.raw.clear();
+        self.uses.clear();
+    }
+
+    /// Reads one solid's faces; says whether all of them could be read.
+    fn solid(&mut self, objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize, u32>, g: usize, out: &mut Vec<(f64, ShapeFace)>) -> bool {
+        let Some(c) = self.classes.as_ref() else { return false };
         let geo = &objs[g];
-        let face_ids: Vec<usize> = geo.links.iter().filter(|(n, _)| n == "m_pFaces").map(|(_, t)| *t).collect();
+        // a face that names no outline is no longer part of the solid (the file keeps faces
+        // and edges that later steps, like a cut, took away)
+        let face_ids: Vec<usize> = geo.links.iter().filter(|(n, _)| n == "m_pFaces").map(|(_, t)| *t).filter(|f| objs.get(*f).and_then(|o| o.link("m_pFirstLoop")).is_some()).collect();
         if face_ids.is_empty() {
-            return;
+            return false;
         }
         self.stats.solids += 1;
         let (begin, mut closed) = (out.len(), true);
@@ -306,6 +558,11 @@ impl Shapes {
         for (_, ei) in geo.links.iter().filter(|(n, _)| n == "m_pEdges") {
             let Some(e) = objs.get(*ei).filter(|e| e.class == c.edge) else { continue };
             let Some(sides) = e.nums("m_pFace", 2) else { continue };
+            // an edge that has no next and no previous edge is not part of any outline
+            let linked = |n: &str| e.nums(n, 2).map(|v| v[0] != 0.0 || v[1] != 0.0).unwrap_or(true);
+            if !linked("m_next") && !linked("m_prev") {
+                continue;
+            }
             let rows = |n: &str| -> Vec<&[f64]> {
                 match e.get(n) {
                     Some(Val::Rows(rows)) => rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Nums(x) = v { (x.len() == 4).then_some(x.as_slice()) } else { None })).collect(),
@@ -337,12 +594,43 @@ impl Shapes {
             }
         }
         for f in face_ids {
+            // a face can itself be marked as looking the other way from its surface
+            let face_turned = objs.get(f).and_then(|o| o.int("m_faceFlags_v9")).map(|v| v & 2 != 0).unwrap_or(false);
             let Some(Some((surf, turned))) = surfs.get(&f) else {
                 self.stats.other_faces += 1;
                 closed = false;
                 continue;
             };
-            let Some(mut loops) = around.remove(&f).and_then(chain).filter(|l| !l.is_empty()) else {
+            // the side of the surface that is the outside: the side its directions give when
+            // the surface's switch is on, the other side when the face is marked as turned
+            let along = *turned != face_turned;
+            // the outlines: followed from edge to edge the way the file links them, and when
+            // that does not work out, put together from edges whose ends meet
+            let walked = match walk(objs, numbered, number_of, c.edge, f) {
+                Ok(l) if !l.is_empty() => Some(l),
+                Ok(_) => {
+                    *self.why.entry("no outline at all").or_default() += 1;
+                    None
+                }
+                Err(why) => {
+                    *self.why.entry(why).or_default() += 1;
+                    None
+                }
+            };
+            let by_ends = around.remove(&f);
+            let found = match walked {
+                Some(l) => {
+                    self.stats.walked_faces += 1;
+                    // a check: seen from outside, the outside outline runs anticlockwise
+                    let big = l.iter().map(|x| area_uv(x)).fold(0.0f64, |m, a| if a.abs() > m.abs() { a } else { m });
+                    if (big > 0.0) == along {
+                        self.stats.turn_agrees += 1;
+                    }
+                    Some(l)
+                }
+                None => by_ends.and_then(chain).filter(|l| !l.is_empty()),
+            };
+            let Some(mut loops) = found else {
                 self.stats.open_faces += 1;
                 closed = false;
                 continue;
@@ -352,8 +640,7 @@ impl Shapes {
             if area_uv(&outer) < 0.0 {
                 outer.reverse();
             }
-            // the surface's own switch says whether its outward side is the side its directions give
-            let sign = if *turned { 1.0 } else { -1.0 };
+            let sign = if along { 1.0 } else { -1.0 };
             // a face is kept the way round that looks outwards
             let push = |uv: &[Uv], lines: Option<Vec<[Uv; 2]>>, out: &mut Vec<(f64, ShapeFace)>| {
                 let mut pts: Vec<P3> = vec![];
@@ -441,20 +728,30 @@ impl Shapes {
             k.0 += 1;
             k.1 += thin as usize;
         }
-        // a closed solid whose faces all look outwards encloses a volume above zero
-        if closed && out.len() > begin {
-            let mut volume = 0.0;
-            for (_, f) in &out[begin..] {
-                let pts: Vec<P3> = f.pts.iter().map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect();
-                let (n, a) = area3(&pts);
-                volume += dot(sub(pts[0], [0.0; 3]), n) * a / 3.0;
-            }
-            if volume > 0.0 {
-                self.stats.outward_solids += 1;
-            } else {
-                self.stats.inward_solids += 1;
-            }
+        closed && out.len() > begin
+    }
+
+    /// A check on a closed solid as it stands in its shape: faces that all look outwards
+    /// enclose a volume above zero, and their area arrows add up to nothing.
+    /// Says whether the solid came out looking outwards.
+    fn tally(&mut self, faces: &[(f64, ShapeFace)]) -> bool {
+        let (mut volume, mut sum, mut total) = (0.0, [0.0; 3], 0.0);
+        for (_, f) in faces {
+            let pts: Vec<P3> = f.pts.iter().map(|p| [p[0] as f64, p[1] as f64, p[2] as f64]).collect();
+            let (n, a) = area3(&pts);
+            volume += dot(pts[0], n) * a / 3.0;
+            sum = add(sum, mul(n, a));
+            total += a;
         }
+        let even = dot(sum, sum).sqrt() < 0.02 * total;
+        if volume > 0.0 {
+            self.stats.outward_solids += 1;
+            self.stats.outward_even += even as usize;
+        } else {
+            self.stats.inward_solids += 1;
+            self.stats.inward_even += even as usize;
+        }
+        volume > 0.0
     }
 }
 
@@ -462,6 +759,7 @@ impl Shapes {
 pub fn read_shapes(path: &std::path::Path, wanted: HashSet<i64>) -> Result<Shapes, String> {
     let mut s = Shapes::new(wanted);
     crate::rvt::scan_records(path, &mut |l, r| s.take(l, r))?;
+    s.finish();
     Ok(s)
 }
 
@@ -469,6 +767,73 @@ pub fn read_shapes(path: &std::path::Path, wanted: HashSet<i64>) -> Result<Shape
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// Study (only with ATRIUM_STUDY set): which other kinds of elements keep a shape of their own.
+    #[test]
+    fn study_other_shapes() {
+        let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
+        let Ok(names) = std::env::var("ATRIUM_STUDY") else { return };
+        if !arch.exists() {
+            return;
+        }
+        let names: Vec<&str> = names.split(',').collect();
+        let mut ids: HashMap<i64, (String, bool)> = HashMap::new();
+        let mut parts = crate::rvt_parts::Parts::new();
+        crate::rvt::read_with(arch, &mut |l, r| {
+            parts.take(l, r);
+            if r.header {
+                return;
+            }
+            if let Some(c) = l.by_index(r.class).filter(|c| names.contains(&c.name.as_str())) {
+                let own = l.own_fields(r);
+                let ok = own.as_ref().map(|e| e.own(false) && e.int("m_demolishedPhaseId").unwrap_or(-1) <= 0).unwrap_or(false);
+                ids.insert(r.id, (format!("{}{}", c.name, if own.is_none() { " (own fields unread)" } else { "" }), ok));
+            }
+        })
+        .unwrap();
+        parts.finish();
+        // placed families whose type was not found: what is the record under the type's number?
+        let lost: HashSet<i64> = parts.instances.iter().filter(|i| !parts.symbols.contains_key(&i.symbol_id)).map(|i| i.symbol_id).collect();
+        println!("placed families without a type: {} (distinct types {})", parts.instances.iter().filter(|i| !parts.symbols.contains_key(&i.symbol_id)).count(), lost.len());
+        let mut s = Shapes::new(ids.keys().cloned().chain(lost.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.shape_symbols.iter().cloned()).collect());
+        s.own_only = parts.instance_ids.iter().cloned().collect();
+        s.styles = parts.styles.clone();
+        let mut lost_class: HashMap<String, usize> = HashMap::new();
+        crate::rvt::scan_records(arch, &mut |l, r| {
+            if lost.contains(&r.id) && r.class != l.number("GElement") {
+                *lost_class.entry(l.by_index(r.class).map(|c| c.name.clone()).unwrap_or_default()).or_default() += 1;
+            }
+            s.take(l, r)
+        })
+        .unwrap();
+        s.finish();
+        println!("records under the lost types' numbers: {:?}", lost_class);
+        let with: Vec<usize> = s.sizes.iter().filter(|x| x.1).map(|x| x.0).collect();
+        let smallest = with.iter().cloned().min().unwrap_or(0);
+        let mut without: Vec<usize> = s.sizes.iter().filter(|x| !x.1).map(|x| x.0).collect();
+        without.sort();
+        println!("own records of placed things: {} with faces (smallest {} bytes), {} without (largest {:?}, middle {:?}, {} smaller than the smallest with faces)", with.len(), smallest, without.len(), without.last(), without.get(without.len() / 2), without.iter().filter(|x| **x < smallest).count());
+        println!("{:?} not followed: {:?}", s.stats, s.why);
+        let mut per: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
+        for (id, (name, ok)) in &ids {
+            let e = per.entry(name.clone()).or_default();
+            e.0 += 1;
+            e.1 += *ok as usize;
+            if let Some(sh) = s.found.get(id) {
+                e.2 += 1;
+                e.3 += sh.faces.len();
+            }
+        }
+        for (name, (n, ok, shaped, faces)) in per {
+            println!("{name}: {n} elements, {ok} standing in the model, {shaped} with a shape of their own, {faces} faces");
+        }
+        let own_shape = parts.instance_ids.iter().filter(|i| s.found.contains_key(i)).count();
+        println!("placed families with a shape under their own number: {} of {}; lost types with a shape: {}", own_shape, parts.instance_ids.len(), lost.iter().filter(|i| s.found.contains_key(i)).count());
+        for (i, id) in parts.instances.iter().zip(parts.instance_ids.iter()).filter(|(_, id)| s.found.contains_key(id)).take(6) {
+            let sh = &s.found[id];
+            println!("  own shape of {} (type {} known {}): at {:.1?}, box {:.1?} to {:.1?}", id, i.symbol_id, parts.symbols.contains_key(&i.symbol_id), i.origin, sh.lo, sh.hi);
+        }
+    }
 
     #[test]
     fn sample_door_type_gives_its_true_shape() {
@@ -479,7 +844,7 @@ mod tests {
         let t = std::time::Instant::now();
         let s = read_shapes(arch, [1174768i64].into_iter().collect()).unwrap();
         if std::env::var("ATRIUM_SHOW").is_ok() {
-            println!("{:?} in {:.1} s", s.stats, t.elapsed().as_secs_f64());
+            println!("{:?} in {:.1} s; not followed: {:?}", s.stats, t.elapsed().as_secs_f64(), s.why);
             for (id, sh) in &s.found {
                 println!("shape {id}: {} faces, box {:?} to {:?}", sh.faces.len(), sh.lo, sh.hi);
             }
@@ -491,6 +856,7 @@ mod tests {
             let mut s = Shapes::new(ids.split(',').filter_map(|i| i.trim().parse().ok()).collect());
             s.styles = parts.styles.clone();
             crate::rvt::scan_records(arch, &mut |l, r| s.take(l, r)).unwrap();
+            s.finish();
             println!("{:?} kinds {:?}", s.stats, s.kinds);
             for (id, sh) in &s.found {
                 println!("shape {id}: {} faces, box {:.2?} to {:.2?}", sh.faces.len(), sh.lo, sh.hi);
@@ -508,6 +874,10 @@ mod tests {
         // an edge is given on both of the faces it joins: both must give the same points
         assert!(s.stats.checked_edges > 100 && s.stats.agreeing_edges == s.stats.checked_edges, "{:?}", s.stats);
         // and its solids come out the right way round
-        assert!(s.stats.outward_solids >= 8 && s.stats.inward_solids == 0, "{:?}", s.stats);
+        // (one handle is kept as a mirror image, inside out, and is turned round on reading)
+        assert!(s.stats.outward_solids >= 7 && s.stats.inward_solids <= 1 && s.stats.outward_even + s.stats.inward_even >= 8, "{:?}", s.stats);
+        // every outline could be followed, and runs anticlockwise seen from the side the
+        // surface's switch and the face's own mark call the outside
+        assert!(s.stats.walked_faces == 126 && s.stats.turn_agrees == 126 && s.stats.open_faces == 0, "{:?}", s.stats);
     }
 }

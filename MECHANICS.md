@@ -180,7 +180,7 @@ with split ground levels show whole.
 Not read: schedules other than sheet lists, faces on turned and free-form surfaces
 (so some shapes are missing parts), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
-at), the "not for construction" stamp, stairs, railings, curtain panels and mullions,
+at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
 curved walls and grids, materials, parameters. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
@@ -212,10 +212,15 @@ Worked out from the bytes of the original's Architectural sample; checked by the
   free-form) are not worked out yet and are left out.
 - The edges around a face are joined end to end into outlines; the largest is the outside,
   the others are holes. All 126 flat and round faces of the sample door close this way.
-- Which side of a face looks outwards: a surface carries a switch; when it is off the
-  outward side is the opposite of x cross y (for a cylinder: of the direction away from
-  the axis). Check: with this rule all 8 closed solids of the sample door enclose a volume
-  above zero; with the opposite rule all 8 come out inside out.
+- Which side of a face looks outwards (corrected in turn 16): a surface carries a switch
+  and a face carries a mark of its own (value 2 in its switches) that turns it round once
+  more. The outward side is x cross y (for a cylinder: away from the axis) when exactly
+  the surface's switch is on and the face's mark is off, or the other way round; else it
+  is the opposite side. Check: seen from the side this rule calls the outside, the
+  outside outline of every one of the 126 faces of the sample door runs anticlockwise when
+  it is followed the way the file links it, and of 31,314 faces of the sample's stairs,
+  railings, wall trims, panels and mullions all but 5. (Turn 15 used the surface's switch
+  alone, which is wrong for faces made by a cut.)
 - A solid names a line style; the line style record names the part of the category. Parts
   -2000031 (in doors) and -2000016 (in windows) are see-through: in the sample door the
   one solid of part -2000031 is a quarter-inch sheet set inside the panel, and all five
@@ -227,6 +232,51 @@ Worked out from the bytes of the original's Architectural sample; checked by the
   the model) do not. (Turns 13-14 read them the other way round; fixed.)
 - A family placed inside another one (window trim) is already placed in the model's own
   directions, not measured from the family it belongs to.
+
+### Stairs, railings, wall trims, curtain panels and mullions (turn 16)
+
+Worked out from the bytes of the original's Architectural sample; checked by the tests
+`sample_door_type_gives_its_true_shape` and `original_files_open_as_projects`.
+
+- Following an outline: a face names its first outline; an outline names its first edge;
+  an edge names, for each of its two faces, the next and the previous edge around that
+  face; the chain ends when it names the outline again. The side of an edge a face lies on
+  does not tell which way the edge runs along the outline (tried on the sample door: true
+  for 16 of 134 outlines only), so each edge is laid to start where the one before ended.
+- A face that names no outline, and an edge that names no next and no previous edge, are
+  no longer part of the solid: the file keeps what a later step (a cut) took away. In the
+  sample's stairs, railings and trims 9,360 such faces are skipped.
+- Groups whose switches hold 0x0A000000 keep helper faces that are never drawn (the sides
+  a stair landing or a wall trim is measured from): all 5,680 solids under such groups in
+  the sample are single open faces. They are left out.
+- A shape can show another record's shape inside itself, moved and turned (a stair run
+  its treads, a railing its rails and balusters, a landing its slab): the record names the
+  other record's number and gives nine turning numbers and a zero point. Followed up to
+  three steps deep.
+- A solid made as the mirror image of another is kept inside out as a whole (in the sample
+  door: the handle on the far side of the panel; 12 of 1,555 closed solids of the sample's
+  stairs, railings, trims, panels and mullions). A closed solid whose faces enclose a
+  volume below zero is turned round.
+- What comes in this way from the sample: 230 stair parts (43 runs, 17 landings, 170
+  supports), 347 railings and rails, about 350 wall trims, and about 2,000 curtain panels
+  and mullions. Panels and mullions are placed families whose types are of two classes of
+  their own and keep no box; their categories are numbers -2000170 and -2000171.
+- A placed thing can keep a shape under its own number as well (127 of 7,708 in the
+  sample, those changed where they stand); it then stands in the model's own directions
+  and goes before the type's shape. Such a record is at least 4,446 bytes long in the
+  sample; the others, which only name the type's shape, at most 2,604.
+
+Choices of this rebuild (estimated): all curtain panels are drawn as glass (what they are
+made of is not read); a curtain wall whose panels came in as things of their own draws no
+panels and mullions itself; a stair or railing brought in this way is a line down the
+middle of its shape with the shape's width and height, and has no step count or rules;
+a placed thing's own record is looked at for faces only from 1,200 bytes on; the kept
+picture of a very large view holds at most 2,000,000 corner points (a view needing more
+leaves out its smallest pieces, from 2 pixels upward) because twice as much ran out of
+memory on a computer with 4 GB; linked files are read two at a time, and for a file over
+96 MB the second look for shapes is finished before the linked files are read (the
+sample building needed 2.6 GB while opening before, about 2 GB after); the libraries are
+built for speed in the everyday build.
 
 Choices of this rebuild (estimated): round faces are drawn as flat strips of at most 22.5
 degrees; a shape keeps at most 160 faces, the largest first, and beyond the first 24 only

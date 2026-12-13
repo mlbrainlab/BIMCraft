@@ -42,6 +42,8 @@ pub enum Kind {
     Topo,
     PropertyLine,
     SiteComp,
+    /// Things with no category of their own here: generic models, curtain panels, mullions, wall trims.
+    Generic,
     ModelLine,
     ModelText,
     RefPlane,
@@ -73,7 +75,7 @@ pub const ALL_KINDS: &[Kind] = &[
     Kind::StructColumn, Kind::Beam, Kind::Brace, Kind::Foundation, Kind::WallFooting, Kind::Stair, Kind::Ramp,
     Kind::Railing, Kind::Room, Kind::RoomSep, Kind::Furniture, Kind::Plumbing, Kind::MechEquip, Kind::AirTerminal,
     Kind::Sprinkler, Kind::Light, Kind::ElecFixture, Kind::ElecEquip, Kind::Duct, Kind::Pipe, Kind::CableTray,
-    Kind::Conduit, Kind::Shaft, Kind::Topo, Kind::PropertyLine, Kind::SiteComp, Kind::ModelLine, Kind::ModelText,
+    Kind::Conduit, Kind::Shaft, Kind::Topo, Kind::PropertyLine, Kind::SiteComp, Kind::Generic, Kind::ModelLine, Kind::ModelText,
     Kind::RefPlane, Kind::SectionMark, Kind::Text, Kind::DetailLine, Kind::Dim, Kind::AngDim, Kind::SpotElev, Kind::Tag,
     Kind::Region, Kind::Mask, Kind::Cloud, Kind::Image,
 ];
@@ -158,6 +160,7 @@ impl Kind {
             Topo => "Ground (Toposolid)",
             PropertyLine => "Property Lines",
             SiteComp => "Site Components",
+            Generic => "Generic Models",
             ModelLine => "Model Lines",
             ModelText => "Model Text",
             RefPlane => "Reference Planes",
@@ -201,6 +204,7 @@ impl Kind {
             Light => [250, 240, 170],
             Topo => [150, 180, 120],
             SiteComp => [90, 150, 80],
+            Generic => [200, 200, 204],
             _ => [200, 200, 200],
         }
     }
@@ -246,6 +250,10 @@ pub struct Element {
     /// how it sits on the element (see `Doc::shape_faces`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<ShapeUse>,
+    /// A curtain wall whose panels and mullions are things of their own (brought in from an
+    /// original file): the wall itself draws none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
 }
 impl Default for Element {
     fn default() -> Self {
@@ -253,7 +261,7 @@ impl Default for Element {
             id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), pinned: false, structural: false, room_bounding: true,
-            demolished: false, align: 0, linked: false, shape: None,
+            demolished: false, align: 0, linked: false, shape: None, bare: false,
         }
     }
 }
@@ -488,6 +496,9 @@ pub struct ShapeDef {
 pub struct ShapeUse {
     pub def: u64,
     pub m: [f64; 12],
+    /// how far the shape reaches above the element's lowest height (0: not kept)
+    #[serde(default)]
+    pub top: f64,
 }
 /// The shapes of a project. Shared rather than copied, so that keeping a copy of the
 /// project for undo stays cheap however many shapes there are.
@@ -873,6 +884,12 @@ impl Doc {
     // ---------- derived numbers ----------
     pub fn z_range(&self, e: &Element) -> (f64, f64) {
         let base = self.elev(e.level) + e.off;
+        // a stair or railing brought in with its true shape is as high as that shape
+        if let (Some(u), Kind::Stair | Kind::Railing) = (&e.shape, e.kind) {
+            if u.top > 1e-6 {
+                return (base, base + u.top);
+            }
+        }
         let up = |fallback: f64| -> f64 {
             let z = match e.top.and_then(|t| self.level(t)) {
                 Some(l) => l.elev,
@@ -933,7 +950,7 @@ impl Doc {
     pub fn length(&self, e: &Element) -> f64 {
         match e.kind.geo() {
             Geo::Line if e.pts.len() >= 2 => {
-                if e.kind == Kind::Stair {
+                if e.kind == Kind::Stair && e.shape.is_none() {
                     self.stair_calc(e).run
                 } else {
                     e.pts[0].dist(e.pts[1])
@@ -1218,7 +1235,7 @@ impl Doc {
                         out.push((format!("Ramp run is longer than the maximum incline length of {}.", fmt_len(ramp_max_len(self.units), self.units)), vec![e.id]));
                     }
                 }
-                Kind::Stair if e.pts.len() >= 2 => {
+                Kind::Stair if e.pts.len() >= 2 && e.shape.is_none() => {
                     let c = self.stair_calc(e);
                     if c.riser > e.h + 1e-6 && e.h > 0.0 {
                         out.push(("Stair riser is higher than the maximum riser height of its type.".into(), vec![e.id]));

@@ -221,11 +221,13 @@ pub fn roof_parts(e: &Element) -> Vec<(Vec<P2>, P2, P2)> {
 
 /// Simple solids (extruded outlines) and extra sloping faces that make up an element in 3D.
 pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
-    let (solids, faces) = plain_geometry(doc, e);
     // an element with a true shape (brought in from an original file) shows that instead;
-    // the simple solids stay for sections and clash checks
-    match doc.shape_faces(e) {
-        Some(placed) if !placed.is_empty() => {
+    // the simple solids stay for sections and clash checks, except where the simple solid
+    // would be a guess (stairs, railings and generic things known by their shape only)
+    let placed = doc.shape_faces(e).filter(|p| !p.is_empty());
+    let (solids, faces) = if placed.is_some() && matches!(e.kind, Kind::Stair | Kind::Railing | Kind::Generic) { (vec![], vec![]) } else { plain_geometry(doc, e) };
+    match placed {
+        Some(placed) => {
             let col = if e.kind == Kind::Window { [236, 234, 228] } else { e.color() };
             let shaped = placed.into_iter().map(|(pts, edges, glass)| Face { id: e.id, pts, color: if glass { GLASS } else { col }, alpha: if glass { 110 } else { 255 }, edges }).collect();
             (solids, shaped)
@@ -287,7 +289,9 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
                 return (solids, faces);
             }
             let d = (b - a).norm();
-            if e.kind == CurtainWall {
+            if e.kind == CurtainWall && e.bare {
+                // its panels and mullions are things of their own
+            } else if e.kind == CurtainWall {
                 add(bar(a, b, mm(25.0)), z0, z1, col, 110);
                 let n = doc.curtain_divisions(e, len);
                 let sp = len / n as f64;
@@ -367,7 +371,7 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
                 }
             }
         }
-        Column | StructColumn | Foundation | Furniture | Plumbing | MechEquip | AirTerminal | Sprinkler | Light | ElecFixture | ElecEquip if !e.pts.is_empty() => {
+        Column | StructColumn | Foundation | Furniture | Plumbing | MechEquip | AirTerminal | Sprinkler | Light | ElecFixture | ElecEquip | Generic if !e.pts.is_empty() => {
             add(rect_pts(e.pts[0], e.w, e.d.max(0.05), e.rot), z0, z1.max(z0 + 0.05), col, 255);
         }
         SiteComp if !e.pts.is_empty() => {
@@ -760,6 +764,10 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     for e in es.iter().filter(|e| e.kind == CurtainWall && e.pts.len() >= 2) {
         let (a, b) = (e.pts[0], e.pts[1]);
         c.poly(e.id, bar(a, b, e.w.max(mm(50.0))), 3, Some([190, 220, 240, 255]));
+        if e.bare {
+            // its mullions are things of their own and draw themselves
+            continue;
+        }
         let len = a.dist(b);
         let n = doc.curtain_divisions(e, len);
         let d = (b - a).norm();
@@ -828,6 +836,12 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                 }
             }
             Brace if e.pts.len() >= 2 => c.cline(id, e.pts[0], e.pts[1], 4, [60, 70, 90], true),
+            // a stair or railing brought in with its true shape: what is seen of it from above
+            Stair | Railing if e.shape.is_some() => {
+                if !ceiling {
+                    shape_plan(c, e, shaded);
+                }
+            }
             Stair if e.pts.len() >= 2 && !ceiling => {
                 let s = doc.stair_calc(e);
                 let d = (e.pts[1] - e.pts[0]).norm();
@@ -901,7 +915,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                     c.text(id, b + (b - a).norm() * (r * 2.5), &sv.name, 2.5, false, 0.0);
                 }
             }
-            Furniture | Plumbing | MechEquip | AirTerminal | Sprinkler | Light | ElecFixture | ElecEquip | SiteComp if !e.pts.is_empty() => {
+            Furniture | Plumbing | MechEquip | AirTerminal | Sprinkler | Light | ElecFixture | ElecEquip | SiteComp | Generic if !e.pts.is_empty() => {
                 let skip = ceiling && matches!(e.kind, Furniture | Plumbing | SiteComp);
                 if !skip && !shape_plan(c, e, shaded) {
                     symbol(c, e, shaded);

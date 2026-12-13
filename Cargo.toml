@@ -23,3 +23,10 @@ winit = "0.30"
 
 [profile.dev]
 opt-level = 1
+
+# The libraries (window, painting, unpacking) are built for speed even in the everyday build:
+# a large project puts millions of points on the screen, which is several times slower to
+# paint otherwise. They are built once and kept, so later builds take no longer.
+[profile.dev.package."*"]
+opt-level = 3
+debug-assertions = false

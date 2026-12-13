@@ -60,15 +60,35 @@ pub struct RvtRoom {
     pub number: String,
 }
 
+/// An element known only by its true shape: what it is ("stair", "railing", "trim").
+#[derive(Clone, Debug)]
+pub struct RvtOther {
+    pub id: i64,
+    pub kind: &'static str,
+    /// the name shown for it ("Stair Run", "Top Rail" ...)
+    pub name: &'static str,
+    pub level_id: i64,
+}
+
 #[derive(Default)]
 pub struct Parts {
     pub families: BTreeMap<i64, RvtFamily>,
     pub symbols: BTreeMap<i64, RvtSymbol>,
     pub instances: Vec<RvtInst>,
+    /// the element numbers of `instances`, in the same order
+    pub instance_ids: Vec<i64>,
     pub slabs: Vec<RvtSlab>,
     pub rooms: Vec<RvtRoom>,
     /// line styles by number: the category (or part of one, such as the glass of doors) each stands for
     pub styles: BTreeMap<i64, i64>,
+    /// stair runs, landings and supports, railings and their rails, wall trims: elements
+    /// known only by their true shape (kept under their own number)
+    pub others: Vec<RvtOther>,
+    /// the types of curtain wall panels and mullions: the category each stands for
+    pub sys_symbols: BTreeMap<i64, i64>,
+    /// records whose shapes other shapes show inside themselves (treads, rails, balusters, panels)
+    pub shape_symbols: Vec<i64>,
+    found_others: BTreeMap<i64, Option<RvtOther>>,
     found_instances: BTreeMap<i64, Option<RvtInst>>,
     found_slabs: BTreeMap<i64, Option<RvtSlab>>,
     found_rooms: BTreeMap<i64, Option<RvtRoom>>,
@@ -84,6 +104,9 @@ struct Classes {
     roof: u16,
     room: u16,
     gstyle: u16,
+    others: Vec<(u16, &'static str, &'static str)>,
+    shape_symbols: Vec<u16>,
+    sys: [(u16, i64); 2],
     line: u16,
     arc: u16,
     loop_: u16,
@@ -167,10 +190,27 @@ impl Parts {
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
             let n = |s: &str| layout.number(s);
-            self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), gstyle: n("GStyleElem"), line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
+            self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), gstyle: n("GStyleElem"), others: [("StairsRun", "stair", "Stair Run"), ("StairsLanding", "stair", "Stair Landing"), ("StairsSupport", "stair", "Stair Support"), ("BaseRailing", "railing", "Railing"), ("HandRail", "railing", "Handrail"), ("TopRail", "railing", "Top Rail"), ("WallSweep", "trim", "Wall Sweep")].iter().map(|(c, k, name)| (n(c), *k, *name)).filter(|(c, _, _)| *c != 0).collect(), shape_symbols: ["StairsTriserSymbol", "ContinuousRailSymbol", "BaseRailingSym"].iter().map(|c| n(c)).filter(|c| *c != 0).collect(), sys: [(n("SysPanelFamSym"), -2000170), (n("SysMullionFamSym"), -2000171)], line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
         }
         let Some(c) = self.classes.as_ref() else { return };
         let k = rec.class;
+        if k != 0 && !rec.header {
+            if let Some((_, kind, name)) = c.others.iter().find(|(n, _, _)| *n == k) {
+                if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id)) {
+                    let gone = !e.own(false) || e.int("m_demolishedPhaseId").unwrap_or(-1) > 0;
+                    self.found_others.insert(rec.id, if gone { None } else { Some(RvtOther { id: rec.id, kind, name, level_id: e.int("m_assocLevelId").or_else(|| e.int("m_levelId")).unwrap_or(-1) }) });
+                }
+                return;
+            }
+            if c.shape_symbols.contains(&k) {
+                self.shape_symbols.push(rec.id);
+                return;
+            }
+            if let Some((_, category)) = c.sys.iter().find(|(n, _)| *n == k && *n != 0) {
+                self.sys_symbols.insert(rec.id, *category);
+                return;
+            }
+        }
         if k == 0 || rec.header || ![c.family, c.symbol, c.instance, c.floor, c.ceiling, c.roof, c.room, c.gstyle].contains(&k) {
             return;
         }
@@ -301,13 +341,24 @@ impl Parts {
     }
 
     pub fn finish(&mut self) {
-        self.instances = std::mem::take(&mut self.found_instances).into_values().flatten().collect();
+        for (id, i) in std::mem::take(&mut self.found_instances) {
+            if let Some(i) = i {
+                self.instances.push(i);
+                self.instance_ids.push(id);
+            }
+        }
         self.slabs = std::mem::take(&mut self.found_slabs).into_values().flatten().collect();
+        self.others = std::mem::take(&mut self.found_others).into_values().flatten().collect();
+        self.shape_symbols.sort();
+        self.shape_symbols.dedup();
         self.rooms = std::mem::take(&mut self.found_rooms).into_values().flatten().collect();
     }
 
     /// The category number of a placed family's type (-1 unknown).
     pub fn category_of(&self, symbol_id: i64) -> i64 {
+        if let Some(category) = self.sys_symbols.get(&symbol_id) {
+            return *category;
+        }
         self.symbols.get(&symbol_id).and_then(|s| self.families.get(&s.family_id)).map(|f| f.category).unwrap_or(-1)
     }
 }

@@ -79,15 +79,31 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     parts.finish();
     // a second look at the file, beside the reading of linked files: the true shapes of the
     // types that are placed, and of floors and roofs
-    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).collect();
+    // (also: stairs, railings and wall trims, which are known by their shapes only, the
+    // records those show inside themselves, and placed things that keep a shape of their own)
+    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).collect();
     let styles = parts.styles.clone();
+    let placed_ids: std::collections::HashSet<i64> = parts.instance_ids.iter().cloned().collect();
     let own = path.to_path_buf();
-    let shape_job = std::thread::spawn(move || {
+    let read_shapes = move || {
         let mut s = crate::rvt_shapes::Shapes::new(wanted);
+        s.own_only = placed_ids;
         s.styles = styles;
         let _ = crate::rvt::scan_records(&own, &mut |l, r| s.take(l, r));
+        s.finish();
         s.found
-    });
+    };
+    // A large file takes a great deal of memory while it is unpacked (the sample building,
+    // 183 MB, about 1.6 GB): its second look is finished before the linked files are read.
+    // A smaller one is looked at beside them, which is quicker.
+    let large = std::fs::metadata(path).map(|m| m.len() > LARGE_FILE).unwrap_or(false);
+    let mut shapes_first = None;
+    let mut shape_job = None;
+    if large {
+        shapes_first = Some(read_shapes());
+    } else {
+        shape_job = Some(std::thread::spawn(read_shapes));
+    }
     let mut linked = vec![];
     let mut linked_parts = vec![];
     if let Some(folder) = path.parent() {
@@ -98,11 +114,17 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
                 wanted.push((l.clone(), p));
             }
         }
-        // the linked files are read side by side
-        let results: Vec<Option<(RvtFile, Parts)>> = std::thread::scope(|s| {
-            let jobs: Vec<_> = wanted.iter().map(|(_, p)| s.spawn(move || read_linked(p))).collect();
-            jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
-        });
+        // the linked files are read side by side, two at a time (each one read takes several
+        // times the file's size in memory while it lasts; all at once, beside the second look
+        // at the file itself, took 2.6 GB with the sample building)
+        let mut results: Vec<Option<(RvtFile, Parts)>> = vec![];
+        for pair in wanted.chunks(2) {
+            let mut got: Vec<Option<(RvtFile, Parts)>> = std::thread::scope(|s| {
+                let jobs: Vec<_> = pair.iter().map(|(_, p)| s.spawn(move || read_linked(p))).collect();
+                jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+            });
+            results.append(&mut got);
+        }
         for ((link, _), file) in wanted.into_iter().zip(results) {
             match file {
                 Some((file, found)) if !file.walls.is_empty() => {
@@ -113,7 +135,11 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
             }
         }
     }
-    let shapes = shape_job.join().unwrap_or_default();
+    let shapes = match (shapes_first, shape_job) {
+        (Some(s), _) => s,
+        (None, Some(job)) => job.join().unwrap_or_default(),
+        _ => Default::default(),
+    };
     Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked, parts, linked_parts, shapes }))
 }
 
@@ -720,6 +746,12 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             got.floors, got.ceilings, got.roofs, got.rooms, got.doors, got.windows, got.others, got.shaped
         ));
     }
+    if got.stairs + got.railings + got.trims + got.panels + got.mullions > 0 {
+        lines.push(format!(
+            "Brought in by their true shapes: {} stair parts (runs, landings, supports), {} railings and rails, {} wall trims, {} curtain panels (all shown as glass) and {} mullions.",
+            got.stairs, got.railings, got.trims, got.panels, got.mullions
+        ));
+    }
     if got.left_out > 0 {
         lines.push(format!("{} placed families and outlines were left out: their kind is not drawn here, their type could not be read, or no wall was found for them.", got.left_out));
     }
@@ -731,7 +763,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     if !missing.is_empty() {
         lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
     }
-    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of families built from free-form surfaces (their flat and round faces are shown, the rest is missing or a box) and of fittings (short runs); flexible ducts, stairs, railings, curtain panels; small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of families built from free-form surfaces (their flat and round faces are shown, the rest is missing or a box) and of fittings (short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -817,7 +849,19 @@ pub struct PartCounts {
     pub left_out: usize,
     /// how many came with their true shape
     pub shaped: usize,
+    pub panels: usize,
+    pub mullions: usize,
+    pub stairs: usize,
+    pub railings: usize,
+    pub trims: usize,
 }
+
+/// Files larger than this (bytes) are read one step at a time to keep memory use down.
+const LARGE_FILE: u64 = 96 << 20;
+
+/// The original's category numbers of curtain panels and curtain wall mullions.
+const PANELS: i64 = -2000170;
+const MULLIONS: i64 = -2000171;
 
 /// The Atrium kind that stands for a category of the original (by its category number).
 /// Doors and windows are handled apart; fittings come in as short runs; None is left out.
@@ -825,7 +869,9 @@ fn kind_of_category(cat: i64) -> Option<Kind> {
     Some(match cat {
         // furniture, furniture systems, casework, specialty equipment, generic models,
         // food service equipment, entourage, columns (their real height is kept this way)
-        -2000080 | -2001100 | -2001000 | -2001350 | -2000151 | -2001043 | -2001370 | -2000100 | -2001330 => Kind::Furniture,
+        -2000080 | -2001100 | -2001000 | -2001350 | -2001043 | -2001370 | -2000100 | -2001330 => Kind::Furniture,
+        // generic models, curtain panels, curtain wall mullions
+        -2000151 | PANELS | MULLIONS => Kind::Generic,
         -2001160 => Kind::Plumbing,
         -2001120 => Kind::Light,
         -2001140 => Kind::MechEquip,
@@ -900,7 +946,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.room_bounding = false;
             e.comments = l.name.clone();
         }
-        n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None) as usize;
+        n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None, false) as usize;
         d.elems.push(e);
         match kind {
             Kind::Floor => n.floors += 1,
@@ -930,24 +976,31 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
     }
 
     // walls a door or window can sit in: line, half width, height range
-    let walls: Vec<(Id, Id, P2, P2, f64, f64, f64)> = d
+    let walls: Vec<(Id, Id, P2, P2, f64, f64, f64, bool)> = d
         .elems
         .iter()
         .filter(|e| matches!(e.kind, Kind::Wall | Kind::CurtainWall) && !e.linked && e.pts.len() >= 2)
         .map(|e| {
             let (z0, z1) = d.z_range(e);
-            (e.id, e.level, e.pts[0], e.pts[1], e.w * 0.5, z0, z1)
+            (e.id, e.level, e.pts[0], e.pts[1], e.w * 0.5, z0, z1, e.kind == Kind::CurtainWall)
         })
         .collect();
     let mut new_types: Vec<ElemType> = vec![];
-    for i in &parts.instances {
-        let Some(sym) = parts.symbols.get(&i.symbol_id) else {
-            n.left_out += 1;
-            continue;
-        };
+    // curtain walls whose panels and mullions come in as things of their own
+    let mut split: std::collections::HashSet<Id> = Default::default();
+    for (i, own_id) in parts.instances.iter().zip(parts.instance_ids.iter()) {
+        let known = parts.symbols.get(&i.symbol_id);
         let cat = parts.category_of(i.symbol_id);
-        let family = parts.families.get(&sym.family_id).map(|f| f.name.as_str()).unwrap_or("");
+        let family = known.and_then(|s| parts.families.get(&s.family_id)).map(|f| f.name.as_str()).unwrap_or("");
+        // a shape kept under the placed thing's own number stands where the thing stands, and
+        // goes before the shape of its type
+        let own_shape = shapes.get(own_id).filter(|s| !s.faces.is_empty());
+        let type_shape = shapes.get(&i.symbol_id).filter(|s| !s.faces.is_empty());
         if cat == -2000023 || cat == -2000014 {
+            let Some(sym) = known else {
+                n.left_out += 1;
+                continue;
+            };
             let cut = sym.cut.unwrap_or([sym.lo[0], sym.hi[0], sym.lo[2], sym.hi[2]]);
             let (w, h) = (cut[1] - cut[0], cut[3] - cut[2]);
             if !(w > 0.3 && w < 40.0 && h > 0.3 && h < 40.0) {
@@ -958,7 +1011,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             let c = p2(i.origin[0] + i.x[0] * mid, i.origin[1] + i.x[1] * mid);
             let (zb, zm) = (i.origin[2] + cut[2], i.origin[2] + (cut[2] + cut[3]) * 0.5);
             let mut best: Option<(f64, usize, f64)> = None;
-            for (k, (_, _, a, b, half, z0, z1)) in walls.iter().enumerate() {
+            for (k, (_, _, a, b, half, z0, z1, _)) in walls.iter().enumerate() {
                 let len = a.dist(*b);
                 if len < 1e-6 || zm < *z0 - 0.5 || zm > *z1 + 0.5 {
                     continue;
@@ -995,7 +1048,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 e.mark = i.mark.clone();
             }
             e.comments = family.to_string();
-            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin))) as usize;
+            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), false) as usize;
             d.elems.push(e);
             if kind == Kind::Door {
                 n.doors += 1;
@@ -1012,16 +1065,30 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         let up = [i.x[1] * i.y[2] - i.x[2] * i.y[1], i.x[2] * i.y[0] - i.x[0] * i.y[2], i.x[0] * i.y[1] - i.x[1] * i.y[0]];
         let at = |px: f64, py: f64, pz: f64| [i.origin[0] + i.x[0] * px + i.y[0] * py + up[0] * pz, i.origin[1] + i.x[1] * px + i.y[1] * py + up[1] * pz, i.origin[2] + i.x[2] * px + i.y[2] * py + up[2] * pz];
         let upright = up[2] > 0.999;
-        let (centre, w, dep, h, z0, rot) = if upright {
-            let c = at((sym.lo[0] + sym.hi[0]) * 0.5, (sym.lo[1] + sym.hi[1]) * 0.5, sym.lo[2]);
-            (p2(c[0], c[1]), sym.hi[0] - sym.lo[0], sym.hi[1] - sym.lo[1], sym.hi[2] - sym.lo[2], c[2], i.x[1].atan2(i.x[0]))
+        // the box of the type: its own, or (types that keep none: curtain panels, mullions)
+        // the box around its shape; without either, the box around the thing's own shape
+        let (type_box, model_box) = match (known, type_shape, own_shape) {
+            (Some(s), _, _) => (Some((s.lo, s.hi)), None),
+            (None, Some(sh), _) => (Some((sh.lo, sh.hi)), None),
+            (None, None, Some(sh)) => (None, Some((sh.lo, sh.hi))),
+            _ => {
+                n.left_out += 1;
+                continue;
+            }
+        };
+        let (sym_lo, sym_hi) = type_box.unwrap_or(([0.0; 3], [0.0; 3]));
+        let (centre, w, dep, h, z0, rot) = if let Some((lo, hi)) = model_box {
+            (p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5), hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], 0.0)
+        } else if upright {
+            let c = at((sym_lo[0] + sym_hi[0]) * 0.5, (sym_lo[1] + sym_hi[1]) * 0.5, sym_lo[2]);
+            (p2(c[0], c[1]), sym_hi[0] - sym_lo[0], sym_hi[1] - sym_lo[1], sym_hi[2] - sym_lo[2], c[2], i.x[1].atan2(i.x[0]))
         } else {
             // placed on a wall or a slope: the box that holds it, square to the model
             let mut lo = [f64::MAX; 3];
             let mut hi = [f64::MIN; 3];
-            for px in [sym.lo[0], sym.hi[0]] {
-                for py in [sym.lo[1], sym.hi[1]] {
-                    for pz in [sym.lo[2], sym.hi[2]] {
+            for px in [sym_lo[0], sym_hi[0]] {
+                for py in [sym_lo[1], sym_hi[1]] {
+                    for pz in [sym_lo[2], sym_hi[2]] {
                         let p = at(px, py, pz);
                         for a in 0..3 {
                             lo[a] = lo[a].min(p[a]);
@@ -1038,20 +1105,115 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             continue;
         }
         let level = level_named(d, i.level_id).unwrap_or_else(|| level_at(d, z0));
-        let type_name = match (family.is_empty(), sym.name.is_empty()) {
-            (false, false) => format!("{} : {}", family, sym.name),
+        let sym_name = known.map(|s| s.name.as_str()).unwrap_or("");
+        let type_name = match (family.is_empty(), sym_name.is_empty()) {
+            (false, false) => format!("{} : {}", family, sym_name),
             (false, true) => family.to_string(),
-            (true, false) => sym.name.clone(),
-            _ => "Family".to_string(),
+            (true, false) => sym_name.to_string(),
+            _ => match cat {
+                PANELS => "Curtain Panel".to_string(),
+                MULLIONS => "Curtain Wall Mullion".to_string(),
+                _ => "Family".to_string(),
+            },
         };
         if d.find_type(kind, &type_name).is_none() && !new_types.iter().any(|t| t.kind == kind && t.name == type_name) {
             new_types.push(ElemType { kind, name: type_name.clone(), w: w.max(0.05), h: h.max(0.02), d: dep.max(0.05), material: String::new() });
         }
         let id = d.new_id();
         let mut e = Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() };
-        n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin))) as usize;
+        // (panels are taken to be glazed: what they are made of is not read)
+        let glass = cat == PANELS;
+        let shaped = match own_shape {
+            Some(_) => put_shape(d, &mut e, shapes, &mut defs, *own_id, None, glass),
+            None => put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), glass),
+        };
+        n.shaped += shaped as usize;
+        if shaped && (cat == PANELS || cat == MULLIONS) {
+            // the curtain wall it stands in no longer draws panels and mullions of its own
+            let zm = z0 + h * 0.5;
+            for (wall, _, a, b, half, wz0, wz1, _) in walls.iter().filter(|w| w.7) {
+                let len = a.dist(*b);
+                let dir = (*b - *a).norm();
+                let (t, off) = ((centre - *a).dot(dir), (centre - *a).dot(dir.perp()).abs());
+                if len > 1e-6 && t > -0.5 && t < len + 0.5 && off < half + 1.0 && zm > *wz0 - 0.5 && zm < *wz1 + 0.5 {
+                    split.insert(*wall);
+                }
+            }
+            if cat == PANELS {
+                n.panels += 1;
+            } else {
+                n.mullions += 1;
+            }
+        }
         d.elems.push(e);
         n.others += 1;
+    }
+    for e in d.elems.iter_mut().filter(|e| split.contains(&e.id)) {
+        e.bare = true;
+    }
+
+    // stairs, railings and wall trims: known by their shapes only
+    for o in &parts.others {
+        let Some(shape) = shapes.get(&o.id).filter(|s| !s.faces.is_empty()) else {
+            n.left_out += 1;
+            continue;
+        };
+        let (lo, hi) = (shape.lo, shape.hi);
+        if (0..3).any(|a| !lo[a].is_finite() || !hi[a].is_finite() || hi[a] - lo[a] > 500.0) {
+            n.left_out += 1;
+            continue;
+        }
+        let level = level_named(d, o.level_id).unwrap_or_else(|| level_at(d, lo[2]));
+        let (kind, name) = match o.kind {
+            "stair" => (Kind::Stair, o.name),
+            "railing" => (Kind::Railing, o.name),
+            _ => (Kind::Generic, o.name),
+        };
+        let id = d.new_id();
+        let mut e = Element { id, kind, ty: name.to_string(), level: level.id, off: lo[2] - level.elev, h: (hi[2] - lo[2]).max(0.02), ..Default::default() };
+        if kind == Kind::Generic {
+            e.pts = vec![p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5)];
+            e.w = (hi[0] - lo[0]).max(0.05);
+            e.d = (hi[1] - lo[1]).max(0.05);
+        } else {
+            // a line along the shape as seen from above: between the two corners farthest apart
+            let pts: Vec<P2> = shape.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p2(p[0] as f64, p[1] as f64)).collect();
+            let mid = p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5);
+            let far = |from: P2| pts.iter().cloned().fold(from, |best, p| if p.dist(from) > best.dist(from) { p } else { best });
+            let a = far(mid);
+            let b = far(a);
+            if a.dist(b) < 0.05 {
+                n.left_out += 1;
+                continue;
+            }
+            let side = (b - a).norm().perp();
+            let (near, away) = pts.iter().fold((0.0f64, 0.0f64), |(lo, hi), p| {
+                let s = (*p - a).dot(side);
+                (lo.min(s), hi.max(s))
+            });
+            // the line runs down the middle of the shape
+            let shift = side * ((near + away) * 0.5);
+            e.pts = vec![a + shift, b + shift];
+            e.w = (away - near).max(0.05);
+            if kind == Kind::Stair {
+                // (for a stair h and d stand for riser and tread: left at none)
+                e.h = 0.0;
+            }
+        }
+        if !put_shape(d, &mut e, shapes, &mut defs, o.id, None, false) {
+            n.left_out += 1;
+            continue;
+        }
+        if d.find_type(kind, name).is_none() && !new_types.iter().any(|t| t.kind == kind && t.name == name) {
+            new_types.push(ElemType { kind, name: name.to_string(), w: e.w, h: e.h, d: e.d, material: String::new() });
+        }
+        n.shaped += 1;
+        match o.kind {
+            "stair" => n.stairs += 1,
+            "railing" => n.railings += 1,
+            _ => n.trims += 1,
+        }
+        d.elems.push(e);
     }
     d.types.append(&mut new_types);
     if !defs.is_empty() {
@@ -1063,11 +1225,13 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
 /// Gives an element the true shape kept under `key`, if one was read. `placed` holds the
 /// directions and zero point of a placed family's type in the model; without it the shape is
 /// already where it stands in the model. True when a shape was put on.
-fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, defs: &mut std::collections::BTreeMap<u64, ShapeDef>, key: i64, placed: Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])>) -> bool {
+fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, defs: &mut std::collections::BTreeMap<u64, ShapeDef>, key: i64, placed: Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])>, glass: bool) -> bool {
     let (Some(shape), Some((o, angle))) = (shapes.get(&key), d.shape_frame(e)) else { return false };
     if shape.faces.is_empty() || key < 0 {
         return false;
     }
+    // how far a shape that already stands in the model reaches above the element's lowest height
+    let top = if placed.is_none() { (shape.hi[2] - o[2]).max(0.0) } else { 0.0 };
     let (x, y, z, at) = placed.unwrap_or(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]));
     // measured from the element's own place: moved back to its point, turned back by its angle
     let (s, c) = angle.sin_cos();
@@ -1077,7 +1241,7 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
     if m.iter().any(|v| !v.is_finite()) {
         return false;
     }
-    defs.entry(key as u64).or_insert_with(|| ShapeDef { faces: shape.faces.iter().map(|f| ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass }).collect() });
-    e.shape = Some(ShapeUse { def: key as u64, m });
+    defs.entry(key as u64).or_insert_with(|| ShapeDef { faces: shape.faces.iter().map(|f| ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || glass }).collect() });
+    e.shape = Some(ShapeUse { def: key as u64, m, top });
     true
 }

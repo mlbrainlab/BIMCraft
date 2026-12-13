@@ -233,12 +233,16 @@ pub fn stream_blocks(data: &[u8], cap: usize) -> Vec<Block> {
     if data.len() <= PAGE_DATA || (!plain.is_empty() && plain.iter().all(|b| b.verified)) {
         return plain;
     }
-    let cleaned = gzip_blocks(&without_page_extras(data), cap);
+    // (a large stream unpacks to hundreds of megabytes: the first try is let go before the
+    // second is made, so that only one of them is in memory at a time)
     let good = |v: &Vec<Block>| v.iter().filter(|b| b.verified).count();
-    if good(&cleaned) >= good(&plain) {
+    let good_plain = good(&plain);
+    drop(plain);
+    let cleaned = gzip_blocks(&without_page_extras(data), cap);
+    if good(&cleaned) >= good_plain {
         cleaned
     } else {
-        plain
+        gzip_blocks(data, cap)
     }
 }
 

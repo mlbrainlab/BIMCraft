@@ -17,6 +17,52 @@ const SEL: Color32 = Color32::from_rgb(0, 96, 191);
 const PRE: Color32 = Color32::from_rgb(0, 135, 235);
 const SNAP: Color32 = Color32::from_rgb(200, 0, 200);
 
+/// What a view with very many pieces paints, kept from frame to frame.
+pub struct FastPaint {
+    /// which working-out of the view this was built from
+    stamp: u64,
+    z: f64,
+    rect: egui::Rect,
+    thin: bool,
+    px_per_mm: f64,
+    /// where the drawing's zero point stood on the screen when this was built, and where now
+    built_at: Pos2,
+    now_at: Pos2,
+    ops: Vec<FastOp>,
+}
+enum FastOp {
+    Mesh(egui::Mesh),
+    /// a piece painted the careful way: its place in the view's list
+    Slow(usize),
+}
+
+/// Pieces smaller than this many pixels are not drawn.
+const SPECK: f32 = 1.2;
+/// The most corner points the kept picture of a very large view may hold (about 40 MB,
+/// several copies of which are on their way to the screen at once). A view that would
+/// need more leaves out its smallest pieces. Atrium's own choice, made on a computer with
+/// 4 GB of memory, where twice as much ran out.
+const MESH_BUDGET: usize = 2_000_000;
+
+/// How large a piece is on the screen (the longer side of the box around it, in pixels).
+/// None when it lies off the screen.
+fn seen(shape: &Shape, cam: Cam, rect: egui::Rect) -> Option<f32> {
+    let bb = shape_pts(shape);
+    if bb.is_empty() {
+        return Some(f32::MAX);
+    }
+    let (mut lo, mut hi) = (egui::pos2(f32::MAX, f32::MAX), egui::pos2(f32::MIN, f32::MIN));
+    for q in &bb {
+        let t = to_screen(cam, rect, *q);
+        lo = lo.min(t);
+        hi = hi.max(t);
+    }
+    if hi.x < rect.left() - 300.0 || lo.x > rect.right() + 300.0 || hi.y < rect.top() - 300.0 || lo.y > rect.bottom() + 300.0 {
+        return None;
+    }
+    Some((hi.x - lo.x).max(hi.y - lo.y))
+}
+
 fn to_screen(cam: Cam, rect: egui::Rect, p: P2) -> Pos2 {
     egui::pos2(rect.center().x + ((p.x - cam.c.x) * cam.z) as f32, rect.center().y - ((p.y - cam.c.y) * cam.z) as f32)
 }
@@ -97,6 +143,7 @@ impl App {
                 Some((d, cv, ch, p)) if *cv == v && *ch == hide && *d == self.doc => p.clone(),
                 _ => {
                     let p = std::rc::Rc::new(view_prims(&self.doc, &v, &hide));
+                    self.prim_stamp += 1;
                     self.prim_cache = Some((self.doc.clone(), v.clone(), hide.clone(), p.clone()));
                     p
                 }
@@ -194,7 +241,7 @@ impl App {
 
             // painting
             let painter = ui.painter_at(rect);
-            self.paint_prims(&painter, &prims, cam, rect, &v, hover_id);
+            self.paint_prims(&painter, &prims, cam, rect, &v, hover_id, self.prim_stamp);
             self.paint_overlay(&painter, cam, rect, &v, snapped, snap_name, raw, pos);
             if prims.iter().all(|p| p.id == 0) && matches!(v.kind, ViewKind::Drafting | ViewKind::Legend) {
                 painter.text(rect.center(), egui::Align2::CENTER_CENTER, "This drawing is empty. Use the Annotate tab to add lines, text and regions.", egui::FontId::proportional(13.0), Color32::from_rgb(140, 140, 140));
@@ -1067,209 +1114,283 @@ impl App {
     }
 
     // ---------- painting ----------
-    fn paint_prims(&self, painter: &egui::Painter, prims: &[Prim], cam: Cam, rect: egui::Rect, v: &View, hover: Option<Id>) {
-        let s = |p: P2| to_screen(cam, rect, p);
+    #[allow(clippy::too_many_arguments)]
+    fn paint_prims(&self, painter: &egui::Painter, prims: &[Prim], cam: Cam, rect: egui::Rect, v: &View, hover: Option<Id>, stamp: u64) {
         let px_per_mm = if matches!(v.kind, ViewKind::Sheet | ViewKind::Schedule) { MM * cam.z } else { MM * v.scale.max(1.0) * cam.z };
-        let fast = prims.len() > 40_000;
-        let mut mesh = egui::Mesh::default();
-        for p in prims {
-            let sel = p.id != 0 && self.sel.contains(&p.id);
-            let hov = p.id != 0 && hover == Some(p.id);
-            let bb = shape_pts(&p.shape);
-            if !bb.is_empty() {
-                let (mut lo, mut hi) = (egui::pos2(f32::MAX, f32::MAX), egui::pos2(f32::MIN, f32::MIN));
-                for q in &bb {
-                    let t = s(*q);
-                    lo = lo.min(t);
-                    hi = hi.max(t);
-                }
-                // off the screen, or too small to see at this zoom
-                let speck = hi.x - lo.x < 1.2 && hi.y - lo.y < 1.2 && !sel && !hov && matches!(p.shape, Shape::Line(..) | Shape::Poly(_) | Shape::Open(_));
-                if speck || hi.x < rect.left() - 300.0 || lo.x > rect.right() + 300.0 || hi.y < rect.top() - 300.0 || lo.y > rect.bottom() + 300.0 {
-                    continue;
-                }
+        let picked = |p: &Prim| (p.id != 0 && self.sel.contains(&p.id), p.id != 0 && hover == Some(p.id));
+        if prims.len() <= 40_000 {
+            for p in prims {
+                let (sel, hov) = picked(p);
+                self.paint_one(painter, p, cam, rect, px_per_mm, sel, hov);
             }
-            let col = if sel {
-                SEL
-            } else if hov {
-                PRE
-            } else {
-                Color32::from_rgb(p.color[0], p.color[1], p.color[2])
-            };
-            let mut width = if self.thin { 1.0 } else { ((pen_mm(p.pen.max(1)) * px_per_mm) as f32).clamp(0.7, 14.0) };
-            if sel || hov {
-                width = width.max(1.6);
-            }
-            let stroke = Stroke::new(width, col);
-            let fill = p.fill.map(|f| {
-                if sel {
-                    Color32::from_rgba_unmultiplied(((f[0] as u16 + 150) / 2) as u8, ((f[1] as u16 + 200) / 2) as u8, ((f[2] as u16 + 250) / 2) as u8, f[3])
-                } else {
-                    Color32::from_rgba_unmultiplied(f[0], f[1], f[2], f[3])
-                }
-            });
-            // a view with very many pieces: plain lines and outlines go into one mesh, in their
-            // order, which paints many times faster than one shape each
-            if fast && !sel && !hov && !p.dash {
-                let line = |m: &mut egui::Mesh, a: Pos2, b: Pos2| {
-                    let d = b - a;
-                    let len = d.length();
-                    if len < 1e-3 {
-                        return;
-                    }
-                    let n = egui::vec2(-d.y, d.x) * (width.max(1.0) * 0.5 / len);
-                    let k = m.vertices.len() as u32;
-                    for q in [a + n, b + n, b - n, a - n] {
-                        m.colored_vertex(q, col);
-                    }
-                    m.add_triangle(k, k + 1, k + 2);
-                    m.add_triangle(k, k + 2, k + 3);
+            return;
+        }
+        // A view with very many pieces: plain lines and outlines go into a few big meshes, in
+        // their order, which paints many times faster than one shape each. The meshes are kept
+        // from frame to frame: while nothing changes they are painted again as they are, and
+        // while the drawing is only being moved they are moved along.
+        let origin = to_screen(cam, rect, p2(0.0, 0.0));
+        let mut kept = self.fast_paint.borrow_mut();
+        let usable = kept.as_ref().map(|k| k.stamp == stamp && k.z == cam.z && k.rect == rect && k.thin == self.thin && k.px_per_mm == px_per_mm && (origin - k.built_at).length() < 250.0).unwrap_or(false);
+        if !usable {
+            // the old picture is let go before the new one is made
+            *kept = None;
+            // How small a piece may be and still be drawn: 1.2 pixels, or more when the view
+            // would otherwise hold more corner points than is safe to ask memory for.
+            let steps = [SPECK, 2.0, 3.0, 4.5, 7.0, 10.0, 15.0];
+            let mut need = [0usize; 7];
+            for p in prims.iter().filter(|p| !p.dash) {
+                let corners = match &p.shape {
+                    Shape::Line(..) => 4,
+                    Shape::Poly(pts) if pts.len() >= 3 => pts.len() * (p.fill.is_some() as usize + 4 * (p.pen > 0) as usize),
+                    _ => continue,
                 };
-                match &p.shape {
-                    Shape::Line(a, b) => {
-                        line(&mut mesh, s(*a), s(*b));
-                        continue;
-                    }
-                    Shape::Poly(pts) if pts.len() >= 3 && (p.pen > 0 || fill.is_some()) => {
-                        let wpts = ccw(pts.clone());
-                        let sp: Vec<Pos2> = wpts.iter().map(|q| s(*q)).collect();
-                        if let Some(fc) = fill {
-                            let k = mesh.vertices.len() as u32;
-                            for q in &sp {
-                                mesh.colored_vertex(*q, fc);
-                            }
-                            if is_convex(&wpts) {
-                                for i in 1..sp.len() as u32 - 1 {
-                                    mesh.add_triangle(k, k + i, k + i + 1);
-                                }
-                            } else {
-                                for t in triangulate(&wpts) {
-                                    mesh.add_triangle(k + t[0] as u32, k + t[1] as u32, k + t[2] as u32);
-                                }
-                            }
+                if let Some(size) = seen(&p.shape, cam, rect) {
+                    for (k, s) in steps.iter().enumerate() {
+                        if size >= *s {
+                            need[k] += corners;
                         }
-                        if p.pen > 0 {
-                            for i in 0..sp.len() {
-                                line(&mut mesh, sp[i], sp[(i + 1) % sp.len()]);
-                            }
-                        }
-                        continue;
                     }
-                    _ => {}
+                }
+            }
+            let speck = steps.iter().zip(need.iter()).find(|(_, n)| **n <= MESH_BUDGET).map(|(s, _)| *s).unwrap_or(15.0);
+            let mut ops = vec![];
+            let mut mesh = egui::Mesh::default();
+            for (i, p) in prims.iter().enumerate() {
+                if !self.mesh_one(&mut mesh, p, cam, rect, px_per_mm, speck) {
+                    if !mesh.is_empty() {
+                        ops.push(FastOp::Mesh(std::mem::take(&mut mesh)));
+                    }
+                    ops.push(FastOp::Slow(i));
                 }
             }
             if !mesh.is_empty() {
-                painter.add(egui::Shape::mesh(std::mem::take(&mut mesh)));
+                ops.push(FastOp::Mesh(mesh));
             }
-            match &p.shape {
-                Shape::Line(a, b) => {
-                    if p.dash {
-                        painter.extend(egui::Shape::dashed_line(&[s(*a), s(*b)], stroke, 7.0, 4.0));
-                    } else {
-                        painter.line_segment([s(*a), s(*b)], stroke);
-                    }
+            *kept = Some(FastPaint { stamp, z: cam.z, rect, thin: self.thin, px_per_mm, built_at: origin, now_at: origin, ops });
+        }
+        let Some(k) = kept.as_mut() else { return };
+        let shift = origin - k.now_at;
+        if shift != egui::Vec2::ZERO {
+            for op in &mut k.ops {
+                if let FastOp::Mesh(m) = op {
+                    m.translate(shift);
                 }
-                Shape::Poly(pts) => {
-                    if pts.len() < 2 {
-                        continue;
-                    }
-                    let wpts = ccw(pts.clone());
-                    let sp: Vec<Pos2> = wpts.iter().map(|q| s(*q)).collect();
-                    let mut f = fill;
-                    if p.pen == 0 && f.is_none() {
-                        if sel || hov {
-                            f = Some(Color32::from_rgba_unmultiplied(60, 140, 230, 45));
-                        } else {
-                            continue;
-                        }
-                    }
-                    if let Some(fc) = f {
-                        if is_convex(&wpts) {
-                            // pieces of one face get a hairline in their own colour so no seams show
-                            let seam = if p.pen == 0 && fc.a() == 255 { Stroke::new(1.0, fc) } else { Stroke::NONE };
-                            painter.add(egui::Shape::convex_polygon(sp.clone(), fc, seam));
-                        } else {
-                            let mut mesh = egui::Mesh::default();
-                            for q in &sp {
-                                mesh.colored_vertex(*q, fc);
-                            }
-                            for t in triangulate(&wpts) {
-                                mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
-                            }
-                            painter.add(egui::Shape::mesh(mesh));
-                        }
-                    }
-                    if p.pen > 0 || sel || hov {
-                        if p.dash {
-                            let mut c = sp.clone();
-                            c.push(sp[0]);
-                            painter.extend(egui::Shape::dashed_line(&c, stroke, 7.0, 4.0));
-                        } else {
-                            painter.add(egui::Shape::closed_line(sp, stroke));
-                        }
-                    }
+            }
+            k.now_at = origin;
+        }
+        for op in &k.ops {
+            match op {
+                FastOp::Mesh(m) => {
+                    painter.add(egui::Shape::mesh(m.clone()));
                 }
-                Shape::Open(pts) => {
-                    let sp: Vec<Pos2> = pts.iter().map(|q| s(*q)).collect();
-                    if p.dash {
-                        painter.extend(egui::Shape::dashed_line(&sp, stroke, 7.0, 4.0));
-                    } else {
-                        painter.add(egui::Shape::line(sp, stroke));
-                    }
-                }
-                Shape::Circle(c, r) => {
-                    painter.circle(s(*c), (*r * cam.z) as f32, fill.unwrap_or(Color32::TRANSPARENT), stroke);
-                }
-                Shape::Image { p: q, w, h, rot, pic } => {
-                    // the picture's texture is made the first time it is drawn and kept
-                    let have = self.pic_tex.borrow().contains_key(pic);
-                    if !have {
-                        let made = self.doc.pictures.iter().find(|x| x.id == *pic).and_then(|x| image::load_from_memory(&from_base64(&x.png)).ok()).map(|img| {
-                            let rgba = img.to_rgba8();
-                            let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
-                            painter.ctx().load_texture(format!("picture-{}", pic), ci, egui::TextureOptions::LINEAR)
-                        });
-                        self.pic_tex.borrow_mut().insert(*pic, made);
-                    }
-                    let d = p2(rot.cos(), rot.sin());
-                    let n = p2(-d.y, d.x);
-                    let (hw, hh) = (*w * 0.5, *h * 0.5);
-                    let corners = [s(*q - d * hw + n * hh), s(*q + d * hw + n * hh), s(*q + d * hw - n * hh), s(*q - d * hw - n * hh)];
-                    if let Some(Some(tex)) = self.pic_tex.borrow().get(pic) {
-                        let mut mesh = egui::Mesh::with_texture(tex.id());
-                        let uv = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
-                        for i in 0..4 {
-                            mesh.vertices.push(egui::epaint::Vertex { pos: corners[i], uv: uv[i], color: Color32::WHITE });
-                        }
-                        mesh.add_triangle(0, 1, 2);
-                        mesh.add_triangle(0, 2, 3);
-                        painter.add(egui::Shape::mesh(mesh));
-                    } else {
-                        painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, Color32::GRAY)));
-                    }
-                    if sel || hov {
-                        painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.5, col)));
-                    }
-                }
-                Shape::Text { p: q, s: text, h, center, rot, align } => {
-                    let size = (*h * cam.z) as f32;
-                    if size < 2.5 {
-                        continue;
-                    }
-                    let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(size.min(400.0)), col);
-                    let a = -(*rot as f32);
-                    let gs = galley.size();
-                    let off = if *center { egui::vec2(-gs.x * 0.5, -gs.y * 0.5) } else { egui::vec2(-gs.x * 0.5 * (*align).min(2) as f32, 0.0) };
-                    let (sn, cs) = a.sin_cos();
-                    let off = egui::vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
-                    let mut ts = egui::epaint::TextShape::new(s(*q) + off, galley, col);
-                    ts.angle = a;
-                    painter.add(ts);
+                FastOp::Slow(i) => self.paint_one(painter, &prims[*i], cam, rect, px_per_mm, false, false),
+            }
+        }
+        // what is picked or under the pointer goes on top
+        if !self.sel.is_empty() || hover.is_some() {
+            for p in prims {
+                let (sel, hov) = picked(p);
+                if sel || hov {
+                    self.paint_one(painter, p, cam, rect, px_per_mm, sel, hov);
                 }
             }
         }
-        if !mesh.is_empty() {
-            painter.add(egui::Shape::mesh(mesh));
+    }
+
+    /// Adds a plain line or outline to the mesh of a view with very many pieces. False when
+    /// the piece needs the careful way (text, circles, pictures, dashes).
+    fn mesh_one(&self, mesh: &mut egui::Mesh, p: &Prim, cam: Cam, rect: egui::Rect, px_per_mm: f64, speck: f32) -> bool {
+        if p.dash || !matches!(p.shape, Shape::Line(..) | Shape::Poly(_)) {
+            return false;
+        }
+        if seen(&p.shape, cam, rect).map(|size| size < speck).unwrap_or(true) {
+            return true;
+        }
+        let s = |q: P2| to_screen(cam, rect, q);
+        let col = Color32::from_rgb(p.color[0], p.color[1], p.color[2]);
+        let width = if self.thin { 1.0 } else { ((pen_mm(p.pen.max(1)) * px_per_mm) as f32).clamp(0.7, 14.0) };
+        let fill = p.fill.map(|f| Color32::from_rgba_unmultiplied(f[0], f[1], f[2], f[3]));
+        let line = |m: &mut egui::Mesh, a: Pos2, b: Pos2| {
+            let d = b - a;
+            let len = d.length();
+            if len < 1e-3 {
+                return;
+            }
+            let n = egui::vec2(-d.y, d.x) * (width.max(1.0) * 0.5 / len);
+            let k = m.vertices.len() as u32;
+            for q in [a + n, b + n, b - n, a - n] {
+                m.colored_vertex(q, col);
+            }
+            m.add_triangle(k, k + 1, k + 2);
+            m.add_triangle(k, k + 2, k + 3);
+        };
+        match &p.shape {
+            Shape::Line(a, b) => {
+                line(mesh, s(*a), s(*b));
+                true
+            }
+            Shape::Poly(pts) if pts.len() >= 3 && (p.pen > 0 || fill.is_some()) => {
+                let wpts = ccw(pts.clone());
+                let sp: Vec<Pos2> = wpts.iter().map(|q| s(*q)).collect();
+                if let Some(fc) = fill {
+                    let k = mesh.vertices.len() as u32;
+                    for q in &sp {
+                        mesh.colored_vertex(*q, fc);
+                    }
+                    if is_convex(&wpts) {
+                        for i in 1..sp.len() as u32 - 1 {
+                            mesh.add_triangle(k, k + i, k + i + 1);
+                        }
+                    } else {
+                        for t in triangulate(&wpts) {
+                            mesh.add_triangle(k + t[0] as u32, k + t[1] as u32, k + t[2] as u32);
+                        }
+                    }
+                }
+                if p.pen > 0 {
+                    for i in 0..sp.len() {
+                        line(mesh, sp[i], sp[(i + 1) % sp.len()]);
+                    }
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Paints one piece the careful way.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_one(&self, painter: &egui::Painter, p: &Prim, cam: Cam, rect: egui::Rect, px_per_mm: f64, sel: bool, hov: bool) {
+        let s = |q: P2| to_screen(cam, rect, q);
+        let plain = matches!(p.shape, Shape::Line(..) | Shape::Poly(_) | Shape::Open(_));
+        if seen(&p.shape, cam, rect).map(|size| size < SPECK && plain && !sel && !hov).unwrap_or(true) {
+            return;
+        }
+        let col = if sel {
+            SEL
+        } else if hov {
+            PRE
+        } else {
+            Color32::from_rgb(p.color[0], p.color[1], p.color[2])
+        };
+        let mut width = if self.thin { 1.0 } else { ((pen_mm(p.pen.max(1)) * px_per_mm) as f32).clamp(0.7, 14.0) };
+        if sel || hov {
+            width = width.max(1.6);
+        }
+        let stroke = Stroke::new(width, col);
+        let fill = p.fill.map(|f| {
+            if sel {
+                Color32::from_rgba_unmultiplied(((f[0] as u16 + 150) / 2) as u8, ((f[1] as u16 + 200) / 2) as u8, ((f[2] as u16 + 250) / 2) as u8, f[3])
+            } else {
+                Color32::from_rgba_unmultiplied(f[0], f[1], f[2], f[3])
+            }
+        });
+        match &p.shape {
+            Shape::Line(a, b) => {
+                if p.dash {
+                    painter.extend(egui::Shape::dashed_line(&[s(*a), s(*b)], stroke, 7.0, 4.0));
+                } else {
+                    painter.line_segment([s(*a), s(*b)], stroke);
+                }
+            }
+            Shape::Poly(pts) => {
+                if pts.len() < 2 {
+                    return;
+                }
+                let wpts = ccw(pts.clone());
+                let sp: Vec<Pos2> = wpts.iter().map(|q| s(*q)).collect();
+                let mut f = fill;
+                if p.pen == 0 && f.is_none() {
+                    if sel || hov {
+                        f = Some(Color32::from_rgba_unmultiplied(60, 140, 230, 45));
+                    } else {
+                        return;
+                    }
+                }
+                if let Some(fc) = f {
+                    if is_convex(&wpts) {
+                        // pieces of one face get a hairline in their own colour so no seams show
+                        let seam = if p.pen == 0 && fc.a() == 255 { Stroke::new(1.0, fc) } else { Stroke::NONE };
+                        painter.add(egui::Shape::convex_polygon(sp.clone(), fc, seam));
+                    } else {
+                        let mut mesh = egui::Mesh::default();
+                        for q in &sp {
+                            mesh.colored_vertex(*q, fc);
+                        }
+                        for t in triangulate(&wpts) {
+                            mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32);
+                        }
+                        painter.add(egui::Shape::mesh(mesh));
+                    }
+                }
+                if p.pen > 0 || sel || hov {
+                    if p.dash {
+                        let mut c = sp.clone();
+                        c.push(sp[0]);
+                        painter.extend(egui::Shape::dashed_line(&c, stroke, 7.0, 4.0));
+                    } else {
+                        painter.add(egui::Shape::closed_line(sp, stroke));
+                    }
+                }
+            }
+            Shape::Open(pts) => {
+                let sp: Vec<Pos2> = pts.iter().map(|q| s(*q)).collect();
+                if p.dash {
+                    painter.extend(egui::Shape::dashed_line(&sp, stroke, 7.0, 4.0));
+                } else {
+                    painter.add(egui::Shape::line(sp, stroke));
+                }
+            }
+            Shape::Circle(c, r) => {
+                painter.circle(s(*c), (*r * cam.z) as f32, fill.unwrap_or(Color32::TRANSPARENT), stroke);
+            }
+            Shape::Image { p: q, w, h, rot, pic } => {
+                // the picture's texture is made the first time it is drawn and kept
+                let have = self.pic_tex.borrow().contains_key(pic);
+                if !have {
+                    let made = self.doc.pictures.iter().find(|x| x.id == *pic).and_then(|x| image::load_from_memory(&from_base64(&x.png)).ok()).map(|img| {
+                        let rgba = img.to_rgba8();
+                        let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
+                        painter.ctx().load_texture(format!("picture-{}", pic), ci, egui::TextureOptions::LINEAR)
+                    });
+                    self.pic_tex.borrow_mut().insert(*pic, made);
+                }
+                let d = p2(rot.cos(), rot.sin());
+                let n = p2(-d.y, d.x);
+                let (hw, hh) = (*w * 0.5, *h * 0.5);
+                let corners = [s(*q - d * hw + n * hh), s(*q + d * hw + n * hh), s(*q + d * hw - n * hh), s(*q - d * hw - n * hh)];
+                if let Some(Some(tex)) = self.pic_tex.borrow().get(pic) {
+                    let mut mesh = egui::Mesh::with_texture(tex.id());
+                    let uv = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
+                    for i in 0..4 {
+                        mesh.vertices.push(egui::epaint::Vertex { pos: corners[i], uv: uv[i], color: Color32::WHITE });
+                    }
+                    mesh.add_triangle(0, 1, 2);
+                    mesh.add_triangle(0, 2, 3);
+                    painter.add(egui::Shape::mesh(mesh));
+                } else {
+                    painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, Color32::GRAY)));
+                }
+                if sel || hov {
+                    painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.5, col)));
+                }
+            }
+            Shape::Text { p: q, s: text, h, center, rot, align } => {
+                let size = (*h * cam.z) as f32;
+                if size < 2.5 {
+                    return;
+                }
+                let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(size.min(400.0)), col);
+                let a = -(*rot as f32);
+                let gs = galley.size();
+                let off = if *center { egui::vec2(-gs.x * 0.5, -gs.y * 0.5) } else { egui::vec2(-gs.x * 0.5 * (*align).min(2) as f32, 0.0) };
+                let (sn, cs) = a.sin_cos();
+                let off = egui::vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
+                let mut ts = egui::epaint::TextShape::new(s(*q) + off, galley, col);
+                ts.angle = a;
+                painter.add(ts);
+            }
         }
     }
 

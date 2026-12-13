@@ -124,7 +124,7 @@ fn original_files_open_as_projects() {
             let kept: usize = d.shapes.0.values().map(|s| s.faces.len()).sum();
             let placed: usize = d.elems.iter().filter_map(|e| e.shape.as_ref()).filter_map(|u| d.shapes.0.get(&u.def)).map(|s| s.faces.len()).sum();
             println!("read in {:.1} s; shapes read {}, kept {} with {} faces; {} elements have one, {} faces placed", t_read, extras.shapes.len(), d.shapes.0.len(), kept, shaped, placed);
-            for k in [Kind::Floor, Kind::Roof, Kind::Ceiling, Kind::Door, Kind::Window, Kind::Furniture, Kind::Plumbing, Kind::Light, Kind::SiteComp] {
+            for k in [Kind::Floor, Kind::Roof, Kind::Ceiling, Kind::Door, Kind::Window, Kind::Furniture, Kind::Plumbing, Kind::Light, Kind::SiteComp, Kind::Stair, Kind::Railing, Kind::Generic, Kind::CurtainWall] {
                 let of: Vec<&Element> = d.elems.iter().filter(|e| e.kind == k).collect();
                 let faces: usize = of.iter().filter_map(|e| e.shape.as_ref()).filter_map(|u| d.shapes.0.get(&u.def)).map(|s| s.faces.len()).sum();
                 println!("  {:?}: {} of {} with a shape, {} faces", k, of.iter().filter(|e| e.shape.is_some()).count(), of.len(), faces);
@@ -149,6 +149,32 @@ fn original_files_open_as_projects() {
         // the element stands (a door's or window's width runs along its wall, upright)
         let shaped = |k: Kind| d.elems.iter().filter(|e| e.kind == k && e.shape.is_some()).count();
         assert!(shaped(Kind::Door) > 100 && shaped(Kind::Window) > 100 && shaped(Kind::Furniture) > 1000 && shaped(Kind::Roof) > 10 && shaped(Kind::Floor) > 100, "{} doors, {} windows, {} furniture, {} roofs, {} floors with a shape", shaped(Kind::Door), shaped(Kind::Window), shaped(Kind::Furniture), shaped(Kind::Roof), shaped(Kind::Floor));
+        // stairs, railings, wall trims, curtain panels and mullions come in by their true shapes
+        let named = |k: Kind, ty: &str| d.elems.iter().filter(|e| e.kind == k && e.ty == ty && e.shape.is_some()).count();
+        let got = [named(Kind::Stair, "Stair Run"), named(Kind::Stair, "Stair Landing"), named(Kind::Railing, "Railing"), named(Kind::Generic, "Curtain Panel"), named(Kind::Generic, "Curtain Wall Mullion"), named(Kind::Generic, "Wall Sweep")];
+        assert!(got[0] > 30 && got[1] > 10 && got[2] > 100 && got[3] > 100 && got[4] > 100 && got[5] > 100, "runs, landings, railings, panels, mullions, trims: {:?}", got);
+        // a stair or railing is as high as its shape, and its line runs along it
+        for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Stair | Kind::Railing) && e.shape.is_some()) {
+            let (z0, z1) = d.z_range(e);
+            let faces = d.shape_faces(e).unwrap();
+            let (lo, hi) = faces.iter().flat_map(|f| f.0.iter()).fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+            assert!((lo - z0).abs() < 0.01 && (hi - z1).abs() < 0.01, "shape from {lo} to {hi}, element from {z0} to {z1}");
+            assert!(e.pts.len() == 2 && e.pts[0].dist(e.pts[1]) > 0.05);
+            // every corner of the shape lies within the element's width of its line (seen from above)
+            let (a, dir) = (e.pts[0], (e.pts[1] - e.pts[0]).norm());
+            let len = e.pts[0].dist(e.pts[1]);
+            for p in faces.iter().flat_map(|f| f.0.iter()) {
+                let q = crate::geom::p2(p[0], p[1]) - a;
+                assert!(q.dot(dir) > -0.01 && q.dot(dir) < len + 0.01 && q.dot(dir.perp()).abs() < e.w * 0.5 + 0.01, "{:?} off the line of {}", p, e.ty);
+            }
+        }
+        // panels are see-through, and the curtain walls they stand in draw none of their own
+        let bare = d.elems.iter().filter(|e| e.kind == Kind::CurtainWall && e.bare).count();
+        assert!(bare >= 5, "{bare} curtain walls with panels of their own");
+        let panel = d.elems.iter().find(|e| e.ty == "Curtain Panel").unwrap();
+        assert!(d.shape_faces(panel).unwrap().iter().all(|f| f.2));
+        let wall = d.elems.iter().find(|e| e.kind == Kind::CurtainWall && e.bare).unwrap();
+        assert!(crate::render::elem_geometry(&d, wall).0.is_empty());
         for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
             if let Some(u) = &e.shape {
                 assert!(u.m[0].abs() > 0.99 && u.m[8] > 0.99, "{:?}", u.m);
