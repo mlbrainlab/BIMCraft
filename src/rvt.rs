@@ -608,9 +608,14 @@ impl<'a> Layout<'a> {
                     if n > 1_000_000 {
                         return None;
                     }
-                    r.d.get(r.o..r.o + n as usize * 8)?;
+                    let b = r.d.get(r.o..r.o + n as usize * 8)?;
                     r.o += n as usize * 8;
-                    Val::Other
+                    // short lists of numbers are kept (the places of a free-form surface's grid lines)
+                    if n > 0 && n <= 64 {
+                        Val::Nums(b.chunks_exact(8).map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])).collect())
+                    } else {
+                        Val::Other
+                    }
                 }
                 (0x0e, 0x10) | (0x0e, 0x50) => {
                     // an array or list of class values, each stored in place

@@ -62,6 +62,15 @@ struct Classes {
     dirs: [u16; 3],
     selected: u16,
     ginstance: u16,
+    rev: u16,
+    cone: u16,
+    ruled: u16,
+    gline: u16,
+    garc: u16,
+    gellipse: u16,
+    gspline: u16,
+    ghelix: u16,
+    patch: u16,
 }
 
 #[derive(Default)]
@@ -83,6 +92,9 @@ pub struct Shapes {
     pub stats: ShapeStats,
     /// for study: the size of each placed thing's own record, and whether it held faces
     pub sizes: Vec<(usize, bool)>,
+    /// for study: the kinds of surface not worked out (class number: how many faces, a record that has one)
+    pub other_kinds: std::collections::BTreeMap<u16, (usize, i64)>,
+    current: i64,
     classes: Option<Classes>,
 }
 
@@ -120,13 +132,84 @@ fn xyz(v: &[f64]) -> P3 {
     [v[0], v[1], v[2]]
 }
 
+/// A curve that a turned or a ruled surface is built on: a straight line (zero point and
+/// direction) or an arc of a circle (centre, two directions, radius; the place along it
+/// is an angle), or a free-form curve through points (each with its place along the curve
+/// and the way the curve is heading there).
+#[derive(Clone)]
+enum Curve {
+    Line { o: P3, d: P3 },
+    Arc { c: P3, x: P3, y: P3, r: f64 },
+    Spline(Vec<(f64, P3, P3)>),
+    /// A spiral: an arc that also climbs along z by `rise` for every unit of its angle.
+    Helix { c: P3, x: P3, y: P3, z: P3, r: f64, rise: f64 },
+}
+
+/// The four weights that blend two ends smoothly at the place s (0 to 1) between them:
+/// for the start value, the end value, the start slope and the end slope.
+fn blend(s: f64) -> [f64; 4] {
+    let (s2, s3) = (s * s, s * s * s);
+    [2.0 * s3 - 3.0 * s2 + 1.0, -2.0 * s3 + 3.0 * s2, s3 - 2.0 * s2 + s, s3 - s2]
+}
+
+/// Between which two of a rising row of places a place lies (the first of the two), and
+/// how far along from the one to the other.
+fn between(places: &[f64], t: f64) -> (usize, f64, f64) {
+    let i = places.partition_point(|p| *p <= t).clamp(1, places.len() - 1) - 1;
+    let h = places[i + 1] - places[i];
+    (i, h, if h.abs() > 1e-12 { (t - places[i]) / h } else { 0.0 })
+}
+
+impl Curve {
+    fn at(&self, t: f64) -> P3 {
+        match self {
+            Curve::Line { o, d } => add(*o, mul(*d, t)),
+            Curve::Arc { c, x, y, r } => add(*c, add(mul(*x, r * t.cos()), mul(*y, r * t.sin()))),
+            Curve::Helix { c, x, y, z, r, rise } => add(add(*c, mul(*z, rise * t)), add(mul(*x, r * t.cos()), mul(*y, r * t.sin()))),
+            Curve::Spline(nodes) => {
+                let i = nodes.partition_point(|n| n.0 <= t).clamp(1, nodes.len() - 1) - 1;
+                let (a, b) = (&nodes[i], &nodes[i + 1]);
+                let h = b.0 - a.0;
+                if h.abs() < 1e-12 {
+                    return a.1;
+                }
+                let w = blend((t - a.0) / h);
+                add(add(mul(a.1, w[0]), mul(b.1, w[1])), add(mul(a.2, w[2] * h), mul(b.2, w[3] * h)))
+            }
+        }
+    }
+    /// How many straight steps draw the part of the curve that is `span` long (in its own measure).
+    fn steps(&self, span: f64, most: usize) -> usize {
+        match self {
+            Curve::Line { .. } => 1,
+            Curve::Arc { .. } | Curve::Helix { .. } => ((span.abs() / STRIP).ceil() as usize).clamp(1, most),
+            Curve::Spline(nodes) => {
+                let whole = (nodes[nodes.len() - 1].0 - nodes[0].0).abs().max(1e-12);
+                (((nodes.len() - 1) as f64 * 2.0 * span.abs() / whole).ceil() as usize).clamp(1, most)
+            }
+        }
+    }
+}
+
 /// A surface a face lies on, with the rule that turns a position on it into a point.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Surf {
+    /// A free-form surface through a grid of points, written row by row: all the u places
+    /// of the first v place, then those of the second, and so on. Each point has the way
+    /// the surface runs along u and along v there, and how the two change together.
+    Patch { us: Vec<f64>, vs: Vec<f64>, nodes: Vec<[P3; 4]> },
     /// origin + u * x + v * y
     Flat { o: P3, x: P3, y: P3 },
     /// centre + radius * (cos u * x + sin u * y) + v * z
     Round { c: P3, x: P3, y: P3, z: P3, r: f64 },
+    /// A curve turned about an axis. The curve is given in the surface's own directions;
+    /// its point at v, turned by the angle u about z, is set out from the centre.
+    Turned { c: P3, x: P3, y: P3, z: P3, profile: Curve },
+    /// centre + v * (sin a * (cos u * x + sin u * y) + cos a * z), a the half angle at the tip
+    Cone { c: P3, x: P3, y: P3, z: P3, half: f64 },
+    /// Straight lines between two curves: (1 - v) * first + v * second, each curve run
+    /// from its start (u = 0) to its end (u = 1).
+    Ruled { a: Curve, a_span: (f64, f64), b: Curve, b_span: (f64, f64) },
 }
 
 impl Surf {
@@ -134,6 +217,36 @@ impl Surf {
         match self {
             Surf::Flat { o, x, y } => add(*o, add(mul(*x, p[0]), mul(*y, p[1]))),
             Surf::Round { c, x, y, z, r } => add(*c, add(add(mul(*x, r * p[0].cos()), mul(*y, r * p[0].sin())), mul(*z, p[1]))),
+            Surf::Turned { c, x, y, z, profile } => {
+                let q = profile.at(p[1]);
+                let (s, k) = p[0].sin_cos();
+                add(*c, add(add(mul(*x, q[0] * k - q[1] * s), mul(*y, q[0] * s + q[1] * k)), mul(*z, q[2])))
+            }
+            Surf::Cone { c, x, y, z, half } => {
+                let (s, k) = p[0].sin_cos();
+                add(*c, mul(add(add(mul(*x, half.sin() * k), mul(*y, half.sin() * s)), mul(*z, half.cos())), p[1]))
+            }
+            Surf::Ruled { a, a_span, b, b_span } => {
+                let first = a.at(a_span.0 + (a_span.1 - a_span.0) * p[0]);
+                let second = b.at(b_span.0 + (b_span.1 - b_span.0) * p[0]);
+                add(mul(first, 1.0 - p[1]), mul(second, p[1]))
+            }
+            Surf::Patch { us, vs, nodes } => {
+                let (i, hu, s) = between(us, p[0]);
+                let (j, hv, t) = between(vs, p[1]);
+                let (wu, wv) = (blend(s), blend(t));
+                let mut q = [0.0; 3];
+                for a in 0..2 {
+                    for b in 0..2 {
+                        let n = &nodes[(j + b) * us.len() + (i + a)];
+                        q = add(q, mul(n[0], wu[a] * wv[b]));
+                        q = add(q, mul(n[1], wu[a + 2] * hu * wv[b]));
+                        q = add(q, mul(n[2], wu[a] * wv[b + 2] * hv));
+                        q = add(q, mul(n[3], wu[a + 2] * hu * wv[b + 2] * hv));
+                    }
+                }
+                q
+            }
         }
     }
     /// The direction that points away from the surface at a position, before the face's
@@ -142,8 +255,58 @@ impl Surf {
         match self {
             Surf::Flat { x, y, .. } => cross(*x, *y),
             Surf::Round { x, y, .. } => add(mul(*x, p[0].cos()), mul(*y, p[0].sin())),
+            // the way the surface runs with u, crossed with the way it runs with v
+            _ => {
+                let h = 1e-4;
+                let (o, du, dv) = (self.at(p), self.at([p[0] + h, p[1]]), self.at([p[0], p[1] + h]));
+                let n = cross([du[0] - o[0], du[1] - o[1], du[2] - o[2]], [dv[0] - o[0], dv[1] - o[1], dv[2] - o[2]]);
+                let len = dot(n, n).sqrt();
+                if len > 1e-14 {
+                    mul(n, 1.0 / len)
+                } else {
+                    n
+                }
+            }
         }
     }
+    /// How many cells a face on this surface is cut into along u and along v, for an outline
+    /// that reaches `du` and `dv` across, and whether u comes back to its start after a full turn.
+    fn grid(&self, du: f64, dv: f64) -> (usize, usize, bool) {
+        let turns = |angle: f64, most: usize| ((angle.abs() / STRIP).ceil() as usize).clamp(1, most);
+        match self {
+            Surf::Flat { .. } => (1, 1, false),
+            Surf::Round { .. } | Surf::Cone { .. } => (turns(du, 24), 1, true),
+            Surf::Turned { profile, .. } => (turns(du, 24), profile.steps(dv, 8), true),
+            Surf::Ruled { a, a_span, b, b_span } => (a.steps((a_span.1 - a_span.0) * du, 24).max(b.steps((b_span.1 - b_span.0) * du, 24)), 1, false),
+            Surf::Patch { us, vs, .. } => {
+                let cells = |places: &[f64], d: f64| {
+                    let whole = (places[places.len() - 1] - places[0]).abs().max(1e-12);
+                    (((places.len() - 1) as f64 * 2.0 * d.abs() / whole).ceil() as usize).clamp(1, 12)
+                };
+                (cells(us, du), cells(vs, dv), false)
+            }
+        }
+    }
+}
+
+/// The part of an outline on one side of the line u = at (axis 0) or v = at (axis 1).
+fn clip(p: &[Uv], axis: usize, at: f64, keep_above: bool) -> Vec<Uv> {
+    let mut out = vec![];
+    let side = |q: Uv| if keep_above { q[axis] - at } else { at - q[axis] };
+    for i in 0..p.len() {
+        let (a, b) = (p[i], p[(i + 1) % p.len()]);
+        let (da, db) = (side(a), side(b));
+        if da >= 0.0 {
+            out.push(a);
+        }
+        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+            let t = da / (da - db);
+            let mut q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+            q[axis] = at;
+            out.push(q);
+        }
+    }
+    out
 }
 
 fn area_uv(p: &[Uv]) -> f64 {
@@ -206,8 +369,15 @@ fn edge_points(e: &Obj) -> Option<Vec<&[f64]>> {
 /// sides, until the chain comes back to the outline. Which way an edge runs along the
 /// outline is not told by the side it lies on (tried on the sample door: that holds for
 /// 16 of 134 outlines only); each edge is laid so that it starts where the one before ended.
-fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize, u32>, edge_class: u16, f: usize) -> Result<Vec<Vec<Uv>>, &'static str> {
+fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize, u32>, edge_class: u16, f: usize, at3: &dyn Fn(Uv) -> P3) -> Result<Vec<Vec<Uv>>, &'static str> {
     let near = |a: Uv, b: Uv| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
+    // two places on a surface can be one point in space (where a turned curve touches its
+    // axis, at the tip of a cone): an outline passes through such a point without an edge
+    let same_point = |a: Uv, b: Uv| {
+        let (p, q) = (at3(a), at3(b));
+        (0..3).all(|i| (p[i] - q[i]).abs() < 2e-3)
+    };
+    let meet = |a: Uv, b: Uv| near(a, b) || same_point(a, b);
     let face_number = *number_of.get(&f).ok_or("face without a number")? as f64;
     let mut loops = vec![];
     let mut at = objs.get(f).ok_or("no face")?.link("m_pFirstLoop");
@@ -257,7 +427,7 @@ fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize,
                 None => {
                     if let Some(after) = pieces.get(1) {
                         let (a, b) = (line[0], line[line.len() - 1]);
-                        let meets = |p: Uv| near(p, after[0]) || near(p, after[after.len() - 1]);
+                        let meets = |p: Uv| meet(p, after[0]) || meet(p, after[after.len() - 1]);
                         if !meets(b) && meets(a) {
                             line.reverse();
                         } else if !meets(b) {
@@ -267,19 +437,20 @@ fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize,
                     pts = line;
                 }
                 Some(last) => {
-                    if !near(*last, line[0]) {
+                    if !meet(*last, line[0]) {
                         line.reverse();
-                        if !near(*last, line[0]) {
+                        if !meet(*last, line[0]) {
                             return Err("edges do not meet");
                         }
                     }
-                    pts.extend(line.into_iter().skip(1));
+                    let skip = if near(*last, line[0]) { 1 } else { 0 };
+                    pts.extend(line.into_iter().skip(skip));
                 }
             }
         }
         if pts.len() > 2 && near(pts[0], pts[pts.len() - 1]) {
             pts.pop();
-        } else if !pts.is_empty() {
+        } else if !pts.is_empty() && !(pts.len() > 2 && same_point(pts[0], pts[pts.len() - 1])) {
             return Err("outline does not close");
         }
         if pts.len() >= 3 {
@@ -288,24 +459,6 @@ fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize,
         at = outline.link("m_nextLoop");
     }
     Ok(loops)
-}
-
-/// The part of an outline on one side of the line u = at.
-fn clip_u(p: &[Uv], at: f64, keep_above: bool) -> Vec<Uv> {
-    let mut out = vec![];
-    let side = |q: Uv| if keep_above { q[0] - at } else { at - q[0] };
-    for i in 0..p.len() {
-        let (a, b) = (p[i], p[(i + 1) % p.len()]);
-        let (da, db) = (side(a), side(b));
-        if da >= 0.0 {
-            out.push(a);
-        }
-        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
-            let t = da / (da - db);
-            out.push([at, a[1] + (b[1] - a[1]) * t]);
-        }
-    }
-    out
 }
 
 /// Makes one outline of an outer outline (anticlockwise) and the holes in it (clockwise),
@@ -380,7 +533,7 @@ impl Shapes {
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
             let n = |s: &str| layout.number(s);
-            self.classes = Some(Classes { gelement: n("GElement"), geometry: n("Geometry"), edge: n("Edge"), plane: n("Plane"), cyl: n("CylSurf"), cut: n("GConditionCut"), dirs: [n("GConditionDir"), n("GConditionDirection"), n("GConditionHemisphere")], selected: n("GConditionSelected"), ginstance: n("GInstance") });
+            self.classes = Some(Classes { gelement: n("GElement"), geometry: n("Geometry"), edge: n("Edge"), plane: n("Plane"), cyl: n("CylSurf"), cut: n("GConditionCut"), dirs: [n("GConditionDir"), n("GConditionDirection"), n("GConditionHemisphere")], selected: n("GConditionSelected"), ginstance: n("GInstance"), rev: n("SurfRev"), cone: n("ConeSurf"), ruled: n("RuledSurf"), gline: n("GLine"), garc: n("GArc"), gellipse: n("GEllipse"), gspline: n("GHermiteSpline"), ghelix: n("GCylindricalHelix"), patch: n("HermiteSurf") });
         }
         let Some(c) = self.classes.as_ref() else { return };
         if rec.header || rec.class == 0 || rec.class != c.gelement || !self.wanted.contains(&rec.id) {
@@ -394,6 +547,7 @@ impl Shapes {
         }
         self.stats.records += 1;
         let (objs, whole, numbered) = layout.graph_numbered(rec);
+        self.current = rec.id;
         if !whole || objs.first().and_then(|e| e.int("m_elementId")) != Some(rec.id) {
             return;
         }
@@ -541,6 +695,38 @@ impl Shapes {
             _ => -1,
         };
         let glass = GLASS.contains(&part);
+        // a line or an arc, and the places along it where it starts and ends
+        let curve_of = |k: usize| -> Option<(Curve, (f64, f64))> {
+            let o = objs.get(k)?;
+            let ends = o.nums("m_endParams", 2)?;
+            let span = (ends[0], ends[1]);
+            if o.class == c.gline {
+                Some((Curve::Line { o: xyz(o.nums("m_origin", 3)?), d: xyz(o.nums("m_dirVec", 3)?) }, span))
+            } else if o.class == c.garc {
+                Some((Curve::Arc { c: xyz(o.nums("m_center", 3)?), x: xyz(o.nums("m_xVec", 3)?), y: xyz(o.nums("m_yVec", 3)?), r: o.num("m_radius")? }, span))
+            } else if o.class == c.gellipse {
+                // an ellipse is an arc whose two directions have their own lengths
+                Some((Curve::Arc { c: xyz(o.nums("m_center", 3)?), x: mul(xyz(o.nums("m_xVec", 3)?), o.num("m_xLen")?), y: mul(xyz(o.nums("m_yVec", 3)?), o.num("m_yLen")?), r: 1.0 }, span))
+            } else if o.class == c.ghelix {
+                Some((Curve::Helix { c: xyz(o.nums("m_basePnt", 3)?), x: xyz(o.nums("m_xVec", 3)?), y: xyz(o.nums("m_yVec", 3)?), z: xyz(o.nums("m_zVec", 3)?), r: o.num("m_radius")?, rise: o.num("m_pitchOver2PI")? }, span))
+            } else if o.class == c.gspline {
+                // a free-form curve: points it passes through, each with the place along the
+                // curve where it does and the way the curve is heading there
+                let Some(Val::Rows(rows)) = o.get("m_NodeArray") else { return None };
+                let mut nodes = vec![];
+                for row in rows {
+                    let part = |n: &str| row.iter().find(|(k, _)| k == n).map(|(_, v)| v);
+                    let (Some(Val::Nums(p)), Some(Val::Nums(t)), Some(Val::Num(at))) = (part("m_iPoint"), part("m_iTangent"), part("m_iParametr")) else { return None };
+                    if p.len() != 3 || t.len() != 3 {
+                        return None;
+                    }
+                    nodes.push((*at, xyz(p), xyz(t)));
+                }
+                (nodes.len() >= 2).then_some((Curve::Spline(nodes), span))
+            } else {
+                None
+            }
+        };
         // the surface under each face, and whether the face looks the other way
         let surf_of = |f: usize| -> Option<(Surf, bool)> {
             let s = objs.get(objs.get(f)?.link("m_pSurf")?)?;
@@ -549,6 +735,32 @@ impl Shapes {
                 Some((Surf::Flat { o: xyz(s.nums("m_origin", 3)?), x: xyz(s.nums("m_xVec", 3)?), y: xyz(s.nums("m_yVec", 3)?) }, turned))
             } else if s.class == c.cyl {
                 Some((Surf::Round { c: xyz(s.nums("m_center", 3)?), x: xyz(s.nums("m_xVec", 3)?), y: xyz(s.nums("m_yVec", 3)?), z: xyz(s.nums("m_zVec", 3)?), r: s.num("m_radius")? }, turned))
+            } else if s.class == c.rev {
+                let (profile, _) = curve_of(s.link("m_pProfileCurve")?)?;
+                Some((Surf::Turned { c: xyz(s.nums("m_center", 3)?), x: xyz(s.nums("m_xVec", 3)?), y: xyz(s.nums("m_yVec", 3)?), z: xyz(s.nums("m_zVec", 3)?), profile }, turned))
+            } else if s.class == c.cone {
+                Some((Surf::Cone { c: xyz(s.nums("m_center", 3)?), x: xyz(s.nums("m_xVec", 3)?), y: xyz(s.nums("m_yVec", 3)?), z: xyz(s.nums("m_zVec", 3)?), half: s.num("m_halfAngle")? }, turned))
+            } else if s.class == c.ruled {
+                let (a, a_span) = curve_of(s.link("m_pProfileCurve1")?)?;
+                let (b, b_span) = curve_of(s.link("m_pProfileCurve2")?)?;
+                Some((Surf::Ruled { a, a_span, b, b_span }, turned))
+            } else if s.class == c.patch {
+                // a free-form surface: a grid of points, each with the way the surface runs
+                // along u and along v there and how those two change together
+                let (Some(Val::Nums(us)), Some(Val::Nums(vs)), Some(Val::Rows(rows))) = (s.get("m_uParams"), s.get("m_vParams"), s.get("m_NodeArray")) else { return None };
+                if us.len() < 2 || vs.len() < 2 || rows.len() != us.len() * vs.len() {
+                    return None;
+                }
+                let mut nodes = vec![];
+                for row in rows {
+                    let part = |n: &str| row.iter().find(|(k, _)| k == n).map(|(_, v)| v);
+                    let (Some(Val::Nums(p)), Some(Val::Nums(t)), Some(Val::Nums(m))) = (part("m_iPoint"), part("m_iTangent"), part("m_iMixedDer")) else { return None };
+                    if p.len() != 3 || t.len() != 6 || m.len() != 3 {
+                        return None;
+                    }
+                    nodes.push([xyz(p), xyz(&t[..3]), xyz(&t[3..]), xyz(m)]);
+                }
+                Some((Surf::Patch { us: us.clone(), vs: vs.clone(), nodes }, turned))
             } else {
                 None
             }
@@ -598,6 +810,10 @@ impl Shapes {
             let face_turned = objs.get(f).and_then(|o| o.int("m_faceFlags_v9")).map(|v| v & 2 != 0).unwrap_or(false);
             let Some(Some((surf, turned))) = surfs.get(&f) else {
                 self.stats.other_faces += 1;
+                if let Some(s) = objs.get(f).and_then(|o| o.link("m_pSurf")).and_then(|s| objs.get(s)) {
+                    let k = self.other_kinds.entry(s.class).or_insert((0, self.current));
+                    k.0 += 1;
+                }
                 closed = false;
                 continue;
             };
@@ -606,7 +822,7 @@ impl Shapes {
             let along = *turned != face_turned;
             // the outlines: followed from edge to edge the way the file links them, and when
             // that does not work out, put together from edges whose ends meet
-            let walked = match walk(objs, numbered, number_of, c.edge, f) {
+            let walked = match walk(objs, numbered, number_of, c.edge, f, &|p| surf.at(p)) {
                 Ok(l) if !l.is_empty() => Some(l),
                 Ok(_) => {
                     *self.why.entry("no outline at all").or_default() += 1;
@@ -688,29 +904,38 @@ impl Shapes {
                         push(&all, Some(lines), out);
                     }
                 }
-                Surf::Round { .. } => {
+                // a curved face is cut into cells along u and v, each drawn flat
+                _ => {
                     self.stats.round_faces += 1;
-                    let (lo, hi) = outer.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
-                    let n = (((hi - lo) / STRIP).ceil() as usize).clamp(1, 24);
-                    let full = hi - lo > std::f64::consts::TAU - 1e-3;
-                    for i in 0..n {
-                        let (a, b) = (lo + (hi - lo) * i as f64 / n as f64, lo + (hi - lo) * (i + 1) as f64 / n as f64);
-                        let strip = clip_u(&clip_u(&outer, a, true), b, false);
+                    let (lo, hi) = outer.iter().fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+                    let (nu, nv, comes_round) = surf.grid(hi[0] - lo[0], hi[1] - lo[1]);
+                    let full = comes_round && hi[0] - lo[0] > std::f64::consts::TAU - 1e-3;
+                    let step = |axis: usize, i: usize, n: usize| lo[axis] + (hi[axis] - lo[axis]) * i as f64 / n as f64;
+                    for i in 0..nu {
+                        let (a, b) = (step(0, i, nu), step(0, i + 1, nu));
+                        let strip = clip(&clip(&outer, 0, a, true), 0, b, false);
                         if strip.len() < 3 {
                             continue;
                         }
-                        // the cuts between strips are not outlines; the first and last side are,
-                        // unless the face goes all the way round
-                        let mut lines = vec![];
-                        for k in 0..strip.len() {
-                            let (p, q) = (strip[k], strip[(k + 1) % strip.len()]);
-                            let on = |u: f64| (p[0] - u).abs() < 1e-9 && (q[0] - u).abs() < 1e-9;
-                            let cut = (on(a) && (i > 0 || full)) || (on(b) && (i + 1 < n || full));
-                            if !cut {
-                                lines.push([p, q]);
+                        for j in 0..nv {
+                            let (c0, c1) = (step(1, j, nv), step(1, j + 1, nv));
+                            let cell = if nv == 1 { strip.clone() } else { clip(&clip(&strip, 1, c0, true), 1, c1, false) };
+                            if cell.len() < 3 {
+                                continue;
                             }
+                            // the cuts between cells are not outlines; the first and last side
+                            // are, unless the face goes all the way round
+                            let mut lines = vec![];
+                            for k in 0..cell.len() {
+                                let (p, q) = (cell[k], cell[(k + 1) % cell.len()]);
+                                let on = |axis: usize, at: f64| (p[axis] - at).abs() < 1e-9 && (q[axis] - at).abs() < 1e-9;
+                                let cut = (on(0, a) && (i > 0 || full)) || (on(0, b) && (i + 1 < nu || full)) || (on(1, c0) && j > 0) || (on(1, c1) && j + 1 < nv);
+                                if !cut {
+                                    lines.push([p, q]);
+                                }
+                            }
+                            push(&cell, Some(lines), out);
                         }
-                        push(&strip, Some(lines), out);
                     }
                 }
             }
@@ -795,11 +1020,19 @@ mod tests {
         // placed families whose type was not found: what is the record under the type's number?
         let lost: HashSet<i64> = parts.instances.iter().filter(|i| !parts.symbols.contains_key(&i.symbol_id)).map(|i| i.symbol_id).collect();
         println!("placed families without a type: {} (distinct types {})", parts.instances.iter().filter(|i| !parts.symbols.contains_key(&i.symbol_id)).count(), lost.len());
-        let mut s = Shapes::new(ids.keys().cloned().chain(lost.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.shape_symbols.iter().cloned()).collect());
+        let mut s = Shapes::new(ids.keys().cloned().chain(parts.instances.iter().map(|i| i.symbol_id)).chain(lost.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.shape_symbols.iter().cloned()).collect());
         s.own_only = parts.instance_ids.iter().cloned().collect();
         s.styles = parts.styles.clone();
         let mut lost_class: HashMap<String, usize> = HashMap::new();
+        let mut class_names: HashMap<u16, String> = HashMap::new();
         crate::rvt::scan_records(arch, &mut |l, r| {
+            if class_names.is_empty() {
+                for k in 1..6000u16 {
+                    if let Some(c) = l.by_index(k) {
+                        class_names.insert(k, c.name.clone());
+                    }
+                }
+            }
             if lost.contains(&r.id) && r.class != l.number("GElement") {
                 *lost_class.entry(l.by_index(r.class).map(|c| c.name.clone()).unwrap_or_default()).or_default() += 1;
             }
@@ -814,6 +1047,9 @@ mod tests {
         without.sort();
         println!("own records of placed things: {} with faces (smallest {} bytes), {} without (largest {:?}, middle {:?}, {} smaller than the smallest with faces)", with.len(), smallest, without.len(), without.last(), without.get(without.len() / 2), without.iter().filter(|x| **x < smallest).count());
         println!("{:?} not followed: {:?}", s.stats, s.why);
+        for (k, (n, example)) in &s.other_kinds {
+            println!("  surface not worked out: {} on {n} faces, for one in record {example}", class_names.get(k).map(|x| x.as_str()).unwrap_or("?"));
+        }
         let mut per: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
         for (id, (name, ok)) in &ids {
             let e = per.entry(name.clone()).or_default();
@@ -874,10 +1110,11 @@ mod tests {
         // an edge is given on both of the faces it joins: both must give the same points
         assert!(s.stats.checked_edges > 100 && s.stats.agreeing_edges == s.stats.checked_edges, "{:?}", s.stats);
         // and its solids come out the right way round
-        // (one handle is kept as a mirror image, inside out, and is turned round on reading)
-        assert!(s.stats.outward_solids >= 7 && s.stats.inward_solids <= 1 && s.stats.outward_even + s.stats.inward_even >= 8, "{:?}", s.stats);
+        // (the far side's handle, two solids, is kept as a mirror image, inside out, and is
+        // turned round on reading); all ten solids are closed now that turned faces are read
+        assert!(s.stats.outward_solids + s.stats.inward_solids == 10 && s.stats.inward_solids <= 2 && s.stats.outward_even + s.stats.inward_even == 10, "{:?}", s.stats);
         // every outline could be followed, and runs anticlockwise seen from the side the
         // surface's switch and the face's own mark call the outside
-        assert!(s.stats.walked_faces == 126 && s.stats.turn_agrees == 126 && s.stats.open_faces == 0, "{:?}", s.stats);
+        assert!(s.stats.walked_faces == 130 && s.stats.turn_agrees == 130 && s.stats.open_faces == 0 && s.stats.other_faces == 0, "{:?}", s.stats);
     }
 }

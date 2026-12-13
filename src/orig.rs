@@ -763,7 +763,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     if !missing.is_empty() {
         lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
     }
-    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of families built from free-form surfaces (their flat and round faces are shown, the rest is missing or a box) and of fittings (short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of fittings (shown as short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -1186,14 +1186,20 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 n.left_out += 1;
                 continue;
             }
-            let side = (b - a).norm().perp();
+            let along = (b - a).norm();
+            let side = along.perp();
             let (near, away) = pts.iter().fold((0.0f64, 0.0f64), |(lo, hi), p| {
                 let s = (*p - a).dot(side);
                 (lo.min(s), hi.max(s))
             });
-            // the line runs down the middle of the shape
+            // (a shape that bends, like a rail round a turning stair, can reach past those two corners)
+            let (back, ahead) = pts.iter().fold((0.0f64, a.dist(b)), |(lo, hi), p| {
+                let s = (*p - a).dot(along);
+                (lo.min(s), hi.max(s))
+            });
+            // the line runs down the middle of the shape, from its one end to its other
             let shift = side * ((near + away) * 0.5);
-            e.pts = vec![a + shift, b + shift];
+            e.pts = vec![a + along * back + shift, a + along * ahead + shift];
             e.w = (away - near).max(0.05);
             if kind == Kind::Stair {
                 // (for a stair h and d stand for riser and tread: left at none)

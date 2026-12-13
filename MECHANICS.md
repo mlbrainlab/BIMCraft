@@ -177,8 +177,8 @@ shows what stands on another level but reaches into the slice from its level up 
 7 ft 6 in above it (estimated: the usual top of a plan's view range), so buildings
 with split ground levels show whole.
 
-Not read: schedules other than sheet lists, faces on turned and free-form surfaces
-(so some shapes are missing parts), flexible ducts, title block parts switched by the sheet's type (all are
+Not read: schedules other than sheet lists, faces ruled between curves of the
+"control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
 at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
 curved walls and grids, materials, parameters. Writing these files is not built.
@@ -208,8 +208,8 @@ Worked out from the bytes of the original's Architectural sample; checked by the
   - flat: point = origin + u x + v y;
   - round (cylinder): point = centre + radius (cos u x + sin u y) + v z.
   Check: in the sample door type all 288 edges that join two such faces give the same
-  points (within 0.001 ft) on both. Faces on other kinds of surface (turned profiles,
-  free-form) are not worked out yet and are left out.
+  points (within 0.001 ft) on both. (The other kinds of surface were worked out in
+  turn 17: see "Curved faces" below.)
 - The edges around a face are joined end to end into outlines; the largest is the outside,
   the others are holes. All 126 flat and round faces of the sample door close this way.
 - Which side of a face looks outwards (corrected in turn 16): a surface carries a switch
@@ -232,6 +232,48 @@ Worked out from the bytes of the original's Architectural sample; checked by the
   the model) do not. (Turns 13-14 read them the other way round; fixed.)
 - A family placed inside another one (window trim) is already placed in the model's own
   directions, not measured from the family it belongs to.
+
+### Curved faces (turn 17)
+
+Worked out from the bytes of the original's Architectural sample (records 470033,
+782193, 1270820, 1208963, 2899418). The check for every rule below is the same one: an
+edge gives its points on both faces it joins, and both faces must put them at the same
+place in space (within 0.001 ft). With these rules all 179,763 edges that join two read
+faces in the sample's stairs, railings, wall trims, panels, mullions and family types
+agree, and 14 faces of about 76,000 stay unread.
+
+- Turned surface (a curve turned about an axis): the surface has a centre and three
+  directions x, y, z; its curve is given in those directions, not in the model's. With
+  p the curve's point at v: point = centre + (p.x cos u - p.y sin u) x +
+  (p.x sin u + p.y cos u) y + p.z z.
+- Cone: point = centre + v (sin a (cos u x + sin u y) + cos a z), a the half angle at
+  the tip.
+- Ruled surface (straight lines between two curves): point = (1 - v) first(u) +
+  v second(u), where each curve runs from its own start at u = 0 to its own end at u = 1.
+- Free-form surface: a grid of points, written row by row (all u places of the first v
+  place, then of the second, and so on), with the lists of the u places and the v
+  places. Each point carries the way the surface runs along u and along v there and how
+  the two change together. Between four neighbouring points the surface is the smooth
+  blend of those (weights 2s^3 - 3s^2 + 1 and -2s^3 + 3s^2 for the two points, s^3 -
+  2s^2 + s and s^3 - s^2 for their slopes, slopes times the distance between the places;
+  the same along v, and the two multiplied).
+- Curves: a line (zero point + t direction); an arc (centre + radius (cos t x +
+  sin t y)); an ellipse (the same with a length of its own on x and on y); a spiral
+  (an arc that also moves along z by a stored amount per unit of angle); a free-form
+  curve (points, each with its place along the curve and the way the curve is heading
+  there, blended with the same weights as above). Each curve gives the places where it
+  starts and ends.
+- Where a turned curve touches its axis (the top of a dome) or at the tip of a cone the
+  outline of a face has no edge: two neighbouring edges end at different places on the
+  surface that are the same point in space. Outlines are followed across such points.
+  With this every one of the faces read in the sample closes (before: 314 did not).
+- For drawing, a curved face is cut into flat cells: one for every 22.5 degrees of a turn
+  (estimated; at most 24 along u and 8 along a turned curve), two for every stretch
+  between two points of a free-form curve or surface (estimated; at most 12 each way).
+  The cuts between cells are not drawn as lines.
+- A solid whose faces are all read and that comes out inside out is a mirror copy and is
+  turned round (as in turn 16); in the sample door all ten solids are closed now and two
+  of them (the far side's handle) are such copies.
 
 ### Stairs, railings, wall trims, curtain panels and mullions (turn 16)
 

@@ -147,6 +147,14 @@
     {"name": "kept picture of a very large view", "group": "views", "value": 2000000, "unit": "corner points at most; smallest pieces left out beyond", "estimated": true},
     {"name": "large file read one step at a time", "group": "files", "value": 96, "unit": "MB and more", "estimated": true},
     {"name": "linked files read side by side", "group": "files", "value": 2, "unit": "at a time", "estimated": true},
-    {"name": "top of a plan's view range", "group": "views", "value": 7.5, "unit": "ft above the level", "estimated": true}
+    {"name": "top of a plan's view range", "group": "views", "value": 7.5, "unit": "ft above the level", "estimated": true},
+    {"name": "turned surface", "group": "files", "value": "centre + (p.x cos u - p.y sin u) x + (p.x sin u + p.y cos u) y + p.z z, p the point at v of a curve given in the surface's own directions", "source": "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points"},
+    {"name": "cone surface", "group": "files", "value": "centre + v (sin a (cos u x + sin u y) + cos a z), a the half angle at the tip", "source": "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points"},
+    {"name": "ruled surface", "group": "files", "value": "(1 - v) first(u) + v second(u), each curve run from its start at u = 0 to its end at u = 1", "source": "worked out from the bytes of the original's Architectural sample (record 782193); all edges shared with neighbouring faces give the same points"},
+    {"name": "free-form surface", "group": "files", "value": "a grid of points written row by row (u runs fastest), each with its slope along u, its slope along v and their change together; smooth cubic blend between neighbours", "source": "worked out from the bytes of the original's Architectural sample (record 1208963); all edges shared with neighbouring faces give the same points"},
+    {"name": "edges checked on both of their faces", "group": "files", "value": 179763, "unit": "edges in the sample's shapes, all agreeing within 0.001 ft", "source": "counted over the original's Architectural sample by the shape study test"},
+    {"name": "outline through a point without an edge", "group": "files", "value": 0.002, "unit": "ft: two ends this close in space count as joined (top of a dome, tip of a cone)", "estimated": true},
+    {"name": "flat cells per turn of a curved face", "group": "views", "value": 22.5, "unit": "degrees each; at most 24 round and 8 along a turned curve", "estimated": true},
+    {"name": "flat cells of a free-form face", "group": "views", "value": 2, "unit": "per stretch between two of its points; at most 12 each way", "estimated": true}
   ]
 }
