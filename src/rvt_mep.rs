@@ -19,6 +19,8 @@ pub struct RvtRun {
     pub level_id: i64,
     /// what it carries, in plain words ("Supply Air", "Sanitary" ...; "" unknown)
     pub system: String,
+    /// true for a piece of a fitting or of equipment (an elbow, a tee, the way through a unit)
+    pub fitting: bool,
 }
 
 #[derive(Default)]
@@ -27,6 +29,10 @@ pub struct Mep {
     /// plain words on what was left out
     pub notes: Vec<String>,
     found: Vec<(i64, RvtRun)>,
+    found_pieces: Vec<(i64, Vec<RvtRun>)>,
+    instance: u16,
+    node: u16,
+    segment: u16,
     classes: Option<[(u16, &'static str); 4]>,
     line: u16,
     curved: usize,
@@ -64,6 +70,13 @@ impl Mep {
         if self.classes.is_none() {
             self.classes = Some([(layout.number("RbsDuctCurve"), "duct"), (layout.number("RbsPipeCurve"), "pipe"), (layout.number("CableTray"), "cable tray"), (layout.number("Conduit"), "conduit")]);
             self.line = layout.number("GLine");
+            self.instance = layout.number("FamilyInstance");
+            self.node = layout.number("MEPAnalyticalNode");
+            self.segment = layout.number("MEPAnalyticalSegment");
+        }
+        if rec.class == self.instance && self.instance != 0 {
+            self.take_instance(layout, rec);
+            return;
         }
         let Some((_, kind)) = self.classes.as_ref().and_then(|c| c.iter().find(|c| c.0 != 0 && c.0 == rec.class)) else { return };
         let (objs, whole) = layout.graph(rec);
@@ -100,7 +113,7 @@ impl Mep {
         let size_text = e.link("m_pDesignPropManager").and_then(|i| objs.get(i)).and_then(|p| p.text("m_sOverallSize")).unwrap_or("");
         let round = *kind == "pipe" || *kind == "conduit" || size_text.contains('ø') || size_text.contains('Ø');
         let system = objs.iter().filter_map(|o| o.int("m_eSystemType")).map(system_name).find(|s| !s.is_empty()).unwrap_or("");
-        let run = RvtRun { kind: kind.to_string(), from, to, width: w, height: h, diameter: if round { w } else { 0.0 }, level_id: e.int("m_assocLevelId").unwrap_or(-1), system: system.to_string() };
+        let run = RvtRun { kind: kind.to_string(), from, to, width: w, height: h, diameter: if round { w } else { 0.0 }, level_id: e.int("m_assocLevelId").unwrap_or(-1), system: system.to_string(), fitting: false };
         // a later copy of the same element replaces the earlier one
         match self.found.iter_mut().find(|f| f.0 == rec.id) {
             Some(f) => f.1 = run,
@@ -108,8 +121,83 @@ impl Mep {
         }
     }
 
+    /// A placed family that carries air or water (an elbow, a tee, a diffuser, a unit) keeps a
+    /// small stick model of the way through it: points, and pieces between two points with
+    /// the size of the opening. Those pieces are taken as short runs.
+    fn take_instance(&mut self, layout: &Layout, rec: &Record) {
+        if self.node == 0 || self.segment == 0 {
+            return;
+        }
+        let (objs, _whole) = layout.graph(rec);
+        let Some(e) = objs.first() else { return };
+        if e.int("m_id") != Some(rec.id) || !e.own(false) || e.int("m_ownerDBViewId").unwrap_or(-1) > 0 {
+            return;
+        }
+        let sane = |v: &[f64]| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e6);
+        let points: Vec<(i64, [f64; 3])> = objs.iter().filter(|o| o.class == self.node).filter_map(|o| Some((o.int("m_id")?, o.nums("m_location", 3).filter(|v| sane(v)).map(|v| [v[0], v[1], v[2]])?))).collect();
+        let system = objs.iter().filter_map(|o| o.int("m_eSystemType")).map(system_name).find(|s| !s.is_empty()).unwrap_or("");
+        let level_id = e.int("m_assocLevelId").unwrap_or(-1);
+        let mut pieces = vec![];
+        for s in objs.iter().filter(|o| o.class == self.segment) {
+            let end = |n: &str| s.int(n).and_then(|i| points.iter().find(|p| p.0 == i)).map(|p| p.1);
+            let (Some(from), Some(to)) = (end("m_startNode"), end("m_endNode")) else { continue };
+            let len = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2) + (to[2] - from[2]).powi(2)).sqrt();
+            let (across, area) = (s.num("m_innerDiameter").unwrap_or(0.0), s.num("m_area").unwrap_or(0.0));
+            if !(len > 0.02 && len < 200.0) || !(across > 0.01 && across < 20.0) {
+                continue;
+            }
+            // a round opening has the area of its circle; anything else is taken as a square of the same area
+            let circle = std::f64::consts::PI * across * across / 4.0;
+            let round = area <= 0.0 || (area - circle).abs() < circle * 0.03;
+            let side = if round { across } else { area.sqrt() };
+            // the original numbers what flows: 1 is air; water and the like count as pipes
+            let kind = if s.int("m_domainType") == Some(1) { "duct" } else { "pipe" };
+            pieces.push(RvtRun { kind: kind.to_string(), from, to, width: side, height: side, diameter: if round { across } else { 0.0 }, level_id, system: system.to_string(), fitting: true });
+        }
+        match self.found_pieces.iter_mut().find(|f| f.0 == rec.id) {
+            Some(f) => f.1 = pieces,
+            None => self.found_pieces.push((rec.id, pieces)),
+        }
+    }
+
+    /// Fitting pieces take the size and the system of the straight run they meet, so an elbow
+    /// between two rectangular ducts is as wide and as high as those ducts.
+    fn join_pieces(&mut self) {
+        let near = |a: &[f64; 3], b: &[f64; 3]| (a[0] - b[0]).abs() < 0.15 && (a[1] - b[1]).abs() < 0.15 && (a[2] - b[2]).abs() < 0.15;
+        // run ends sorted by x, so each piece only looks at the few ends close to it
+        let mut ends: Vec<(f64, usize, bool)> = self.runs.iter().enumerate().flat_map(|(i, r)| [(r.from[0], i, true), (r.to[0], i, false)]).collect();
+        ends.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut added = vec![];
+        for (_, pieces) in self.found_pieces.drain(..) {
+            for mut p in pieces {
+                let mut met: Option<usize> = None;
+                for q in [p.from, p.to] {
+                    let start = ends.partition_point(|e| e.0 < q[0] - 0.15);
+                    met = ends[start..].iter().take_while(|e| e.0 <= q[0] + 0.15).find(|e| near(if e.2 { &self.runs[e.1].from } else { &self.runs[e.1].to }, &q)).map(|e| e.1);
+                    if met.is_some() {
+                        break;
+                    }
+                }
+                if let Some(i) = met {
+                    let r = &self.runs[i];
+                    if r.kind == p.kind {
+                        p.width = r.width;
+                        p.height = r.height;
+                        p.diameter = r.diameter;
+                    }
+                    if !r.system.is_empty() {
+                        p.system = r.system.clone();
+                    }
+                }
+                added.push(p);
+            }
+        }
+        self.runs.append(&mut added);
+    }
+
     pub fn finish(&mut self) {
         self.runs = self.found.drain(..).map(|f| f.1).collect();
+        self.join_pieces();
         if self.curved > 0 {
             self.notes.push(format!("{} flexible or curved ducts and pipes were left out: only straight runs are read.", self.curved));
         }
@@ -135,6 +223,12 @@ mod tests {
             assert!(ducts.len() > 500, "{} ducts", ducts.len());
             assert!(ducts.iter().any(|d| d.system == "Supply Air") && ducts.iter().any(|d| d.system == "Return Air"));
             assert!(ducts.iter().any(|d| d.diameter > 0.0) && ducts.iter().all(|d| d.width > 0.0));
+            // elbows, tees and the ways through units come as short pieces
+            let pieces = ducts.iter().filter(|d| d.fitting).count();
+            assert!(pieces > 300, "{} fitting pieces", pieces);
+            if std::env::var("ATRIUM_SHOW").is_ok() {
+                println!("ducts {} of which fitting pieces {}; pipes {} of which pieces {}", ducts.len(), pieces, m.runs.iter().filter(|r| r.kind == "pipe").count(), m.runs.iter().filter(|r| r.kind == "pipe" && r.fitting).count());
+            }
         }
         let plumbing = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Plumbing.rvt");
         if plumbing.exists() {

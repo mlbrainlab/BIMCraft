@@ -71,17 +71,37 @@ fn original_files_open_as_projects() {
     // a cover sheet with its 3D view and notes where the file puts them
     let hvac = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample HVAC.rvt");
     if hvac.exists() {
-        let (f, runs, placed, notes, _) = crate::orig::read_all(hvac).unwrap();
-        let (d, _) = crate::orig::to_doc_with(&f, "HVAC", &runs, &placed, &notes);
+        let (f, extras) = crate::orig::read_all(hvac).unwrap();
+        let (d, _) = crate::orig::to_doc_with(&f, "HVAC", &extras);
         let ducts: Vec<&Element> = d.elems.iter().filter(|e| e.kind == Kind::Duct).collect();
         assert!(ducts.len() > 500, "{} ducts", ducts.len());
         assert!(ducts.iter().any(|e| e.color() == [0, 0, 255]) && ducts.iter().any(|e| e.color() == [255, 0, 255]));
         let cover = d.views.iter().find(|v| v.sheet_no == "M000").unwrap();
-        assert_eq!(cover.paper, Some((3.5, 2.5)));
-        assert_eq!(cover.placed.len(), 1);
-        let pl = &cover.placed[0];
+        // 42 x 30 inches, read from the frame of the file's own title block
+        let (pw, ph) = cover.paper.unwrap();
+        assert!((pw - 3.5).abs() < 1e-6 && (ph - 2.5).abs() < 1e-6, "{} x {}", pw, ph);
+        // on the cover: the 3D view, the "how to use" drawing and the list of sheets
+        assert_eq!(cover.placed.len(), 3);
+        let kind_of = |p: &Placed| d.views.iter().find(|v| v.id == p.view).map(|v| v.kind);
+        let pl = cover.placed.iter().find(|p| kind_of(p) == Some(ViewKind::ThreeD)).unwrap();
         assert!(pl.anchor.is_some() && (pl.pos.x - 2.1274).abs() < 1e-3 && (pl.pos.y - 1.0885).abs() < 1e-3);
-        assert!(d.views.iter().any(|v| v.id == pl.view && v.kind == ViewKind::ThreeD && v.name == "Cover" && v.scale == 120.0));
+        let three_d = d.views.iter().find(|v| v.id == pl.view).unwrap();
+        assert!(three_d.name == "Cover" && three_d.scale == 120.0 && three_d.crop.is_some());
+        assert!(cover.placed.iter().any(|p| d.views.iter().any(|v| v.id == p.view && v.sheet_list)));
+        // the file's own title block: its frame, its texts with the project's details filled
+        // in, and its pictures; the title stands on its bottom edge, clear of the line below
+        assert!(cover.bare);
+        let on_cover = |k: Kind| d.elems.iter().filter(|e| e.kind == k && e.view == Some(cover.id)).count();
+        assert!(on_cover(Kind::DetailLine) > 30 && on_cover(Kind::Image) >= 8, "{} lines, {} pictures", on_cover(Kind::DetailLine), on_cover(Kind::Image));
+        let title = d.elems.iter().find(|e| e.kind == Kind::Text && e.view == Some(cover.id) && e.text == "Snowdon Towers 2.0").unwrap();
+        assert!(title.align == 1 && title.pts[0].y > 2.2, "{:?}", title.pts);
+        assert!(d.elems.iter().any(|e| e.kind == Kind::Text && e.view == Some(cover.id) && e.text == "Brownsville, PA"));
+        assert!(d.elems.iter().any(|e| e.kind == Kind::Text && e.view == Some(cover.id) && e.text.contains('\n') && e.text.contains("Design")));
+        assert!(!d.pictures.is_empty() && d.pictures.iter().all(|p| p.w > 0 && !p.png.is_empty()));
+        // the buildings this one is linked to come along as grey walls
+        assert!(d.elems.iter().filter(|e| e.linked).count() > 100);
+        // elbows, tees and the ways through units fill the gaps between the straight ducts
+        assert!(ducts.len() > 2000, "{} ducts with fitting pieces", ducts.len());
         assert!(d.elems.iter().any(|e| e.kind == Kind::Text && e.view == Some(cover.id) && e.text == "Project Location:"));
         assert!(d.views.iter().any(|v| v.kind == ViewKind::Elevation && v.name == "North - Mech"));
         // everything placed on the cover draws on the paper

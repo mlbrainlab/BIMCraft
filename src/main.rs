@@ -32,6 +32,36 @@ fn pick_renderer() -> eframe::Renderer {
     }
 }
 
+/// Atrium's own window icon, drawn here: a white gable (an "A" with a floor line) on a blue tile.
+fn app_icon() -> egui::IconData {
+    const N: usize = 64;
+    let dist = |p: (f32, f32), a: (f32, f32), b: (f32, f32)| {
+        let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+        let t = (((p.0 - a.0) * vx + (p.1 - a.1) * vy) / (vx * vx + vy * vy)).clamp(0.0, 1.0);
+        ((p.0 - a.0 - vx * t).powi(2) + (p.1 - a.1 - vy * t).powi(2)).sqrt()
+    };
+    let strokes = [((32.0, 13.0), (14.0, 50.0)), ((32.0, 13.0), (50.0, 50.0)), ((21.5, 37.0), (42.5, 37.0))];
+    let mut rgba = vec![0u8; N * N * 4];
+    for y in 0..N {
+        for x in 0..N {
+            let p = (x as f32 + 0.5, y as f32 + 0.5);
+            // the tile: a square with rounded corners
+            let (dx, dy) = ((p.0 - 32.0).abs() - 20.0, (p.1 - 32.0).abs() - 20.0);
+            let out = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() - 10.0;
+            let tile = (0.5 - out).clamp(0.0, 1.0);
+            let near = strokes.iter().map(|s| dist(p, s.0, s.1)).fold(f32::MAX, f32::min);
+            let ink = (3.6 - near).clamp(0.0, 1.0);
+            let mix = |blue: f32| (blue + (255.0 - blue) * ink) as u8;
+            let i = (y * N + x) * 4;
+            rgba[i] = mix(20.0);
+            rgba[i + 1] = mix(104.0);
+            rgba[i + 2] = mix(176.0);
+            rgba[i + 3] = (tile * 255.0) as u8;
+        }
+    }
+    egui::IconData { rgba, width: N as u32, height: N as u32 }
+}
+
 fn main() -> eframe::Result<()> {
     // `--screenshot <file.png>`: start as usual, draw about 120 frames, save a picture of the window, and exit.
     let args: Vec<String> = std::env::args().collect();
@@ -42,7 +72,7 @@ fn main() -> eframe::Result<()> {
     // optional: `--open <file>` opens a project (or one of the original program's files) at the start
     let open: Option<PathBuf> = after("--open").map(PathBuf::from);
 
-    let mut viewport = egui::ViewportBuilder::default().with_title("Atrium - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]);
+    let mut viewport = egui::ViewportBuilder::default().with_title("Atrium - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(app_icon());
     if shot.is_some() {
         // stay out of the way: no focus, and behind other windows
         viewport = viewport.with_active(false);

@@ -1150,7 +1150,38 @@ impl App {
                 Shape::Circle(c, r) => {
                     painter.circle(s(*c), (*r * cam.z) as f32, fill.unwrap_or(Color32::TRANSPARENT), stroke);
                 }
-                Shape::Text { p: q, s: text, h, center, rot } => {
+                Shape::Image { p: q, w, h, rot, pic } => {
+                    // the picture's texture is made the first time it is drawn and kept
+                    let have = self.pic_tex.borrow().contains_key(pic);
+                    if !have {
+                        let made = self.doc.pictures.iter().find(|x| x.id == *pic).and_then(|x| image::load_from_memory(&from_base64(&x.png)).ok()).map(|img| {
+                            let rgba = img.to_rgba8();
+                            let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
+                            painter.ctx().load_texture(format!("picture-{}", pic), ci, egui::TextureOptions::LINEAR)
+                        });
+                        self.pic_tex.borrow_mut().insert(*pic, made);
+                    }
+                    let d = p2(rot.cos(), rot.sin());
+                    let n = p2(-d.y, d.x);
+                    let (hw, hh) = (*w * 0.5, *h * 0.5);
+                    let corners = [s(*q - d * hw + n * hh), s(*q + d * hw + n * hh), s(*q + d * hw - n * hh), s(*q - d * hw - n * hh)];
+                    if let Some(Some(tex)) = self.pic_tex.borrow().get(pic) {
+                        let mut mesh = egui::Mesh::with_texture(tex.id());
+                        let uv = [egui::pos2(0.0, 0.0), egui::pos2(1.0, 0.0), egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)];
+                        for i in 0..4 {
+                            mesh.vertices.push(egui::epaint::Vertex { pos: corners[i], uv: uv[i], color: Color32::WHITE });
+                        }
+                        mesh.add_triangle(0, 1, 2);
+                        mesh.add_triangle(0, 2, 3);
+                        painter.add(egui::Shape::mesh(mesh));
+                    } else {
+                        painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.0, Color32::GRAY)));
+                    }
+                    if sel || hov {
+                        painter.add(egui::Shape::closed_line(corners.to_vec(), Stroke::new(1.5, col)));
+                    }
+                }
+                Shape::Text { p: q, s: text, h, center, rot, align } => {
                     let size = (*h * cam.z) as f32;
                     if size < 2.5 {
                         continue;
@@ -1158,7 +1189,7 @@ impl App {
                     let galley = painter.layout_no_wrap(text.clone(), egui::FontId::proportional(size.min(400.0)), col);
                     let a = -(*rot as f32);
                     let gs = galley.size();
-                    let off = if *center { egui::vec2(-gs.x * 0.5, -gs.y * 0.5) } else { egui::vec2(0.0, 0.0) };
+                    let off = if *center { egui::vec2(-gs.x * 0.5, -gs.y * 0.5) } else { egui::vec2(-gs.x * 0.5 * (*align).min(2) as f32, 0.0) };
                     let (sn, cs) = a.sin_cos();
                     let off = egui::vec2(off.x * cs - off.y * sn, off.x * sn + off.y * cs);
                     let mut ts = egui::epaint::TextShape::new(s(*q) + off, galley, col);

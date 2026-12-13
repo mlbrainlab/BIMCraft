@@ -55,6 +55,7 @@ pub enum Kind {
     Region,
     Mask,
     Cloud,
+    Image,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -74,7 +75,7 @@ pub const ALL_KINDS: &[Kind] = &[
     Kind::Sprinkler, Kind::Light, Kind::ElecFixture, Kind::ElecEquip, Kind::Duct, Kind::Pipe, Kind::CableTray,
     Kind::Conduit, Kind::Shaft, Kind::Topo, Kind::PropertyLine, Kind::SiteComp, Kind::ModelLine, Kind::ModelText,
     Kind::RefPlane, Kind::SectionMark, Kind::Text, Kind::DetailLine, Kind::Dim, Kind::AngDim, Kind::SpotElev, Kind::Tag,
-    Kind::Region, Kind::Mask, Kind::Cloud,
+    Kind::Region, Kind::Mask, Kind::Cloud, Kind::Image,
 ];
 
 impl Element {
@@ -170,12 +171,13 @@ impl Kind {
             Region => "Filled Regions",
             Mask => "Masking Regions",
             Cloud => "Revision Clouds",
+            Image => "Images",
         }
     }
     /// Belongs to one drawing only (notes, dimensions, tags).
     pub fn is_anno(self) -> bool {
         use Kind::*;
-        matches!(self, Text | DetailLine | Dim | AngDim | SpotElev | Tag | Region | Mask | Cloud)
+        matches!(self, Text | DetailLine | Dim | AngDim | SpotElev | Tag | Region | Mask | Cloud | Image)
     }
     pub fn color(self) -> [u8; 3] {
         use Kind::*;
@@ -236,6 +238,10 @@ pub struct Element {
     pub structural: bool,
     pub room_bounding: bool,
     pub demolished: bool,
+    /// Text: 0 hangs from its top left corner, 1 from the middle of its top, 2 from its top right.
+    pub align: u8,
+    /// Shown from another file (a linked model): drawn grey, behind everything else.
+    pub linked: bool,
 }
 impl Default for Element {
     fn default() -> Self {
@@ -243,7 +249,7 @@ impl Default for Element {
             id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), pinned: false, structural: false, room_bounding: true,
-            demolished: false,
+            demolished: false, align: 0, linked: false,
         }
     }
 }
@@ -339,6 +345,12 @@ pub struct View {
     pub yaw: f64,
     /// Paper size of a sheet (width, height in feet); the usual size for the units when not set.
     pub paper: Option<(f64, f64)>,
+    /// The box a drawing is cut to (two opposite corners in the drawing itself).
+    pub crop: Option<(P2, P2)>,
+    /// A sheet whose title block came with the file: Atrium does not draw its own.
+    pub bare: bool,
+    /// A schedule that lists the sheets.
+    pub sheet_list: bool,
     pub pitch: f64,
 }
 impl Default for View {
@@ -346,7 +358,7 @@ impl Default for View {
         View {
             id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
-            placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, pitch: 0.6,
+            placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
         }
     }
 }
@@ -393,6 +405,45 @@ impl Default for Snaps {
     }
 }
 
+/// A picture kept inside the project: a PNG file written as text (base 64).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Picture {
+    pub id: Id,
+    pub name: String,
+    pub w: u32,
+    pub h: u32,
+    pub png: String,
+}
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// Bytes as base 64 text.
+pub fn to_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 4 / 3 + 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+/// Base 64 text back to bytes; signs that are not part of it are skipped.
+pub fn from_base64(text: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in text.bytes() {
+        let Some(v) = B64.iter().position(|x| *x == b) else { continue };
+        acc = acc << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    out
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Doc {
     pub next_id: Id,
@@ -404,6 +455,9 @@ pub struct Doc {
     pub views: Vec<View>,
     pub info: ProjectInfo,
     pub snaps: Snaps,
+    /// Pictures placed in drawings and on sheets.
+    #[serde(default)]
+    pub pictures: Vec<Picture>,
 }
 
 pub struct StairCalc {
@@ -511,6 +565,7 @@ impl Doc {
             next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![],
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             snaps: Snaps::for_units(units),
+            pictures: vec![],
         };
         if units == UnitSys::Imperial {
             // imperial defaults read from the original (see MECHANICS.md)
@@ -974,6 +1029,11 @@ impl Doc {
     // ---------- schedules ----------
     pub fn schedule(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
         let u = self.units;
+        if v.sheet_list {
+            let mut rows: Vec<Vec<String>> = self.views.iter().filter(|s| s.kind == ViewKind::Sheet).map(|s| vec![s.sheet_no.clone(), s.name.clone()]).collect();
+            rows.sort();
+            return (vec!["Sheet Number".into(), "Sheet Name".into()], rows);
+        }
         if v.takeoff {
             let mut map: BTreeMap<(String, String), (f64, f64, usize)> = BTreeMap::new();
             for e in &self.elems {

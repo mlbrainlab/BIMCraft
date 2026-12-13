@@ -740,21 +740,73 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
     }
 }
 
-fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> bool {
+/// One big button of the ribbon. A button with related tools shows a small arrow: a click on
+/// its picture starts the main tool, a click on its name opens the list of related tools.
+/// Returns the command to run, or the name of a listed tool that is not built yet.
+fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static str>, Option<&'static str>) {
+    let drops = crate::catalog::drops(b.id);
     let galley = ui.painter().layout(b.label.to_string(), egui::FontId::proportional(11.0), Color32::BLACK, 66.0);
-    let w = (galley.size().x + 10.0).max(44.0);
+    let two_rows = galley.rows.len() > 1;
+    let w = (galley.size().x + if drops.is_some() && two_rows { 20.0 } else { 10.0 }).max(44.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 62.0), egui::Sense::click());
-    let resp = resp.on_hover_text(b.tip);
+    let popup_id = ui.make_persistent_id(("ribbon_drop", b.id));
+    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let resp = if open { resp } else { resp.on_hover_text(if drops.is_some() { format!("{}\nClick the name or the arrow for related tools.", b.tip) } else { b.tip.to_string() }) };
     let p = ui.painter();
-    if active {
+    let split = rect.top() + 32.0;
+    if active || open {
         p.rect(rect, 2.0, SELECTED, Stroke::new(1.0, FOCUS));
     } else if resp.hovered() {
         p.rect(rect, 2.0, HOVER, Stroke::new(1.0, HALO));
+        if drops.is_some() {
+            // like the original's split buttons: a line between the tool and its list
+            p.line_segment([egui::pos2(rect.left() + 1.0, split), egui::pos2(rect.right() - 1.0, split)], Stroke::new(1.0, HALO));
+        }
     }
     let ir = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 17.0), egui::vec2(26.0, 26.0));
     icon(p, ir, b.id, b.label);
+    let text_h = galley.size().y;
     p.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, rect.top() + 33.0), galley, Color32::BLACK);
-    resp.clicked()
+    let mut out = (None, None);
+    let Some(drops) = drops else {
+        if resp.clicked() {
+            out.0 = Some(b.id);
+        }
+        return out;
+    };
+    // the small arrow: under a one-line name, beside a two-line one
+    let c = if two_rows { egui::pos2(rect.right() - 7.0, rect.top() + 33.0 + text_h - 7.0) } else { egui::pos2(rect.center().x, rect.top() + 33.0 + text_h + 5.0) };
+    p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)], Color32::from_rgb(60, 60, 60), Stroke::NONE));
+    if resp.clicked() {
+        let low = resp.interact_pointer_pos().map(|q| q.y >= split).unwrap_or(false);
+        if low || open {
+            ui.memory_mut(|m| m.toggle_popup(popup_id));
+        } else {
+            out.0 = Some(b.id);
+        }
+    }
+    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+        ui.set_min_width(190.0);
+        for (name, cmd) in drops {
+            if cmd.is_empty() {
+                if ui.add(egui::Button::new(RichText::new(format!("{}  (not built yet)", name)).color(GREY_TEXT)).frame(false)).clicked() {
+                    out.1 = Some(*name);
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            } else {
+                let r = ui.horizontal(|ui| {
+                    let (ir, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                    icon(ui.painter(), ir, cmd, name);
+                    ui.add(egui::Button::new(*name).frame(false)).clicked()
+                });
+                if r.inner {
+                    out.0 = Some(*cmd);
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
+        }
+    });
+    out
 }
 
 fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
@@ -909,8 +961,12 @@ impl App {
                             ui.horizontal(|ui| {
                                 for b in panel.btns {
                                     let active = self.tool_cmd == b.id || (b.id == "modify" && self.tool == Tool::Select) || (b.id == "thin_lines" && self.thin);
-                                    if ribbon_button(ui, b, active) {
-                                        run = Some(b.id.to_string());
+                                    let (cmd, missing) = ribbon_button(ui, b, active);
+                                    if let Some(c) = cmd {
+                                        run = Some(c.to_string());
+                                    }
+                                    if missing.is_some() {
+                                        not_built = missing;
                                     }
                                 }
                             });

@@ -1,8 +1,11 @@
-//! Add-on to the reader in `rvt.rs`: what sits on the sheets of the original program's project
-//! files (views placed on a sheet, and text notes). Own code, written from looking at the
-//! records of sample files. Lengths are in feet; places on a sheet are measured on the paper.
+//! Add-on to the reader in `rvt.rs`: what sits on the sheets and in the drawings of the original
+//! program's project files: views placed on a sheet, text notes and labels, drawn lines,
+//! pictures, placed schedules, title blocks, crop boxes, linked files and the project's details.
+//! Own code, written from looking at the records of sample files. Lengths are in feet; places
+//! on a sheet are measured on the paper.
 
-use crate::rvt::{find_bytes, Layout, Record};
+use crate::rvt::{find_bytes, Layout, Obj, Record, Val};
+use std::collections::BTreeMap;
 
 /// A view placed on a sheet.
 #[derive(Clone, Debug, Default)]
@@ -15,11 +18,13 @@ pub struct RvtPlaced {
     pub label: Option<[f64; 2]>,
 }
 
-/// A text note in a view or on a sheet.
+/// A text note or a label, in a view, on a sheet or inside a family (a title block, say).
 #[derive(Clone, Debug, Default)]
 pub struct RvtNote {
     pub view_id: i64,
-    /// the top left corner of the note
+    /// the family it is part of (-1 when it stands in the project itself)
+    pub family_id: i64,
+    /// the top corner the text hangs from: left, middle or right, as `align` says
     pub at: [f64; 2],
     /// the direction the lines of text run in
     pub along: [f64; 2],
@@ -30,15 +35,136 @@ pub struct RvtNote {
     /// letter height in points when the note's own formatting says so (0 otherwise)
     pub points: f64,
     pub text: String,
+    /// 0 left, 1 middle, 2 right
+    pub align: u8,
+    /// the note's flags as stored (which corner it hangs from is in here)
+    pub flags: i64,
+    /// true for a label: its text is a stand-in for a value of the project or the sheet
+    pub label: bool,
+}
+
+/// A drawn line or arc that belongs to one view, a sheet or a family. Arcs come as a row of
+/// points.
+#[derive(Clone, Debug, Default)]
+pub struct RvtLine {
+    pub view_id: i64,
+    pub family_id: i64,
+    pub pts: Vec<[f64; 2]>,
+}
+
+/// A picture placed in a view, on a sheet or inside a family.
+#[derive(Clone, Debug, Default)]
+pub struct RvtPicture {
+    pub view_id: i64,
+    pub family_id: i64,
+    /// its middle
+    pub at: [f64; 2],
+    pub along: [f64; 2],
+    pub width: f64,
+    pub height: f64,
+    /// which stored picture it shows (see `Sheets::pixels`)
+    pub pixels_id: i64,
+}
+
+/// A schedule placed on a sheet; `at` is its top left corner.
+#[derive(Clone, Debug, Default)]
+pub struct RvtPlacedSchedule {
+    pub sheet_id: i64,
+    pub schedule_id: i64,
+    pub at: [f64; 2],
+}
+
+/// The box a view is cropped to: a zero point, the view's right and up directions, and how
+/// far the box reaches along each (low and high).
+#[derive(Clone, Debug, Default)]
+pub struct RvtCrop {
+    pub view_id: i64,
+    pub origin: [f64; 3],
+    pub right: [f64; 3],
+    pub up: [f64; 3],
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+}
+
+/// A family placed in a view or on a sheet (a title block, a stamp).
+#[derive(Clone, Debug, Default)]
+pub struct RvtInstance {
+    pub view_id: i64,
+    /// the family this one sits inside (-1 for one placed in the project)
+    pub family_id: i64,
+    pub symbol_id: i64,
+    pub at: [f64; 2],
+    pub along: [f64; 2],
+    pub title_block: bool,
+}
+
+/// Another project file shown inside this one.
+#[derive(Clone, Debug, Default)]
+pub struct RvtLink {
+    pub name: String,
+    /// the linked file's name, without its folder
+    pub file: String,
+    pub origin: [f64; 3],
+    pub x: [f64; 3],
+    pub y: [f64; 3],
 }
 
 #[derive(Default)]
 pub struct Sheets {
     pub placed: Vec<RvtPlaced>,
     pub notes: Vec<RvtNote>,
-    found_placed: Vec<(i64, RvtPlaced)>,
-    found_notes: Vec<(i64, RvtNote)>,
-    classes: Option<(u16, u16)>,
+    pub lines: Vec<RvtLine>,
+    pub pictures: Vec<RvtPicture>,
+    /// stored pictures: id, name and the picture file's bytes (a TIFF file)
+    pub pixels: Vec<(i64, String, Vec<u8>)>,
+    pub schedules: Vec<RvtPlacedSchedule>,
+    pub crops: Vec<RvtCrop>,
+    pub instances: Vec<RvtInstance>,
+    pub links: Vec<RvtLink>,
+    /// the ids of all families, lowest first; a family's parts have ids between its own and
+    /// the next family's
+    pub families: Vec<i64>,
+    /// the project's details: the number of each detail and its words
+    pub project: Vec<(i64, String)>,
+    found_placed: BTreeMap<i64, RvtPlaced>,
+    found_notes: BTreeMap<i64, RvtNote>,
+    found_lines: BTreeMap<i64, Option<RvtLine>>,
+    /// picture, the id of its symbol, the two scales
+    found_pictures: BTreeMap<i64, (RvtPicture, i64, f64, f64)>,
+    /// symbol id -> width, height, holder id
+    found_symbols: BTreeMap<i64, (f64, f64, i64)>,
+    found_pixels: BTreeMap<i64, (String, Vec<u8>)>,
+    found_schedules: BTreeMap<i64, RvtPlacedSchedule>,
+    found_crops: BTreeMap<i64, Option<RvtCrop>>,
+    found_instances: BTreeMap<i64, RvtInstance>,
+    /// link, symbol id
+    found_links: BTreeMap<i64, (RvtLink, i64)>,
+    found_link_files: BTreeMap<i64, String>,
+    /// the line style that is never drawn
+    invisible: Option<i64>,
+    classes: Option<Classes>,
+}
+
+struct Classes {
+    viewport: u16,
+    note: u16,
+    label: u16,
+    curve: u16,
+    line: u16,
+    arc: u16,
+    picture: u16,
+    picture_symbol: u16,
+    picture_holder: u16,
+    schedule: u16,
+    viewer: u16,
+    viewer3d: u16,
+    instance: u16,
+    title_block: u16,
+    family: u16,
+    link: u16,
+    link_symbol: u16,
+    project: u16,
+    drafting: u16,
 }
 
 /// The words of a formatted-text block ("{\rtf1 ...}"), and the letter size in points it asks
@@ -176,6 +302,58 @@ fn formatted_text(data: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+fn xy(v: &[f64]) -> [f64; 2] {
+    [v[0], v[1]]
+}
+fn xyz(v: &[f64]) -> [f64; 3] {
+    [v[0], v[1], v[2]]
+}
+fn sane(v: &[f64], limit: f64) -> bool {
+    v.iter().all(|x| x.is_finite() && x.abs() < limit)
+}
+
+/// Text stored two bytes a letter that ends in `ending`, found anywhere in a record: the
+/// letters before the ending, back to the first sign that is not part of a file name.
+fn file_name_ending(data: &[u8], ending: &str) -> Option<String> {
+    let wide: Vec<u8> = ending.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let at = find_bytes(data, &wide)?;
+    let mut start = at;
+    while start >= 2 {
+        let c = u16::from_le_bytes([data[start - 2], data[start - 1]]);
+        let ch = char::from_u32(c as u32)?;
+        if c < 32 || c > 0x2fff || "\\/:*?\"<>|".contains(ch) {
+            break;
+        }
+        start -= 2;
+    }
+    let units: Vec<u16> = data[start..at + wide.len()].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let name = String::from_utf16(&units).ok()?;
+    if name.len() > ending.len() { Some(name) } else { None }
+}
+
+/// The project's details: each is the detail's number (a negative number of eight bytes), the
+/// count of letters and the letters, two bytes each.
+fn details(data: &[u8]) -> Vec<(i64, String)> {
+    let mut out = vec![];
+    let mut i = 0;
+    while i + 12 <= data.len() {
+        let id = i64::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3], data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
+        let n = u32::from_le_bytes([data[i + 8], data[i + 9], data[i + 10], data[i + 11]]) as usize;
+        if (-2_000_000..-1_000_000).contains(&id) && n < 2000 && i + 12 + n * 2 <= data.len() {
+            let units: Vec<u16> = data[i + 12..i + 12 + n * 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            if let Ok(text) = String::from_utf16(&units) {
+                if text.chars().all(|c| !c.is_control() || c == '\r' || c == '\n') {
+                    out.push((id, text.replace('\r', "")));
+                    i += 12 + n * 2;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 impl Sheets {
     pub fn new() -> Sheets {
         Sheets::default()
@@ -183,50 +361,241 @@ impl Sheets {
 
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
-            self.classes = Some((layout.number("Viewport"), layout.number("TextNote")));
+            let n = |name: &str| layout.number(name);
+            self.classes = Some(Classes {
+                viewport: n("Viewport"),
+                note: n("TextNote"),
+                label: n("TagNote"),
+                curve: n("CurveElem"),
+                line: n("GLine"),
+                arc: n("GArc"),
+                picture: n("ImageInstance"),
+                picture_symbol: n("ImageSymbol"),
+                picture_holder: n("ImageHolder"),
+                schedule: n("ScheduleInstance"),
+                viewer: n("Viewer"),
+                viewer3d: n("Viewer3d"),
+                instance: n("FamilyInstance"),
+                title_block: n("FamInstTitleBlock"),
+                family: n("Family"),
+                link: n("RvtLinkInstance"),
+                link_symbol: n("RvtLinkSymbol"),
+                project: n("ProjectInfo"),
+                drafting: n("DBViewDrafting"),
+            });
         }
-        let Some((viewport, note)) = self.classes else { return };
-        if rec.class == 0 || rec.header || (rec.class != viewport && rec.class != note) {
+        let Some(c) = self.classes.as_ref() else { return };
+        let k = rec.class;
+        if k == 0 || rec.header {
+            return;
+        }
+        let known = [c.viewport, c.note, c.label, c.curve, c.picture, c.picture_symbol, c.picture_holder, c.schedule, c.viewer, c.viewer3d, c.instance, c.family, c.link, c.link_symbol, c.project, c.drafting];
+        if !known.contains(&k) {
+            return;
+        }
+        if k == c.family {
+            if !self.families.contains(&rec.id) {
+                self.families.push(rec.id);
+            }
+            return;
+        }
+        if k == c.link_symbol {
+            if let Some(name) = file_name_ending(rec.data, ".rvt") {
+                self.found_link_files.insert(rec.id, name);
+            }
+            return;
+        }
+        if k == c.project {
+            let found = details(rec.data);
+            if !found.is_empty() {
+                self.project = found;
+            }
+            return;
+        }
+        if k == c.drafting && self.invisible.is_some() {
             return;
         }
         // the element's own fields come first, so they are usable even when something it
         // points at further on is stored in a way this reader does not know
         let (objs, _whole) = layout.graph(rec);
         let Some(e) = objs.first() else { return };
-        if e.int("m_id") != Some(rec.id) || !e.own(false) {
+        if k == c.drafting {
+            self.invisible = objs.iter().find_map(|o| o.int("m_invisibleGStyleId")).filter(|i| *i > 0);
             return;
         }
-        let pair = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1000.0)).map(|v| [v[0], v[1]]);
-        if rec.class == viewport {
-            let (Some(sheet_id), Some(view_id), Some(at)) = (e.int("m_ownerDBViewId"), e.int("m_dbViewId"), pair("m_viewPosition")) else { return };
-            if sheet_id <= 0 || view_id <= 0 {
+        if e.int("m_id") != Some(rec.id) || !e.own(true) {
+            return;
+        }
+        let family_id = e.int("m_famId").unwrap_or(-1);
+        let view_id = e.int("m_ownerDBViewId").unwrap_or(-1);
+        let pair = |o: &Obj, n: &str| o.nums(n, 3).filter(|v| sane(v, 100_000.0)).map(xy);
+        if k == c.viewport {
+            let (Some(view), Some(at)) = (e.int("m_dbViewId"), pair(e, "m_viewPosition")) else { return };
+            if view_id <= 0 || view <= 0 || family_id != -1 {
                 return;
             }
-            let item = RvtPlaced { sheet_id, view_id, at, label: pair("m_labelOrigin") };
-            match self.found_placed.iter_mut().find(|x| x.0 == rec.id) {
-                Some(x) => x.1 = item,
-                None => self.found_placed.push((rec.id, item)),
-            }
-        } else {
-            let (Some(view_id), Some(at)) = (e.int("m_ownerDBViewId"), pair("m_orig")) else { return };
-            let Some(block) = formatted_text(rec.data) else { return };
-            let (text, points) = plain_text(&block);
+            self.found_placed.insert(rec.id, RvtPlaced { sheet_id: view_id, view_id: view, at, label: pair(e, "m_labelOrigin") });
+        } else if k == c.note || k == c.label {
+            let Some(at) = pair(e, "m_orig") else { return };
+            let (text, points) = if k == c.note {
+                let Some(block) = formatted_text(rec.data) else { return };
+                plain_text(&block)
+            } else {
+                let mut words = String::new();
+                if let Some(Val::Rows(rows)) = e.get("m_arrTextFragments") {
+                    for row in rows {
+                        if let Some((_, Val::Text(t))) = row.iter().find(|(n, _)| n == "m_text") {
+                            words += t;
+                        }
+                    }
+                }
+                (words, 0.0)
+            };
             if text.trim().is_empty() || view_id <= 0 {
                 return;
             }
-            let along = pair("m_baseVec").filter(|v| (v[0] * v[0] + v[1] * v[1]) > 0.25).unwrap_or([1.0, 0.0]);
+            let along = pair(e, "m_baseVec").filter(|v| (v[0] * v[0] + v[1] * v[1]) > 0.25).unwrap_or([1.0, 0.0]);
             let size = |n: &str| e.num(n).filter(|v| v.is_finite() && *v > 0.0 && *v < 100.0).unwrap_or(0.0);
-            let item = RvtNote { view_id, at, along, box_height: size("m_height"), box_width: size("m_lineWidth").max(size("m_maxWidth")), points, text };
-            match self.found_notes.iter_mut().find(|x| x.0 == rec.id) {
-                Some(x) => x.1 = item,
-                None => self.found_notes.push((rec.id, item)),
+            // two bits of the note's flags say which corner it hangs from
+            let align = match (e.int("m_flags").unwrap_or(0) >> 7) & 3 {
+                0 => 0,
+                1 => 1,
+                _ => 2,
+            };
+            self.found_notes.insert(rec.id, RvtNote { view_id, family_id, at, along, box_height: size("m_height"), box_width: size("m_lineWidth").max(size("m_maxWidth")), points, text, align, flags: e.int("m_flags").unwrap_or(0), label: k == c.label });
+        } else if k == c.curve {
+            if view_id <= 0 {
+                return;
             }
+            let Some(curve) = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)) else { return };
+            let style = match curve.part("m_GInfo", "m_categoryId") {
+                Some(Val::Int(i)) => *i,
+                _ => -1,
+            };
+            if self.invisible.is_some() && self.invisible == Some(style) {
+                // a line in the style that is never drawn
+                self.found_lines.insert(rec.id, None);
+                return;
+            }
+            let mut pts = vec![];
+            if curve.class == c.line {
+                let (Some(t), Some(o), Some(d)) = (curve.nums("m_endParams", 2), curve.nums("m_origin", 3), curve.nums("m_dirVec", 3)) else { return };
+                pts.push([o[0] + d[0] * t[0], o[1] + d[1] * t[0]]);
+                pts.push([o[0] + d[0] * t[1], o[1] + d[1] * t[1]]);
+            } else if curve.class == c.arc {
+                let (Some(t), Some(o), Some(x), Some(y), Some(r)) = (curve.nums("m_endParams", 2), curve.nums("m_center", 3), curve.nums("m_xVec", 3), curve.nums("m_yVec", 3), curve.num("m_radius")) else { return };
+                let steps = (((t[1] - t[0]).abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).clamp(2, 64);
+                for i in 0..=steps {
+                    let a = t[0] + (t[1] - t[0]) * i as f64 / steps as f64;
+                    pts.push([o[0] + r * (a.cos() * x[0] + a.sin() * y[0]), o[1] + r * (a.cos() * x[1] + a.sin() * y[1])]);
+                }
+            } else {
+                return;
+            }
+            if pts.iter().all(|p| sane(p, 100_000.0)) {
+                self.found_lines.insert(rec.id, Some(RvtLine { view_id, family_id, pts }));
+            }
+        } else if k == c.picture {
+            let Some(info) = e.link("m_pImageInfo").and_then(|i| objs.get(i)) else { return };
+            let (Some(at), Some(symbol)) = (info.part_nums("m_Trf", "m_or", 3).filter(|v| sane(v, 100_000.0)).map(xy), info.int("m_symbolId")) else { return };
+            if view_id <= 0 {
+                return;
+            }
+            let along = pair(info, "m_baseVec").filter(|v| (v[0] * v[0] + v[1] * v[1]) > 0.25).unwrap_or([1.0, 0.0]);
+            let scale = |n: &str| info.num(n).filter(|v| v.is_finite() && *v > 0.0 && *v < 1000.0).unwrap_or(1.0);
+            let picture = RvtPicture { view_id, family_id, at, along, width: info.num("m_dWidth").unwrap_or(0.0), height: info.num("m_dHeight").unwrap_or(0.0), pixels_id: -1 };
+            self.found_pictures.insert(rec.id, (picture, symbol, scale("m_dWidthScale"), scale("m_dHeightScale")));
+        } else if k == c.picture_symbol {
+            let (Some(w), Some(h), Some(holder)) = (e.num("m_widthInFeet"), e.num("m_heightInFeet"), e.int("m_idImageHolder")) else { return };
+            self.found_symbols.insert(rec.id, (w, h, holder));
+        } else if k == c.picture_holder {
+            let Some(raster) = e.link("m_pRasterImage").and_then(|i| objs.get(i)) else { return };
+            let Some(Val::Span(start, len)) = raster.get("m_compressedImage") else { return };
+            let Some(bytes) = rec.data.get(*start..*start + *len) else { return };
+            let name = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|s| s.text("m_name")).unwrap_or("").to_string();
+            if *len > 16 && *len < 64 << 20 {
+                self.found_pixels.insert(rec.id, (name, bytes.to_vec()));
+            }
+        } else if k == c.schedule {
+            let (Some(at), Some(schedule_id)) = (pair(e, "origin_XYZ"), e.int("m_scheduleId")) else { return };
+            if view_id > 0 && family_id == -1 {
+                self.found_schedules.insert(rec.id, RvtPlacedSchedule { sheet_id: view_id, schedule_id, at });
+            }
+        } else if k == c.viewer || k == c.viewer3d {
+            let Some(view) = e.int("m_dbViewId").filter(|v| *v > 0) else { return };
+            if family_id != -1 {
+                return;
+            }
+            let (Some(o), Some(b), Some(reach), Some(on)) = (e.part_nums("m_boundedSpace", "m_orig", 3), e.part_nums("m_boundedSpace", "m_basis", 9), e.part_nums("m_boundedSpace", "m_boundOffset", 6), e.part_nums("m_boundedSpace", "m_boundActive", 6)) else { return };
+            // the reach is stored high then low for each direction; the box only counts when
+            // it is switched on to the left, right, bottom and top
+            if !sane(o, 1.0e6) || !sane(reach, 1.0e6) || on[..4].iter().any(|x| *x != 1.0) || reach[0] <= reach[1] || reach[2] <= reach[3] {
+                self.found_crops.insert(view, None);
+                return;
+            }
+            self.found_crops.insert(view, Some(RvtCrop { view_id: view, origin: xyz(o), right: xyz(&b[0..3]), up: xyz(&b[3..6]), lo: [reach[1], reach[3]], hi: [reach[0], reach[2]] }));
+        } else if k == c.instance {
+            if view_id <= 0 {
+                return;
+            }
+            let (Some(at), Some(symbol_id)) = (pair(e, "m_instOrigin"), e.int("m_masterSymbolId").filter(|s| *s > 0)) else { return };
+            let along = pair(e, "m_RefDir").filter(|v| (v[0] * v[0] + v[1] * v[1]) > 0.25).unwrap_or([1.0, 0.0]);
+            let title_block = objs.iter().any(|o| o.class == c.title_block);
+            self.found_instances.insert(rec.id, RvtInstance { view_id, family_id, symbol_id, at, along, title_block });
+        } else if k == c.link {
+            let Some(info) = e.link("m_pInstanceInfo").and_then(|i| objs.get(i)) else { return };
+            let (Some(o), Some(b), Some(symbol)) = (info.part_nums("m_Trf", "m_or", 3), info.part_nums("m_Trf", "m_3x3", 9), info.int("m_symbolId")) else { return };
+            if family_id != -1 || !sane(o, 1.0e7) || !sane(b, 10.0) {
+                return;
+            }
+            let link = RvtLink { name: e.text("m_name").unwrap_or("").to_string(), file: String::new(), origin: xyz(o), x: xyz(&b[0..3]), y: xyz(&b[3..6]) };
+            self.found_links.insert(rec.id, (link, symbol));
         }
     }
 
     pub fn finish(&mut self) {
-        self.placed = self.found_placed.drain(..).map(|x| x.1).collect();
-        self.notes = self.found_notes.drain(..).map(|x| x.1).collect();
+        self.placed = std::mem::take(&mut self.found_placed).into_values().collect();
+        self.notes = std::mem::take(&mut self.found_notes).into_values().collect();
+        self.lines = std::mem::take(&mut self.found_lines).into_values().flatten().collect();
+        self.schedules = std::mem::take(&mut self.found_schedules).into_values().collect();
+        self.crops = std::mem::take(&mut self.found_crops).into_values().flatten().collect();
+        self.instances = std::mem::take(&mut self.found_instances).into_values().collect();
+        self.families.sort();
+        // a placed picture shows a symbol; the symbol gives the size and names the stored picture
+        let mut used: Vec<i64> = vec![];
+        for (mut p, symbol, sx, sy) in std::mem::take(&mut self.found_pictures).into_values() {
+            let Some((w, h, holder)) = self.found_symbols.get(&symbol).copied() else { continue };
+            if p.width <= 0.0 || p.height <= 0.0 {
+                p.width = w * sx;
+                p.height = h * sy;
+            }
+            if !(p.width > 1e-6 && p.height > 1e-6 && p.width < 10_000.0 && p.height < 10_000.0) || !self.found_pixels.contains_key(&holder) {
+                continue;
+            }
+            p.pixels_id = holder;
+            if !used.contains(&holder) {
+                used.push(holder);
+            }
+            self.pictures.push(p);
+        }
+        let all = std::mem::take(&mut self.found_pixels);
+        for (id, (name, bytes)) in all {
+            if used.contains(&id) {
+                self.pixels.push((id, name, bytes));
+            }
+        }
+        for (mut link, symbol) in std::mem::take(&mut self.found_links).into_values() {
+            if let Some(file) = self.found_link_files.get(&symbol) {
+                link.file = file.clone();
+                self.links.push(link);
+            }
+        }
+    }
+
+    /// The family a symbol (a type of a family) belongs to: the family with the nearest id
+    /// below the symbol's.
+    pub fn family_of(&self, symbol_id: i64) -> Option<i64> {
+        self.families.iter().copied().filter(|f| *f < symbol_id).last()
     }
 }
 
@@ -264,6 +633,23 @@ mod tests {
             for n in s.notes.iter().filter(|n| n.view_id == cover.id) {
                 println!("note at {:?} along {:?} box {} x {} pts {} {:?}", n.at, n.along, n.box_width, n.box_height, n.points, n.text);
             }
+            println!("lines {} (on cover {}), pictures {} (on cover {}), stored pictures {:?}", s.lines.len(), s.lines.iter().filter(|l| l.view_id == cover.id).count(), s.pictures.len(), s.pictures.iter().filter(|p| p.view_id == cover.id).count(), s.pixels.iter().map(|p| (p.0, p.1.clone(), p.2.len(), p.2[..4].to_vec())).collect::<Vec<_>>());
+            for p in s.pictures.iter().filter(|p| p.view_id == cover.id) {
+                println!("picture {:?}", p);
+            }
+            println!("schedules {:?}", s.schedules.iter().filter(|x| x.sheet_id == cover.id).map(|x| (x.at, f.views.iter().find(|v| v.id == x.schedule_id).map(|v| v.name.clone()))).collect::<Vec<_>>());
+            for n in s.notes.iter().filter(|n| n.family_id == 1420161) {
+                println!("strip note {:?} at {:?} h {:.4} w {:.4} pt {} flags {:#x} label {} align {}", n.text.chars().take(30).collect::<String>(), n.at, n.box_height, n.box_width, n.points, n.flags, n.label, n.align);
+            }
+            for i in s.instances.iter().filter(|i| i.view_id == cover.id) {
+                let fam = s.family_of(i.symbol_id).unwrap_or(-1);
+                println!("instance {:?} family {} lines {} notes {:?} pictures {} nested {}", i, fam, s.lines.iter().filter(|l| l.family_id == fam).count(), s.notes.iter().filter(|n| n.family_id == fam).map(|n| (n.text.chars().take(18).collect::<String>(), n.at, n.box_height, n.box_width, n.points, format!("{:#x}", n.flags), n.label)).collect::<Vec<_>>(), s.pictures.iter().filter(|p| p.family_id == fam).count(), s.instances.iter().filter(|x| x.family_id == fam).count());
+            }
+            for v in f.views.iter().filter(|v| v.name == "Cover" || v.name == "L2" || v.kind == "drafting view" || v.kind == "legend") {
+                println!("view {:?} {:?} id {} crop {:?}", v.name, v.kind, v.id, s.crops.iter().find(|c| c.view_id == v.id));
+            }
+            println!("links {:?}", s.links);
+            println!("project {:?}", s.project);
             let (mut hi_x, mut hi_y) = (0.0f64, 0.0f64);
             for p in &s.placed {
                 hi_x = hi_x.max(p.at[0]);

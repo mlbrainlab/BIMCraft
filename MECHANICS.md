@@ -120,7 +120,19 @@ families (no code of the original is used). Every row is "found" in that sense.
 | View | name, scale (drawing size over real size: 0.0104167 is 1:96), the level a plan was made from, its zero point and its right, up and toward-the-eye directions |
 | View placed on a sheet | sheet, view, and the place on the paper where the view's own zero point lands (feet on paper from the paper's lower left corner); a second point for its title |
 | Place on the paper | paper point = placed point + (model point seen along the view's right and up directions, minus the view's zero point) x scale |
-| Text note | owner view or sheet, top left corner, direction of the lines, box size; the words are stored as formatted text whose size is in half points |
+| Text note | owner view or sheet, corner point, direction of the lines, box size; the words are stored as formatted text. The letter size is the box height divided by its rows (rows of 0.0182 ft in boxes of 1, 4 and 5 rows); the half points in the text are used only where smaller |
+| Text alignment | bits 7-8 of the note's flags: 0 left, 1 centre, 2 right; bit 11 set means the text stands on its bottom edge (checked against the person's picture: the project name sits above the line under it) |
+| Text box | a note with a box width breaks its lines at that width (seen in the person's picture of the cover's consultant boxes) |
+| Loaded families | a partition holds the project's own elements first, then one run per loaded family; those elements name their family. A placed type belongs to the family with the nearest id below its own |
+| Title block | a placed family marked as title block; its lines give the paper size (42 x 30 in on the sample's cover, as the original shows), its texts, labels and pictures are drawn on the sheet |
+| Label | stores a sample text that names what it shows ("Client Name", "Project Name", "2000.01" for the project number ...); the shown text comes from the project's details |
+| Project details | pairs of a number and a text: -1006321 issue date, -1006320 status, -1006319 client, -1006318 address, -1006317 name, -1006316 number, -1019008 organization name, -1019006 building name |
+| Drawn line | owner view or family, a straight line or an arc, and its line style; the "invisible" style is never drawn |
+| Picture | centre point, direction, a picture type with width and height in feet, scale factors, and the stored picture file (JPEG, PNG or TIFF) |
+| Placed schedule | sheet, top-left point on the paper, the schedule it shows |
+| Crop box | a zero point, three directions and six reaches (high, low for right, up, depth), each with an on/off switch |
+| Linked project | name, position, directions and the path of the linked file |
+| Fitting, equipment | a placed family that carries air or water keeps a stick model: points, and pieces between two points with the area and inner diameter of the opening |
 | Sheet colours of ducts | supply air blue, return air magenta, exhaust air green (seen in the person's picture of the sample's cover sheet) |
 
 What Atrium reads from them: levels, straight grids, straight walls (line, bottom,
@@ -130,12 +142,24 @@ placed on them and their text notes, straight ducts, pipes, cable trays and cond
 with what they carry, family types with their sizes. Checked on the original's sample
 projects: 18 levels, 28 grids and 1,196 walls (architecture sample); 1,053 ducts and
 the cover sheet's 3D view and notes landing where the original shows them (services
-sample, compared with the person's picture). The paper size of a sheet is estimated:
-the smallest usual size that holds everything placed on the file's sheets. Not read:
-title blocks, pictures and schedules on sheets, linked models, crop boxes, duct and
-pipe fittings, equipment, doors, windows, floors, roofs, ceilings, stairs, rooms,
-curved walls and grids, materials, parameters, family shapes. Writing these files is
-not built.
+sample, compared with the person's picture). Also read since: title blocks with their
+texts, labels and pictures; drawn lines; pictures; sheet lists placed on sheets; crop
+boxes; the walls of linked files found in the same folder (drawn grey, estimated
+look); the stick models of fittings and equipment (1,565 of 1,581 placed families of
+the services sample read to their exact end), drawn as short runs that take the size
+of the straight run they meet (estimated). Where a sheet has no title block its paper
+size is estimated: the smallest usual size that holds everything placed on the file's
+sheets. Estimated as well: 1.2 letter sizes per text row, the letter widths used for
+breaking lines, pictures kept at 1,400 px at most. Not read: schedules other than
+sheet lists, the true shapes of fittings and equipment, flexible ducts, title block
+parts switched by the sheet's type (all are shown), text colours, doors, windows,
+floors, roofs, ceilings, stairs, rooms, curved walls and grids, materials, parameters,
+family shapes. Writing these files is not built.
+
+Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
+In-Place") and which Architecture buttons carry an arrow were read from the person's
+picture of the original; the entries of the other lists are grouped from the
+original's command names (estimated).
 
 ## Where this rebuild differs
 

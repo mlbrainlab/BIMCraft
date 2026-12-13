@@ -440,6 +440,8 @@ pub enum Val {
     Ref(u32, u16),
     /// a list of class values: one row of named values each
     Rows(Vec<Vec<(String, Val)>>),
+    /// a run of bytes inside the record: where it starts and how long it is
+    Span(usize, usize),
     Other,
 }
 
@@ -552,7 +554,8 @@ impl<'a> Layout<'a> {
                     }
                     r.d.get(r.o..r.o + n * size)?;
                     r.o += n * size;
-                    Val::Other
+                    // a run of bytes (a stored picture, for one): remembered by where it sits in the record
+                    if f.kind == 0x02 { Val::Span(r.o - n, n) } else { Val::Other }
                 }
                 (0x0e, 0x13) => {
                     // a fixed row of plain links, four bytes each
@@ -632,6 +635,12 @@ impl<'a> Layout<'a> {
                     Val::Int(v)
                 }
                 (0x07, 0x00) => Val::Num(r.f64()?),
+                (0x09, 0x00) => {
+                    // a 16-byte identifier
+                    r.d.get(r.o..r.o + 16)?;
+                    r.o += 16;
+                    Val::Other
+                }
                 (0x07, 0x10) => {
                     let mut v = vec![];
                     for _ in 0..f.count.min(64) {
@@ -650,6 +659,14 @@ impl<'a> Layout<'a> {
                             self.read(inner, r, &mut sub, depth + 1)?;
                         }
                         out.push((f.name.clone(), Val::Other));
+                        continue;
+                    }
+                    if (ik, ifl) == (0x01, 0x10) {
+                        // rows of yes/no values, one byte each; kept as 1 and 0
+                        let n = (f.count.min(64) * ic.min(64)) as usize;
+                        let b = r.d.get(r.o..r.o + n)?;
+                        r.o += n;
+                        out.push((f.name.clone(), Val::Nums(b.iter().map(|x| *x as f64).collect())));
                         continue;
                     }
                     if (ik, ifl) != (0x07, 0x10) {
@@ -675,6 +692,15 @@ impl<'a> Layout<'a> {
                     }
                     Val::Text(s)
                 }
+                (0x0e, 0x01) if f.class == 0 && f.name == "m_blob" => {
+                    // data an add-in keeps on an element: a marker, then (when there is data)
+                    // the 16-byte identifier of its layout
+                    if r.u32()? == 0xFFFF_FFFF {
+                        r.d.get(r.o..r.o + 16)?;
+                        r.o += 16;
+                    }
+                    Val::Other
+                }
                 (0x0e, 0x01) | (0x0e, 0x02) => {
                     let (n, c) = r.reference(self.limit, &f.name)?;
                     Val::Ref(n, c)
@@ -683,6 +709,11 @@ impl<'a> Layout<'a> {
                     Val::Int(r.u32()? as i64)
                 }
                 (0x0e, 0x51) => {
+                    // seen in fittings: four empty bytes in front of this one list when the
+                    // fitting names its loss table
+                    if f.name == "m_connectorData" && u32le(r.d, r.o) == Some(0) && matches!(u32le(r.d, r.o + 4), Some(1..=64)) && u32le(r.d, r.o + 8) == Some(0xFFFF_FFFF) {
+                        r.o += 4;
+                    }
                     let n = r.u32()?;
                     if n > 1_000_000 {
                         return None;
@@ -699,7 +730,9 @@ impl<'a> Layout<'a> {
                     self.read(inner, r, &mut sub, depth + 1)?;
                     match sub.as_slice() {
                         [(_, v)] => v.clone(),
-                        _ => Val::Other,
+                        [] => Val::Other,
+                        // a value with several parts keeps them, as one row
+                        _ => Val::Rows(vec![sub]),
                     }
                 }
                 _ => return None,
@@ -867,6 +900,19 @@ impl Obj {
     pub fn flag(&self, n: &str) -> bool {
         matches!(self.get(n), Some(Val::Flag(true)))
     }
+    /// A part of a value that has several parts ("m_Trf" has "m_or", its zero point).
+    pub fn part(&self, n: &str, part: &str) -> Option<&Val> {
+        match self.get(n) {
+            Some(Val::Rows(rows)) if rows.len() == 1 => rows[0].iter().find(|(k, _)| k == part).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    pub fn part_nums(&self, n: &str, part: &str, count: usize) -> Option<&[f64]> {
+        match self.part(n, part) {
+            Some(Val::Nums(v)) if v.len() == count => Some(v),
+            _ => None,
+        }
+    }
     pub fn link(&self, n: &str) -> Option<usize> {
         self.links.iter().find(|(k, _)| k == n).map(|(_, t)| *t)
     }
@@ -949,6 +995,7 @@ pub fn record_graph(classes: &[Class], rec: &Record) -> (usize, bool, String, Ve
                     Val::Num(n) if *n != 0.0 => Some(format!("{k}={n:.4}")),
                     Val::Nums(n) => Some(format!("{k}={n:.3?}")),
                     Val::Text(t) => Some(format!("{k}={t:?}")),
+                    Val::Rows(r) if r.len() == 1 => Some(format!("{k}={{{}}}", r[0].iter().filter_map(|(n, v)| match v { Val::Nums(x) => Some(format!("{n}={x:.3?}")), Val::Text(t) => Some(format!("{n}={t:?}")), Val::Int(i) => Some(format!("{n}={i}")), Val::Num(x) => Some(format!("{n}={x:.4}")), Val::Flag(b) => Some(format!("{n}={b}")), _ => None }).collect::<Vec<_>>().join(" "))),
                     Val::Rows(r) if !r.is_empty() => Some(format!("{k}=({} rows)", r.len())),
                     _ => None,
                 })
@@ -978,7 +1025,7 @@ pub fn record_fields(classes: &[Class], rec: &Record) -> (Vec<(String, String)>,
                     Val::Num(n) => n.to_string(),
                     Val::Nums(n) => format!("{n:?}"),
                     Val::Text(t) => t,
-                    Val::Ref(..) | Val::Rows(..) | Val::Other => return None,
+                    Val::Ref(..) | Val::Rows(..) | Val::Span(..) | Val::Other => return None,
                 },
             ))
         })
@@ -1022,7 +1069,7 @@ struct Wanted {
     line: u16,
     wall_types: [u16; 5],
     stair_type: u16,
-    views: [(u16, &'static str); 7],
+    views: [(u16, &'static str); 8],
 }
 
 impl Wanted {
@@ -1042,6 +1089,7 @@ impl Wanted {
                 (l.number("DBViewSection"), "section or elevation"),
                 (l.number("DBView3d"), "3D view"),
                 (l.number("DBViewDrafting"), "drafting view"),
+                (l.number("DBViewAnonDrafting"), "drafting view"),
                 (l.number("DBViewLegend"), "legend"),
                 (l.number("DBViewSchedule"), "schedule"),
                 (l.number("DBViewRendering"), "rendering"),
@@ -1544,6 +1592,10 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
                 in_headers = false;
                 if run == 0 && (ids.is_empty() || ids.contains(&rec.id)) {
                     found.take(rec, &layout, &wanted);
+                    extra(&layout, rec);
+                } else if run > 0 {
+                    // the parts of the families loaded into the file (title blocks and the
+                    // like): only the add-on readers look at these
                     extra(&layout, rec);
                 }
             });

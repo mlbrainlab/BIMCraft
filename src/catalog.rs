@@ -262,6 +262,54 @@ pub const TABS: &[Tab] = &[
     },
 ];
 
+/// Buttons that open a list of related tools (the small arrow under the button's name).
+/// Each entry: the name shown, and the command it runs; an empty command means "in the
+/// original, not built yet". The Component list was read from the original's open window;
+/// the others follow the original's command names.
+pub const DROPS: &[(&str, &[(&str, &str)])] = &[
+    ("wall", &[("Wall: Architectural", "wall"), ("Wall: Structural", "struct_wall"), ("Wall: Curtain", "curtain_wall"), ("Wall by Face", ""), ("Wall: Sweep", ""), ("Wall: Reveal", "")]),
+    ("struct_wall", &[("Wall: Structural", "struct_wall"), ("Wall: Architectural", "wall"), ("Wall by Face", ""), ("Wall: Sweep", ""), ("Wall: Reveal", "")]),
+    ("component", &[("Place a Component", "component"), ("Model In-Place", "")]),
+    ("column", &[("Column: Architectural", "column"), ("Structural Column", "struct_column")]),
+    ("struct_column", &[("Structural Column", "struct_column"), ("Column: Architectural", "column")]),
+    ("roof", &[("Roof by Footprint", "roof"), ("Roof by Extrusion", ""), ("Roof by Face", ""), ("Roof: Soffit", ""), ("Roof: Fascia", ""), ("Roof: Gutter", "")]),
+    ("ceiling", &[("Sketch Ceiling", "ceiling"), ("Automatic Ceiling", "")]),
+    ("floor", &[("Floor: Architectural", "floor"), ("Floor: Structural", "struct_floor"), ("Floor by Face", ""), ("Floor: Slab Edge", "")]),
+    ("struct_floor", &[("Floor: Structural", "struct_floor"), ("Floor: Architectural", "floor"), ("Floor by Face", ""), ("Floor: Slab Edge", "")]),
+    ("found_slab", &[("Structural Foundation: Slab", "found_slab"), ("Floor: Slab Edge", "")]),
+    ("railing", &[("Sketch Path", "railing"), ("Place on Stair/Ramp", "")]),
+    ("room", &[("Room", "room"), ("Room Separator", "room_sep")]),
+    ("tag_room", &[("Tag Room", "tag_room"), ("Tag All Not Tagged", "tag_all")]),
+    ("beam", &[("Beam", "beam"), ("Beam System", ""), ("Truss", "")]),
+    ("duct", &[("Duct", "duct"), ("Duct Placeholder", ""), ("Flex Duct", "")]),
+    ("pipe", &[("Pipe", "pipe"), ("Pipe Placeholder", ""), ("Parallel Pipes", ""), ("Flex Pipe", "")]),
+    ("conduit", &[("Conduit", "conduit"), ("Parallel Conduits", "")]),
+    ("dim_aligned", &[("Aligned", "dim_aligned"), ("Linear", "dim_linear"), ("Angular", "dim_angular"), ("Radial", ""), ("Diameter", ""), ("Arc Length", "")]),
+    ("spot_elev", &[("Spot Elevation", "spot_elev"), ("Spot Coordinate", ""), ("Spot Slope", "")]),
+    ("filled_region", &[("Filled Region", "filled_region"), ("Masking Region", "masking_region")]),
+    ("text", &[("Text", "text"), ("Model Text", "model_text"), ("Check Spelling", ""), ("Find and Replace", "")]),
+    ("tag", &[("Tag by Category", "tag"), ("Tag All Not Tagged", "tag_all"), ("Multi-Category Tag", ""), ("Material Tag", "")]),
+    ("schedule", &[("Schedule/Quantities", "schedule"), ("Material Takeoff", "takeoff"), ("Sheet List", "sheet_list"), ("Graphical Column Schedule", ""), ("Note Block", ""), ("View List", "")]),
+    ("view3d", &[("Default 3D View", "view3d"), ("Camera", ""), ("Walkthrough", "")]),
+    ("plan_view", &[("Floor and Ceiling Plans", "plan_view"), ("Structural Plan", ""), ("Plan Region", ""), ("Area Plan", "")]),
+    ("section", &[("Section", "section"), ("Callout", ""), ("Elevation", ""), ("Framing Elevation", "")]),
+    ("dup_view", &[("Duplicate", "dup_view"), ("Duplicate with Detailing", ""), ("Duplicate as Dependent", "")]),
+    ("new_sheet", &[("Sheet", "new_sheet"), ("Sheet List", "sheet_list"), ("Title Block", ""), ("Revisions", "")]),
+    ("toposolid", &[("Sketch Ground", "toposolid"), ("Ground from Import", ""), ("Ground by Face", "")]),
+    ("paste", &[("Paste from Clipboard", "paste"), ("Aligned to Same Place", "paste_same"), ("Aligned to Selected Levels", ""), ("Aligned to Selected Views", "")]),
+    ("trim", &[("Trim/Extend to Corner", "trim"), ("Trim/Extend Single Element", ""), ("Trim/Extend Multiple Elements", "")]),
+    ("split", &[("Split Element", "split"), ("Split with Gap", "")]),
+    ("mirror", &[("Mirror - Draw Axis", "mirror"), ("Mirror - Pick Axis", "")]),
+    ("measure", &[("Measure Between Two References", "measure"), ("Measure Along An Element", "")]),
+    ("hide_elem", &[("Hide Elements", "hide_elem"), ("Hide Category", "hide_cat"), ("Hide by Filter", "")]),
+    ("import_dxf", &[("Import DXF Lines", "import_dxf"), ("Import CAD (DWG, DGN, SAT, SKP)", ""), ("Import PDF", ""), ("Import Image", "")]),
+];
+
+/// The list of related tools behind a button, if it has one.
+pub fn drops(id: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    DROPS.iter().find(|d| d.0 == id).map(|d| d.1)
+}
+
 /// Two-letter shortcuts (estimated: the original's own shortcut file was not found in the evidence).
 pub const KEYS: &[(&str, &str)] = &[
     ("WA", "wall"), ("DR", "door"), ("WN", "window"), ("CM", "component"), ("CL", "struct_column"), ("RM", "room"), ("RT", "tag_room"),

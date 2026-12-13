@@ -5,7 +5,7 @@ use crate::geom::*;
 use crate::model::*;
 use crate::rvt::{RvtFamily, RvtFile};
 use crate::rvt_mep::RvtRun;
-use crate::rvt_sheets::{RvtNote, RvtPlaced};
+use crate::rvt_sheets::{RvtInstance, RvtLink, Sheets};
 use crate::units::*;
 
 /// Millimetres or feet and inches? Judged from the scales of the file's own views
@@ -37,30 +37,267 @@ pub fn guess_units(f: &RvtFile) -> UnitSys {
         UnitSys::Metric
     }
 }
+/// What the add-on readers found in a file, and what was read from the files linked into it.
+#[derive(Default)]
+pub struct Extras {
+    pub runs: Vec<RvtRun>,
+    pub sheets: Sheets,
+    pub notes: Vec<String>,
+    /// linked files found next to the opened one, with what was read from them
+    pub linked: Vec<(RvtLink, RvtFile)>,
+}
 
 /// Reads one of the original program's files with everything the add-on readers know about:
-/// the file itself, its ducts and pipes, and what sits on its sheets.
-pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Vec<RvtRun>, Vec<RvtPlaced>, Vec<RvtNote>, Vec<String>), String> {
+/// the file itself, its ducts and pipes, what sits on its sheets, and the walls of the files
+/// linked into it (when those files lie in the same folder).
+pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     let mut mep = crate::rvt_mep::Mep::new();
-    let mut sheets = crate::rvt_sheets::Sheets::new();
+    let mut sheets = Sheets::new();
     let f = crate::rvt::read_with(path, &mut |l, r| {
         mep.take(l, r);
         sheets.take(l, r);
     })?;
     mep.finish();
     sheets.finish();
-    Ok((f, mep.runs, sheets.placed, sheets.notes, mep.notes))
+    let mut linked = vec![];
+    if let Some(folder) = path.parent() {
+        let mut wanted: Vec<(RvtLink, std::path::PathBuf)> = vec![];
+        for l in sheets.links.iter().filter(|l| !l.file.is_empty()).take(8) {
+            let p = folder.join(&l.file);
+            if p.is_file() && p != path && !wanted.iter().any(|w| w.1 == p && w.0.origin == l.origin) {
+                wanted.push((l.clone(), p));
+            }
+        }
+        // the linked files are read side by side
+        let results: Vec<Option<RvtFile>> = std::thread::scope(|s| {
+            let jobs: Vec<_> = wanted.iter().map(|(_, p)| s.spawn(move || crate::rvt::read(p).ok())).collect();
+            jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+        });
+        for ((link, _), file) in wanted.into_iter().zip(results) {
+            match file {
+                Some(file) if !file.walls.is_empty() => linked.push((link, file)),
+                _ => {}
+            }
+        }
+    }
+    Ok((f, Extras { runs: mep.runs, sheets, notes: mep.notes, linked }))
 }
 
 /// A new project holding what the reader understood of the file itself: levels, grids, straight
 /// walls, wall types, stair types, views and sheets.
 pub fn to_doc(f: &RvtFile, name: &str) -> (Doc, Vec<String>) {
-    to_doc_with(f, name, &[], &[], &[])
+    to_doc_with(f, name, &Extras::default())
 }
 
-/// The same, with the file's ducts and pipes, the views placed on its sheets and its text
-/// notes. Also returns plain-words lines on what came across.
-pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced], notes: &[RvtNote]) -> (Doc, Vec<String>) {
+/// How a drawing turns a point of the model into a point of the drawing.
+#[derive(Clone, Copy)]
+enum Proj {
+    Plan,
+    ThreeD(f64, f64),
+    Elevation(f64),
+}
+fn project(pr: Proj, p: [f64; 3]) -> P2 {
+    match pr {
+        Proj::Plan => p2(p[0], p[1]),
+        Proj::ThreeD(yaw, pitch) => {
+            let (sy, cy) = yaw.sin_cos();
+            let (sp, cp) = pitch.sin_cos();
+            p2(p[0] * sy - p[1] * cy, p[0] * cy * sp + p[1] * sy * sp + p[2] * cp)
+        }
+        Proj::Elevation(dir) => p2(p[0] * dir.sin() - p[1] * dir.cos(), p[2]),
+    }
+}
+
+/// A move and a turn: where the parts of a family land when the family is placed.
+#[derive(Clone, Copy)]
+struct Place {
+    at: P2,
+    along: P2,
+}
+impl Place {
+    fn none() -> Place {
+        Place { at: p2(0.0, 0.0), along: p2(1.0, 0.0) }
+    }
+    fn point(&self, p: [f64; 2]) -> P2 {
+        self.at + self.along * p[0] + p2(-self.along.y, self.along.x) * p[1]
+    }
+    fn dir(&self, v: [f64; 2]) -> P2 {
+        self.along * v[0] + p2(-self.along.y, self.along.x) * v[1]
+    }
+    fn then(&self, inner: &RvtInstance) -> Place {
+        Place { at: self.point(inner.at), along: self.dir(inner.along) }
+    }
+}
+
+/// What a label stands for on a given sheet.
+struct LabelValues<'a> {
+    project: &'a [(i64, String)],
+    sheet_no: &'a str,
+    sheet_name: &'a str,
+    scale: String,
+}
+impl LabelValues<'_> {
+    /// The words a label shows. Labels are stored with a stand-in text that names what they
+    /// show; the ones not known here keep that text.
+    fn value(&self, stand_in: &str) -> String {
+        let detail = |id: i64| self.project.iter().find(|p| p.0 == id).map(|p| p.1.clone());
+        let t = stand_in.trim();
+        let found = match t {
+            "Client Name" => detail(-1006319),
+            "Project Name" => detail(-1006317),
+            "Project Number" | "2000.01" => detail(-1006316),
+            "Project Address" | "Enter address here" => detail(-1006318),
+            "Project Status" => detail(-1006320),
+            "Project Issue Date" | "Issue Date" | "01 January, 2000" => detail(-1006321),
+            "Organization Name" => detail(-1019008),
+            "Organization Description" => detail(-1019007),
+            "Building Name" => detail(-1019006),
+            "Sheet Number" | "A101" | "A-0001" => Some(self.sheet_no.to_string()),
+            "Sheet Name" | "Unnamed" => Some(self.sheet_name.to_string()),
+            "Scale" | "1/8\" = 1'-0\"" | "1 : 100" => Some(self.scale.clone()),
+            _ => None,
+        };
+        found.unwrap_or_else(|| t.to_string())
+    }
+}
+
+/// Stored pictures of the file, turned into pictures of the project the first time one is used.
+struct Pictures<'a> {
+    stored: &'a [(i64, String, Vec<u8>)],
+    made: Vec<(i64, Option<Id>)>,
+}
+impl Pictures<'_> {
+    fn get(&mut self, d: &mut Doc, pixels_id: i64) -> Option<Id> {
+        if let Some(m) = self.made.iter().find(|m| m.0 == pixels_id) {
+            return m.1;
+        }
+        let made = self.stored.iter().find(|s| s.0 == pixels_id).and_then(|(_, name, bytes)| {
+            let img = image::load_from_memory(bytes).ok()?;
+            // large pictures are made smaller: sheets show them at a few inches
+            let img = if img.width().max(img.height()) > 1400 { img.thumbnail(1400, 1400) } else { img };
+            let mut png = std::io::Cursor::new(vec![]);
+            img.write_to(&mut png, image::ImageFormat::Png).ok()?;
+            let id = d.new_id();
+            d.pictures.push(Picture { id, name: name.clone(), w: img.width(), h: img.height(), png: to_base64(png.get_ref()) });
+            Some(id)
+        });
+        self.made.push((pixels_id, made));
+        made
+    }
+}
+
+/// Roughly how wide a letter is, as a share of the letter size (a plain sans-serif face).
+fn letter_width(ch: char) -> f64 {
+    match ch {
+        ' ' | 'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' | '(' | ')' | '-' | '/' => 0.3,
+        'm' | 'w' | 'M' | 'W' | '@' => 0.85,
+        c if c.is_uppercase() => 0.67,
+        c if c.is_ascii_digit() => 0.56,
+        _ => 0.5,
+    }
+}
+
+/// Breaks the lines of a note so none is wider than its box (sizes in feet on paper).
+fn wrap_text(text: &str, size: f64, width: f64) -> String {
+    let wide = |s: &str| s.chars().map(letter_width).sum::<f64>() * size;
+    let mut out: Vec<String> = vec![];
+    for para in text.split('\n') {
+        if wide(para) <= width * 1.03 {
+            out.push(para.to_string());
+            continue;
+        }
+        let mut line = String::new();
+        for word in para.split(' ') {
+            if !line.is_empty() && wide(&line) + wide(" ") + wide(word) > width * 1.03 {
+                out.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
+
+/// Adds the notes, labels, lines and pictures of one drawing (or of one family, placed) to the
+/// drawing `owner`. `family` is -1 for what stands in the project itself; then `file_view`
+/// says which of the file's views is meant. Returns how many notes, lines and pictures were added.
+#[allow(clippy::too_many_arguments)]
+fn add_annotations(d: &mut Doc, owner: Id, level: Id, s: &Sheets, family: i64, file_view: i64, place: Place, labels: &LabelValues, pictures: &mut Pictures, depth: u32) -> (usize, usize, usize) {
+    let mine = |fam: i64, view: i64| if family == -1 { fam == -1 && view == file_view } else { fam == family };
+    let (mut n_notes, mut n_lines, mut n_pictures) = (0, 0, 0);
+    for l in s.lines.iter().filter(|l| mine(l.family_id, l.view_id)) {
+        for w in l.pts.windows(2) {
+            let (a, b) = (place.point(w[0]), place.point(w[1]));
+            if a.dist(b) < 1e-9 {
+                continue;
+            }
+            let id = d.new_id();
+            d.elems.push(Element { id, kind: Kind::DetailLine, level, view: Some(owner), pts: vec![a, b], pinned: family != -1, ..Default::default() });
+        }
+        n_lines += 1;
+    }
+    for p in s.pictures.iter().filter(|p| mine(p.family_id, p.view_id)) {
+        let Some(pic) = pictures.get(d, p.pixels_id) else { continue };
+        let along = place.dir(p.along);
+        let id = d.new_id();
+        d.elems.push(Element { id, kind: Kind::Image, level, view: Some(owner), pts: vec![place.point(p.at)], host: Some(pic), w: p.width, h: p.height, rot: along.y.atan2(along.x), pinned: family != -1, ..Default::default() });
+        n_pictures += 1;
+    }
+    for n in s.notes.iter().filter(|n| mine(n.family_id, n.view_id)) {
+        let text = if n.label { labels.value(&n.text) } else { n.text.clone() };
+        if text.trim().is_empty() {
+            continue;
+        }
+        let rows = n.text.split('\n').count().max(1) as f64;
+        // letter size
+        // the box is as high as its rows; a row is 1.2 letter sizes high. The size written in the text itself
+        // is only believed where it is the smaller of the two (it can be scaled by the text style).
+        let by_box = if n.box_height > 0.0 { n.box_height / (rows * 1.2) } else { 0.0 };
+        let by_points = n.points / 72.0 / 12.0;
+        let size = match (by_box > 0.0, by_points > 0.0) {
+            (true, true) => by_box.min(by_points),
+            (true, false) => by_box,
+            (false, true) => by_points,
+            _ => mm(2.5),
+        };
+        let along = place.dir(n.along);
+        // a note with a box breaks its lines at the width of the box
+        let text = if !n.label && n.box_width > 0.0 { wrap_text(&text, size, n.box_width) } else { text };
+        // most texts hang from their top edge; one bit of the flags says "stands on its bottom edge"
+        let mut at = place.point(n.at);
+        if n.flags & 0x800 != 0 {
+            let tall = if n.box_height > 0.0 { n.box_height } else { size * 1.2 * text.split('\n').count() as f64 };
+            at = at + p2(-along.y, along.x) * tall;
+        }
+        let id = d.new_id();
+        d.elems.push(Element { id, kind: Kind::Text, level, view: Some(owner), pts: vec![at], h: size, rot: along.y.atan2(along.x), text, align: n.align, pinned: family != -1, ..Default::default() });
+        n_notes += 1;
+    }
+    if depth < 3 {
+        // families placed here (a title block on a sheet, a family inside a family)
+        for i in s.instances.iter().filter(|i| mine(i.family_id, i.view_id)) {
+            let Some(fam) = s.family_of(i.symbol_id) else { continue };
+            if fam == family {
+                continue;
+            }
+            let (a, b, c) = add_annotations(d, owner, level, s, fam, -1, place.then(i), labels, pictures, depth + 1);
+            n_notes += a;
+            n_lines += b;
+            n_pictures += c;
+        }
+    }
+    (n_notes, n_lines, n_pictures)
+}
+
+/// The same, with what the add-on readers found: ducts and pipes, the views placed on the
+/// sheets, title blocks, notes, lines, pictures, crop boxes and the walls of linked files.
+/// Also returns plain-words lines on what came across.
+pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
+    let runs = &x.runs;
+    let (placed, s) = (&x.sheets.placed, &x.sheets);
     let units = guess_units(f);
     let mut d = Doc::with_levels(units, &f.levels);
     d.info.name = name.to_string();
@@ -133,7 +370,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
         let name = f.level_ids.iter().position(|x| *x == id).and_then(|i| f.levels.get(i)).map(|l| l.0.clone())?;
         d.levels.iter().find(|l| l.name == name).cloned()
     };
-    let (mut ducts, mut pipes, mut trays) = (0, 0, 0);
+    let (mut ducts, mut pipes, mut trays, mut fittings) = (0, 0, 0, 0);
     if !d.levels.is_empty() {
         let mut named: Vec<(Kind, &str, f64, f64)> = vec![];
         for r in runs {
@@ -181,11 +418,65 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
             e.comments = r.system.clone();
             d.elems.push(e);
             match kind {
+                _ if r.fitting => fittings += 1,
                 Kind::Duct => ducts += 1,
                 Kind::Pipe => pipes += 1,
                 _ => trays += 1,
             }
         }
+    }
+
+    // walls of the linked files: shown in grey, on the level they stand nearest above
+    let mut n_linked = 0;
+    for (link, lf) in &x.linked {
+        if d.levels.is_empty() {
+            break;
+        }
+        let at = |p: [f64; 2]| p2(link.origin[0] + link.x[0] * p[0] + link.y[0] * p[1], link.origin[1] + link.x[1] * p[0] + link.y[1] * p[1]);
+        for w in &lf.walls {
+            let ok = [w.from[0], w.from[1], w.to[0], w.to[1], w.base, w.height].iter().all(|v| v.is_finite() && v.abs() < 1.0e6);
+            if !ok || w.height <= 1e-6 {
+                continue;
+            }
+            let base = w.base + link.origin[2];
+            let level = d.levels.iter().filter(|l| l.elev <= base + 0.5).last().unwrap_or(&d.levels[0]).clone();
+            let width = lf.wall_types.iter().find(|t| t.name == w.type_name).map(|t| t.width).unwrap_or(0.0);
+            let id = d.new_id();
+            d.elems.push(Element {
+                id,
+                kind: Kind::Wall,
+                ty: format!("Linked: {}", w.type_name),
+                level: level.id,
+                pts: vec![at(w.from), at(w.to)],
+                w: width.max(mm(50.0)),
+                h: w.height,
+                off: base - level.elev,
+                comments: link.name.clone(),
+                pinned: true,
+                room_bounding: false,
+                linked: true,
+                ..Default::default()
+            });
+            n_linked += 1;
+        }
+    }
+
+    // the project's own details
+    let detail = |id: i64| s.project.iter().find(|p| p.0 == id).map(|p| p.1.clone()).filter(|t| !t.is_empty());
+    if let Some(t) = detail(-1006316) {
+        d.info.number = t;
+    }
+    if let Some(t) = detail(-1006319) {
+        d.info.client = t;
+    }
+    if let Some(t) = detail(-1006318) {
+        d.info.address = t;
+    }
+    if let Some(t) = detail(-1006320) {
+        d.info.status = t;
+    }
+    if let Some(t) = detail(-1006321) {
+        d.info.issue_date = t;
     }
 
     // the file's own drawings take the place of the ones a new project starts with
@@ -208,15 +499,16 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
         let scale = usable(v.scale);
         let detail = crate::app::detail_for_scale(units, scale);
         let origin = v.origin.filter(flat);
-        match v.kind.as_str() {
+        let id = d.new_id();
+        // how this drawing sees the model, and whether its right and up are the usual ones
+        let (kind, proj, straight) = match v.kind.as_str() {
             "floor plan" | "ceiling plan" => {
                 let Some(level) = level_of(&d, v.level_id) else { continue };
                 let straight = matches!((v.right, v.up), (Some(r), Some(u)) if (r[0] - 1.0).abs() < 1e-6 && (u[1] - 1.0).abs() < 1e-6);
-                let id = d.new_id();
                 let kind = if v.kind == "floor plan" { ViewKind::Plan } else { ViewKind::Ceiling };
                 fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, ..Default::default() });
-                made.push((v.id, id, origin.filter(|_| straight).map(|o| p2(o[0], o[1]))));
                 any_plan = true;
+                (kind, Proj::Plan, straight)
             }
             "3D view" => {
                 let Some(t) = v.toward.filter(flat) else { continue };
@@ -228,14 +520,9 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
                 let fwd = [-t[0] / len, -t[1] / len, -t[2] / len];
                 let pitch = (-fwd[2]).clamp(-1.0, 1.0).asin();
                 let yaw = if fwd[0].abs() + fwd[1].abs() < 1e-9 { 0.0 } else { fwd[1].atan2(fwd[0]) };
-                let (sy, cy) = yaw.sin_cos();
-                let (sp, cp) = pitch.sin_cos();
-                let (right, up) = ([sy, -cy, 0.0], [cy * sp, sy * sp, cp]);
-                let dot = |a: &[f64; 3], b: &[f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-                let id = d.new_id();
                 fresh.push(View { id, kind: ViewKind::ThreeD, name: v.name.clone(), scale, detail, yaw, pitch, ..Default::default() });
-                made.push((v.id, id, origin.map(|o| p2(dot(&o, &right), dot(&o, &up)))));
                 any_3d = true;
+                (ViewKind::ThreeD, Proj::ThreeD(yaw, pitch), true)
             }
             "section or elevation" => {
                 let Some(t) = v.toward.filter(flat) else { continue };
@@ -243,14 +530,24 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
                 if len < 0.99 || t[2].abs() > 0.01 {
                     continue;
                 }
-                let fwd = p2(-t[0] / len, -t[1] / len);
-                let right = p2(fwd.y, -fwd.x);
-                let id = d.new_id();
-                fresh.push(View { id, kind: ViewKind::Elevation, name: v.name.clone(), dir: fwd.y.atan2(fwd.x), scale, detail, ..Default::default() });
-                made.push((v.id, id, origin.map(|o| p2(p2(o[0], o[1]).dot(right), o[2]))));
+                let dir = (-t[1] / len).atan2(-t[0] / len);
+                fresh.push(View { id, kind: ViewKind::Elevation, name: v.name.clone(), dir, scale, detail, ..Default::default() });
                 any_elev = true;
+                (ViewKind::Elevation, Proj::Elevation(dir), true)
             }
-            _ => {}
+            "drafting view" | "legend" => {
+                fresh.push(View { id, kind: if v.kind == "legend" { ViewKind::Legend } else { ViewKind::Drafting }, name: v.name.clone(), scale, detail, ..Default::default() });
+                (ViewKind::Drafting, Proj::Plan, true)
+            }
+            _ => continue,
+        };
+        made.push((v.id, id, origin.filter(|_| straight).map(|o| project(proj, o))));
+        // the box the drawing is cropped to
+        if let Some(c) = s.crops.iter().find(|c| c.view_id == v.id).filter(|_| straight && kind != ViewKind::Drafting) {
+            let base = project(proj, c.origin);
+            if let Some(view) = fresh.last_mut() {
+                view.crop = Some((base + p2(c.lo[0], c.lo[1]), base + p2(c.hi[0], c.hi[1])));
+            }
         }
     }
     d.views.retain(|v| match v.kind {
@@ -265,14 +562,30 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
     let n_views = fresh.len();
     d.views.extend(fresh);
 
-    // paper: the smallest usual size that holds everything the file puts on its sheets
+    // schedules that list the sheets are made again from the sheets; the others are not read
+    let mut lists: Vec<(i64, Id)> = vec![];
+    for sch in &s.schedules {
+        if lists.iter().any(|l| l.0 == sch.schedule_id) {
+            continue;
+        }
+        let Some(v) = f.views.iter().find(|v| v.id == sch.schedule_id && v.kind == "schedule") else { continue };
+        let lower = v.name.to_lowercase();
+        if lower.contains("sheet") && (lower.contains("index") || lower.contains("list")) {
+            let id = d.new_id();
+            d.views.push(View { id, kind: ViewKind::Schedule, name: v.name.clone(), scale: 1.0, sheet_list: true, ..Default::default() });
+            lists.push((sch.schedule_id, id));
+        }
+    }
+
+    // paper for sheets without a title block: the smallest usual size that holds everything
+    // the file puts on its sheets
     let on_sheet = |id: i64| f.sheets.iter().any(|s| s.id == id);
     let (mut far_x, mut far_y) = (0.0f64, 0.0f64);
     for p in placed.iter().filter(|p| on_sheet(p.sheet_id)) {
         far_x = far_x.max(p.at[0]);
         far_y = far_y.max(p.at[1]);
     }
-    for n in notes.iter().filter(|n| on_sheet(n.view_id)) {
+    for n in s.notes.iter().filter(|n| n.family_id == -1 && on_sheet(n.view_id)) {
         far_x = far_x.max(n.at[0] + n.box_width * n.along[0].abs());
         far_y = far_y.max(n.at[1]);
     }
@@ -280,55 +593,94 @@ pub fn to_doc_with(f: &RvtFile, name: &str, runs: &[RvtRun], placed: &[RvtPlaced
         UnitSys::Metric => &[(841.0 / 304.8, 594.0 / 304.8), (1189.0 / 304.8, 841.0 / 304.8)],
         UnitSys::Imperial => &[(3.0, 2.0), (3.5, 2.5), (4.0, 3.0)],
     };
-    let paper = papers.iter().find(|p| far_x <= p.0 && far_y <= p.1).or(papers.last()).copied();
+    let guessed = papers.iter().find(|p| far_x <= p.0 && far_y <= p.1).or(papers.last()).copied();
 
-    let (mut sheets, mut on_sheets, mut n_notes) = (0, 0, 0);
-    let mut sheet_ids: Vec<(i64, Id)> = vec![];
-    for s in f.sheets.iter().take(300) {
+    let mut pictures = Pictures { stored: &s.pixels, made: vec![] };
+    let first_level = d.levels.first().map(|l| l.id).unwrap_or(0);
+    let (mut sheets, mut on_sheets, mut n_notes, mut n_lines, mut n_pictures, mut n_blocks) = (0, 0, 0, 0, 0, 0);
+    for sh in f.sheets.iter().take(300) {
         let id = d.new_id();
         let mut list = vec![];
-        for p in placed.iter().filter(|p| p.sheet_id == s.id) {
+        let mut scales: Vec<f64> = vec![];
+        for p in placed.iter().filter(|p| p.sheet_id == sh.id) {
             let Some((_, view, anchor)) = made.iter().find(|m| m.0 == p.view_id) else { continue };
             let pid = d.new_id();
             list.push(Placed { id: pid, view: *view, pos: p2(p.at[0], p.at[1]), anchor: *anchor, label: p.label.map(|l| p2(l[0], l[1])) });
+            if let Some(v) = d.views.iter().find(|v| v.id == *view).filter(|v| !matches!(v.kind, ViewKind::Drafting | ViewKind::Legend)) {
+                if !scales.contains(&v.scale) {
+                    scales.push(v.scale);
+                }
+            }
             on_sheets += 1;
         }
-        d.views.push(View { id, kind: ViewKind::Sheet, name: s.name.clone(), sheet_no: s.number.clone(), scale: 1.0, placed: list, paper, ..Default::default() });
-        sheet_ids.push((s.id, id));
+        for sch in s.schedules.iter().filter(|x| x.sheet_id == sh.id) {
+            let Some((_, view)) = lists.iter().find(|l| l.0 == sch.schedule_id) else { continue };
+            let pid = d.new_id();
+            list.push(Placed { id: pid, view: *view, pos: p2(sch.at[0], sch.at[1]), anchor: None, label: None });
+            on_sheets += 1;
+        }
+        // the title block: a family placed on the sheet; its lines give the paper's size
+        let mut paper = guessed;
+        let mut bare = false;
+        for i in s.instances.iter().filter(|i| i.family_id == -1 && i.view_id == sh.id && i.title_block) {
+            let Some(fam) = s.family_of(i.symbol_id) else { continue };
+            let place = Place::none().then(i);
+            let (mut hi_x, mut hi_y, mut any) = (0.0f64, 0.0f64, false);
+            for l in s.lines.iter().filter(|l| l.family_id == fam) {
+                for p in &l.pts {
+                    let q = place.point(*p);
+                    hi_x = hi_x.max(q.x);
+                    hi_y = hi_y.max(q.y);
+                    any = true;
+                }
+            }
+            if any && hi_x > 0.5 && hi_y > 0.5 {
+                paper = Some((hi_x, hi_y));
+                bare = true;
+                n_blocks += 1;
+            }
+        }
+        let scale = match scales.as_slice() {
+            [] => String::new(),
+            [one] => crate::ui::scale_text(*one, units),
+            _ => "As indicated".to_string(),
+        };
+        d.views.push(View { id, kind: ViewKind::Sheet, name: sh.name.clone(), sheet_no: sh.number.clone(), scale: 1.0, placed: list, paper, bare, ..Default::default() });
+        let labels = LabelValues { project: &s.project, sheet_no: &sh.number, sheet_name: &sh.name, scale };
+        let (a, b, c) = add_annotations(&mut d, id, first_level, s, -1, sh.id, Place::none(), &labels, &mut pictures, 0);
+        n_notes += a;
+        n_lines += b;
+        n_pictures += c;
         sheets += 1;
     }
 
-    // text notes on sheets and plans
-    if let Some(level) = d.levels.first().map(|l| l.id) {
-        for n in notes {
-            let owner = sheet_ids.iter().find(|s| s.0 == n.view_id).map(|s| s.1).or_else(|| {
-                made.iter().find(|m| m.0 == n.view_id).map(|m| m.1).filter(|id| d.views.iter().any(|v| v.id == *id && matches!(v.kind, ViewKind::Plan | ViewKind::Ceiling)))
-            });
-            let Some(owner) = owner else { continue };
-            let rows = n.text.split('\n').count().max(1) as f64;
-            // letter size: what the note asks for in points, else worked out from the height of its box
-            let size = if n.points > 0.0 { n.points / 72.0 / 12.0 } else if n.box_height > 0.0 { n.box_height / (rows * 1.2) } else { mm(2.5) };
-            let mut e = d.make(Kind::Text, level, None);
-            e.view = Some(owner);
-            e.pts = vec![p2(n.at[0], n.at[1])];
-            e.h = size;
-            e.rot = n.along[1].atan2(n.along[0]);
-            e.text = n.text.clone();
-            d.elems.push(e);
-            n_notes += 1;
+    // notes, lines and pictures in plans and drafting views
+    let labels = LabelValues { project: &s.project, sheet_no: "", sheet_name: "", scale: String::new() };
+    for (file_view, view, _) in &made {
+        if !d.views.iter().any(|v| v.id == *view && matches!(v.kind, ViewKind::Plan | ViewKind::Ceiling | ViewKind::Drafting | ViewKind::Legend)) {
+            continue;
         }
+        let (a, b, c) = add_annotations(&mut d, *view, first_level, s, -1, *file_view, Place::none(), &labels, &mut pictures, 0);
+        n_notes += a;
+        n_lines += b;
+        n_pictures += c;
     }
 
     lines.push(format!("Brought in: {} levels, {} grids, {} walls, {} wall types, {} stair types.", d.levels.len(), d.grids.len(), walls, n_wall_types, n_stair_types));
     if ducts + pipes + trays > 0 {
-        lines.push(format!("Building services: {} ducts, {} pipes, {} cable trays and conduits (straight runs, coloured by what they carry).", ducts, pipes, trays));
+        lines.push(format!("Building services: {} ducts, {} pipes, {} cable trays and conduits (straight runs, coloured by what they carry), and {} pieces of fittings and equipment (elbows, tees and the ways through units, drawn as short runs).", ducts, pipes, trays, fittings));
     }
-    lines.push(format!("Drawings: {} of the file's own views, {} sheets with {} views placed on them, {} text notes.", n_views, sheets, on_sheets, n_notes));
-    lines.push("Not brought in yet: title blocks, pictures and schedules on sheets, linked models, crop boxes, fittings and equipment.".to_string());
+    lines.push(format!("Drawings: {} of the file's own views, {} sheets ({} with their own title block) with {} views and schedules placed on them, {} text notes and labels, {} drawn lines, {} pictures.", n_views, sheets, n_blocks, on_sheets, n_notes, n_lines, n_pictures));
+    if n_linked > 0 {
+        let names: Vec<String> = x.linked.iter().map(|l| l.0.file.clone()).collect();
+        lines.push(format!("Linked files shown in grey (walls only): {} walls from {}.", n_linked, names.join(", ")));
+    }
+    let missing: Vec<String> = s.links.iter().filter(|l| !x.linked.iter().any(|k| k.0.file == l.file)).map(|l| l.file.clone()).collect();
+    if !missing.is_empty() {
+        lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
+    }
+    lines.push("Not brought in yet: schedules other than sheet lists, the true shapes of fittings and equipment (they come as short runs), flexible ducts, doors, windows, floors, roofs and rooms; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
-    if let Some(n) = f.element_count {
-        lines.push(format!("The file holds {} elements in all; the kinds listed below were not brought in.", n));
-    }
     lines.extend(f.notes.iter().cloned());
     (d, lines)
 }

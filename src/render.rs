@@ -10,7 +10,10 @@ pub enum Shape {
     Poly(Vec<P2>),
     Open(Vec<P2>),
     Circle(P2, f64),
-    Text { p: P2, s: String, h: f64, center: bool, rot: f64 },
+    /// `align` (when not centred): 0 hangs from its top left corner, 1 from the middle of its top, 2 from its top right
+    Text { p: P2, s: String, h: f64, center: bool, rot: f64, align: u8 },
+    /// A picture: its middle, size, turn and which stored picture it shows.
+    Image { p: P2, w: f64, h: f64, rot: f64, pic: Id },
 }
 #[derive(Clone, Debug)]
 pub struct Prim {
@@ -430,6 +433,8 @@ struct Ctx<'a> {
     pm: f64,
 }
 const BLACK: [u8; 3] = [0, 0, 0];
+/// The grey of parts shown from linked files.
+const LINKED: [u8; 3] = [165, 165, 165];
 impl<'a> Ctx<'a> {
     fn push(&mut self, id: Id, shape: Shape, pen: u8, color: [u8; 3], fill: Option<[u8; 4]>, dash: bool) {
         self.out.push(Prim { id, shape, pen, color, fill, dash });
@@ -447,7 +452,7 @@ impl<'a> Ctx<'a> {
         let h = h_mm * self.pm;
         for (i, l) in s.split('\n').enumerate() {
             let o = p2(0.0, -(i as f64) * h * 1.45).rot(rot);
-            self.push(id, Shape::Text { p: p + o, s: l.to_string(), h, center, rot }, 1, BLACK, None, false);
+            self.push(id, Shape::Text { p: p + o, s: l.to_string(), h, center, rot, align: 0 }, 1, BLACK, None, false);
         }
     }
     fn arrow(&mut self, id: Id, a: P2, b: P2, pen: u8) {
@@ -468,6 +473,103 @@ fn visible(v: &View, hide: &Hide, e: &Element) -> bool {
     hide.reveal || (!v.hidden_kinds.contains(&e.kind) && !v.hidden_elems.contains(&e.id))
 }
 
+/// The part of a segment inside a box, if any.
+fn clip_seg(a: P2, b: P2, lo: P2, hi: P2) -> Option<(P2, P2)> {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (p, q) in [(-d.x, a.x - lo.x), (d.x, hi.x - a.x), (-d.y, a.y - lo.y), (d.y, hi.y - a.y)] {
+        if p.abs() < 1e-12 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                t0 = t0.max(t);
+            } else {
+                t1 = t1.min(t);
+            }
+        }
+    }
+    if t0 > t1 { None } else { Some((a + d * t0, a + d * t1)) }
+}
+
+/// The part of an outline inside a box.
+fn clip_poly(pts: &[P2], lo: P2, hi: P2) -> Vec<P2> {
+    let mut cur: Vec<P2> = pts.to_vec();
+    // each side of the box: which axis, where, and whether inside is below or above it
+    for (axis, at, below) in [(0, lo.x, false), (0, hi.x, true), (1, lo.y, false), (1, hi.y, true)] {
+        if cur.len() < 3 {
+            return vec![];
+        }
+        let val = |q: P2| if axis == 0 { q.x } else { q.y };
+        let inside = |q: P2| if below { val(q) <= at } else { val(q) >= at };
+        let mut next = Vec::with_capacity(cur.len() + 4);
+        for i in 0..cur.len() {
+            let (p, q) = (cur[i], cur[(i + 1) % cur.len()]);
+            let (ip, iq) = (inside(p), inside(q));
+            if ip {
+                next.push(p);
+            }
+            if ip != iq {
+                let t = (at - val(p)) / (val(q) - val(p));
+                next.push(p + (q - p) * t);
+            }
+        }
+        cur = next;
+    }
+    cur
+}
+
+/// Cuts a drawing to its crop box: what lies outside is left out, what crosses the box is cut
+/// at it.
+fn clip_prims(prims: Vec<Prim>, lo: P2, hi: P2) -> Vec<Prim> {
+    let inside = |q: P2| q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y;
+    let mut out = Vec::with_capacity(prims.len());
+    for mut p in prims {
+        match &p.shape {
+            Shape::Line(a, b) => {
+                if let Some((a2, b2)) = clip_seg(*a, *b, lo, hi) {
+                    p.shape = Shape::Line(a2, b2);
+                    out.push(p);
+                }
+            }
+            Shape::Poly(pts) => {
+                if pts.iter().all(|q| inside(*q)) {
+                    out.push(p);
+                    continue;
+                }
+                // a shape that crosses the box: its fill is cut, and its outline is drawn
+                // edge by edge so that no line runs along the box
+                let cut = clip_poly(pts, lo, hi);
+                if cut.len() >= 3 && p.fill.is_some() {
+                    out.push(Prim { id: p.id, shape: Shape::Poly(cut), pen: 0, color: p.color, fill: p.fill, dash: false });
+                }
+                if p.pen > 0 {
+                    for i in 0..pts.len() {
+                        if let Some((a, b)) = clip_seg(pts[i], pts[(i + 1) % pts.len()], lo, hi) {
+                            out.push(Prim { id: p.id, shape: Shape::Line(a, b), pen: p.pen, color: p.color, fill: None, dash: p.dash });
+                        }
+                    }
+                }
+            }
+            Shape::Open(pts) => {
+                for w in pts.windows(2) {
+                    if let Some((a, b)) = clip_seg(w[0], w[1], lo, hi) {
+                        out.push(Prim { id: p.id, shape: Shape::Line(a, b), pen: p.pen, color: p.color, fill: None, dash: p.dash });
+                    }
+                }
+            }
+            Shape::Circle(c, _) | Shape::Text { p: c, .. } | Shape::Image { p: c, .. } => {
+                if inside(*c) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn view_prims(doc: &Doc, v: &View, hide: &Hide) -> Vec<Prim> {
     let mut c = Ctx { doc, v, out: vec![], pm: v.scale.max(1.0) * MM };
     match v.kind {
@@ -476,6 +578,13 @@ pub fn view_prims(doc: &Doc, v: &View, hide: &Hide) -> Vec<Prim> {
         ViewKind::Sheet => sheet(&mut c),
         ViewKind::Schedule => schedule_prims(&mut c, p2(0.0, 0.0)),
         ViewKind::Drafting | ViewKind::Legend => {}
+    }
+    // a drawing with a crop box shows only what lies inside it; notes are not cut
+    if let Some((lo, hi)) = v.crop {
+        if matches!(v.kind, ViewKind::Plan | ViewKind::Ceiling | ViewKind::Elevation | ViewKind::Section | ViewKind::ThreeD) {
+            let all = std::mem::take(&mut c.out);
+            c.out = clip_prims(all, lo, hi);
+        }
     }
     annotations(&mut c, hide);
     if hide.reveal {
@@ -510,7 +619,13 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             _ => e.level == v.level,
         }
     };
-    let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && on_level(e) && visible(v, hide, e)).collect();
+    // parts shown from linked files: thin grey outlines under everything else
+    for e in doc.elems.iter().filter(|e| e.linked && on_level(e) && visible(v, hide, e)) {
+        if e.pts.len() >= 2 && matches!(e.kind, Wall | CurtainWall) {
+            c.push(e.id, Shape::Poly(bar(e.pts[0], e.pts[1], e.w.max(0.05))), 1, LINKED, None, false);
+        }
+    }
+    let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.linked && on_level(e) && visible(v, hide, e)).collect();
     let tint = |k: Kind, a: u8| -> Option<[u8; 4]> {
         let col = k.color();
         Some([col[0], col[1], col[2], a])
@@ -704,7 +819,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             PropertyLine if e.pts.len() >= 2 => c.cline(id, e.pts[0], e.pts[1], 5, [40, 40, 40], true),
             ModelLine if e.pts.len() >= 2 => c.line(id, e.pts[0], e.pts[1], 3),
             RefPlane if e.pts.len() >= 2 => c.cline(id, e.pts[0], e.pts[1], 1, [0, 150, 70], true),
-            ModelText if !e.pts.is_empty() => c.push(id, Shape::Text { p: e.pts[0], s: e.text.clone(), h: e.h, center: false, rot: e.rot }, 1, BLACK, None, false),
+            ModelText if !e.pts.is_empty() => c.push(id, Shape::Text { p: e.pts[0], s: e.text.clone(), h: e.h, center: false, rot: e.rot, align: e.align }, 1, BLACK, None, false),
             SectionMark if e.pts.len() >= 2 => {
                 let (a, b) = (e.pts[0], e.pts[1]);
                 let look = (b - a).norm().perp() * if e.flip { -1.0 } else { 1.0 };
@@ -943,7 +1058,15 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     let mut dashed: HashSet<Id> = HashSet::new();
     // ducts and pipes that say what they carry keep that colour for their outlines
     let mut tinted: HashSet<Id> = HashSet::new();
+    // parts shown from linked files are drawn as thin grey edges behind everything else
+    let mut under: Vec<Solid> = vec![];
     for e in doc.elems.iter().filter(|e| !e.kind.is_anno() && visible(v, hide, e)) {
+        if e.linked {
+            if section.is_none() {
+                under.extend(elem_geometry(doc, e).0);
+            }
+            continue;
+        }
         let (solids, fs) = elem_geometry(doc, e);
         if e.demolished {
             dashed.insert(e.id);
@@ -1031,6 +1154,15 @@ fn projected(c: &mut Ctx, hide: &Hide) {
             items.push((dot3(cen, f), prims));
         }
     }
+    for s in &under {
+        let n = s.poly.len();
+        for i in 0..n {
+            let (a, b) = (s.poly[i], s.poly[(i + 1) % n]);
+            for (p, q) in [([a.x, a.y, s.z0], [b.x, b.y, s.z0]), ([a.x, a.y, s.z1], [b.x, b.y, s.z1]), ([a.x, a.y, s.z0], [a.x, a.y, s.z1])] {
+                c.out.push(Prim { id: s.id, shape: Shape::Line(proj(&p), proj(&q)), pen: 1, color: LINKED, fill: None, dash: false });
+            }
+        }
+    }
     items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
     c.out.extend(items.into_iter().flat_map(|x| x.1));
     c.out.extend(cuts);
@@ -1099,11 +1231,16 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
             Text if !e.pts.is_empty() => {
                 let h = h_mm * pm;
                 for (i, l) in e.text.split('\n').enumerate() {
-                    let o = p2(0.0, -(i as f64) * h * 1.45).rot(e.rot);
-                    c.push(id, Shape::Text { p: e.pts[0] + o, s: l.to_string(), h, center: false, rot: e.rot }, 1, BLACK, None, false);
+                    let o = p2(0.0, -(i as f64) * h * 1.2).rot(e.rot);
+                    c.push(id, Shape::Text { p: e.pts[0] + o, s: l.to_string(), h, center: false, rot: e.rot, align: e.align }, 1, BLACK, None, false);
                 }
             }
-            DetailLine if e.pts.len() >= 2 => c.push(id, Shape::Line(e.pts[0], e.pts[1]), 2, BLACK, None, e.flip),
+            Image if !e.pts.is_empty() => {
+                if let Some(pic) = e.host {
+                    c.push(id, Shape::Image { p: e.pts[0], w: e.w, h: e.h, rot: e.rot, pic }, 0, BLACK, None, false);
+                }
+            }
+            DetailLine if e.pts.len() >= 2 => c.push(id, Shape::Line(e.pts[0], e.pts[1]), if e.w >= 1.0 { e.w as u8 } else { 2 }, BLACK, None, e.flip),
             Region | Mask if e.pts.len() >= 3 => {
                 if e.kind == Mask {
                     c.push(id, Shape::Poly(e.pts.clone()), 0, BLACK, Some([255, 255, 255, 255]), false);
@@ -1153,7 +1290,7 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 }
                 let ang = readable(ax.angle());
                 let up = p2(0.0, 1.0).rot(ang);
-                c.push(id, Shape::Text { p: a2.lerp(b2, 0.5) + up * (h_mm * pm * 0.9), s: fmt_len(doc.dim_value(e), doc.units), h: h_mm * pm, center: true, rot: ang }, 1, BLACK, None, false);
+                c.push(id, Shape::Text { p: a2.lerp(b2, 0.5) + up * (h_mm * pm * 0.9), s: fmt_len(doc.dim_value(e), doc.units), h: h_mm * pm, center: true, rot: ang, align: 0 }, 1, BLACK, None, false);
             }
             AngDim if e.pts.len() >= 4 => {
                 let (o, p1, p2_, pos) = (e.pts[0], e.pts[1], e.pts[2], e.pts[3]);
@@ -1171,7 +1308,7 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 c.line(id, o, o + (p1 - o).norm() * (r + 2.0 * pm), 1);
                 c.line(id, o, o + (p2_ - o).norm() * (r + 2.0 * pm), 1);
                 let mid = o + p2(r + h_mm * pm, 0.0).rot(a0 + da * 0.5);
-                c.push(id, Shape::Text { p: mid, s: format!("{:.2}°", da.abs().to_degrees()), h: h_mm * pm, center: true, rot: 0.0 }, 1, BLACK, None, false);
+                c.push(id, Shape::Text { p: mid, s: format!("{:.2}°", da.abs().to_degrees()), h: h_mm * pm, center: true, rot: 0.0, align: 0 }, 1, BLACK, None, false);
             }
             SpotElev if !e.pts.is_empty() => {
                 let p = e.pts[0];
@@ -1226,6 +1363,8 @@ fn sheet(c: &mut Ctx) {
     let v = c.v;
     let (w, h) = sheet_paper(doc, v);
     c.push(0, Shape::Poly(vec![p2(0.0, 0.0), p2(w, 0.0), p2(w, h), p2(0.0, h)]), 1, [120, 120, 120], Some([255, 255, 255, 255]), false);
+    c.pm = MM;
+    if !v.bare {
     let m = mm(10.0);
     let strip = mm(110.0);
     c.push(0, Shape::Poly(vec![p2(m, m), p2(w - m, m), p2(w - m, h - m), p2(m, h - m)]), 5, BLACK, None, false);
@@ -1246,6 +1385,7 @@ fn sheet(c: &mut Ctx) {
     c.text(0, p2(x0 + pad, m + mm(146.0)), "Client / Date", 2.0, false, 0.0);
     c.text(0, p2(x0 + pad, m + mm(137.0)), &format!("{}\n{}", doc.info.client, doc.info.issue_date), 3.0, false, 0.0);
     c.text(0, p2(x0 + pad, h - m - mm(12.0)), &format!("{}\n{}", doc.info.address, doc.info.author), 3.0, false, 0.0);
+    }
     for pl in &v.placed {
         let Some(sub) = doc.view(pl.view) else { continue };
         if sub.kind == ViewKind::Sheet {
@@ -1278,7 +1418,8 @@ fn sheet(c: &mut Ctx) {
                 Shape::Poly(v) => Shape::Poly(v.into_iter().map(tr).collect()),
                 Shape::Open(v) => Shape::Open(v.into_iter().map(tr).collect()),
                 Shape::Circle(cc, r) => Shape::Circle(tr(cc), r * k),
-                Shape::Text { p, s, h, center, rot } => Shape::Text { p: tr(p), s, h: h * k, center, rot },
+                Shape::Text { p, s, h, center, rot, align } => Shape::Text { p: tr(p), s, h: h * k, center, rot, align },
+                Shape::Image { p, w, h, rot, pic } => Shape::Image { p: tr(p), w: w * k, h: h * k, rot, pic },
             };
             c.out.push(p);
         }
@@ -1326,6 +1467,12 @@ pub fn shape_pts(s: &Shape) -> Vec<P2> {
         Shape::Line(a, b) => vec![*a, *b],
         Shape::Poly(v) | Shape::Open(v) => v.clone(),
         Shape::Circle(c, r) => vec![*c - p2(*r, *r), *c + p2(*r, *r)],
+        Shape::Image { p, w, h, rot, .. } => {
+            // the box around the picture, turned or not
+            let (c, s) = (rot.cos().abs(), rot.sin().abs());
+            let half = p2((w * c + h * s) * 0.5, (w * s + h * c) * 0.5);
+            vec![*p - half, *p + half]
+        }
         Shape::Text { p, s, h, center, .. } => {
             let w = s.chars().count() as f64 * h * 0.6;
             if *center {
@@ -1356,7 +1503,7 @@ pub fn pick(prims: &[Prim], p: P2, tol: f64, fill_first: bool) -> Option<Id> {
             Shape::Poly(v) => pr.pen > 0 && (0..v.len()).any(|i| seg_dist(p, v[i], v[(i + 1) % v.len()]) < tol),
             Shape::Open(v) => v.windows(2).any(|w| seg_dist(p, w[0], w[1]) < tol),
             Shape::Circle(c, r) => (c.dist(p) - r).abs() < tol || (pr.fill.is_some() && c.dist(p) < *r),
-            Shape::Text { .. } => {
+            Shape::Text { .. } | Shape::Image { .. } => {
                 let b = shape_pts(&pr.shape);
                 p.x > b[0].x - tol && p.x < b[1].x + tol && p.y > b[0].y - tol && p.y < b[1].y + tol
             }

@@ -81,6 +81,8 @@ pub struct App {
     pub open: Vec<Id>,
     pub active: Id,
     pub cams: HashMap<Id, Cam>,
+    /// Textures of the pictures drawn so far (none for a picture that could not be read).
+    pub pic_tex: std::cell::RefCell<HashMap<Id, Option<egui::TextureHandle>>>,
     pub hides: HashMap<Id, Hide>,
     pub tab: usize,
     /// What the Modify tab is currently about ("Place Wall", "Walls", ...), and the tab to go back to.
@@ -193,6 +195,7 @@ impl App {
             open: vec![],
             active: 0,
             cams: HashMap::new(),
+            pic_tex: Default::default(),
             hides: HashMap::new(),
             tab: 0,
             ctx_name: String::new(),
@@ -1052,6 +1055,17 @@ impl App {
                 self.doc.views.push(View { id: i, kind: ViewKind::Sheet, name: "Unnamed".into(), sheet_no: next_name(&last), scale: 1.0, ..Default::default() });
                 self.open_view(i);
             }
+            "sheet_list" => {
+                // a table of the project's sheets; one is enough, so an existing one is opened
+                if let Some(i) = self.doc.views.iter().find(|x| x.sheet_list).map(|x| x.id) {
+                    self.open_view(i);
+                } else {
+                    self.push_undo();
+                    let i = self.doc.new_id();
+                    self.doc.views.push(View { id: i, kind: ViewKind::Schedule, name: "Sheet List".into(), scale: 1.0, sheet_list: true, ..Default::default() });
+                    self.open_view(i);
+                }
+            }
             "place_view" => {
                 if v.kind == ViewKind::Sheet {
                     self.dlg = Dlg::PlaceView;
@@ -1179,6 +1193,7 @@ impl App {
         self.redo.clear();
         self.sel.clear();
         self.cams.clear();
+        self.pic_tex = Default::default();
         self.hides.clear();
         self.cur_type.clear();
         self.path = path;
@@ -1209,7 +1224,7 @@ impl App {
         if ["rvt", "rte", "rfa", "rft"].contains(&ext.as_str()) {
             let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let (f, runs, placed, notes, more_notes) = match crate::orig::read_all(&path) {
+            let (f, extras) = match crate::orig::read_all(&path) {
                 Ok(f) => f,
                 Err(e) => {
                     self.status = format!("Could not read {}: {}", file_name, e);
@@ -1234,8 +1249,8 @@ impl App {
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
                 _ => {
                     let name = if f.kind == "template" { "Project1".to_string() } else { stem };
-                    let (doc, more) = crate::orig::to_doc_with(&f, &name, &runs, &placed, &notes);
-                    lines.extend(more_notes.iter().cloned());
+                    let (doc, more) = crate::orig::to_doc_with(&f, &name, &extras);
+                    lines.extend(extras.notes.iter().cloned());
                     self.load_doc(doc, None);
                     self.dirty = true;
                     lines.extend(more);
