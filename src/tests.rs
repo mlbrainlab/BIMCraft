@@ -52,7 +52,8 @@ fn original_files_open_as_projects() {
         assert!((d.levels[1].elev - mm(4000.0)).abs() < 1e-6);
         assert!(d.types.iter().any(|t| t.kind == Kind::Wall && t.name == "Generic - 200mm" && (t.w - mm(200.0)).abs() < 1e-6));
         assert!(d.types.iter().any(|t| t.kind == Kind::Stair && (t.h - mm(180.0)).abs() < 1e-6 && (t.d - mm(280.0)).abs() < 1e-6));
-        assert!(d.views.iter().filter(|v| v.kind == ViewKind::Plan).count() == 2 && d.views.iter().all(|v| v.scale == 100.0));
+        // the template's own drawings come across: a plan for each level at 1:100
+        assert!(d.views.iter().filter(|v| v.kind == ViewKind::Plan).count() >= 2 && d.views.iter().any(|v| v.kind == ViewKind::Plan && v.name == "Level 1" && v.scale == 100.0), "{:?}", d.views.iter().map(|v| (v.kind, v.name.clone(), v.scale)).collect::<Vec<_>>());
         assert!(!lines.is_empty());
         // a project made this way saves and reopens as an Atrium project
         let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
@@ -64,7 +65,30 @@ fn original_files_open_as_projects() {
         assert_eq!(crate::orig::guess_units(&f), UnitSys::Imperial);
         let (d, _) = crate::orig::to_doc(&f, "Project1");
         assert!((d.levels[1].elev - 10.0).abs() < 1e-9);
-        assert!(d.views.iter().all(|v| v.scale == 96.0));
+        assert!(d.views.iter().any(|v| v.kind == ViewKind::Plan && v.name == "Level 1" && v.scale == 96.0), "{:?}", d.views.iter().map(|v| (v.kind, v.name.clone(), v.scale)).collect::<Vec<_>>());
+    }
+    // a services project: ducts in the colours of what they carry, the file's own views, and
+    // a cover sheet with its 3D view and notes where the file puts them
+    let hvac = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample HVAC.rvt");
+    if hvac.exists() {
+        let (f, runs, placed, notes, _) = crate::orig::read_all(hvac).unwrap();
+        let (d, _) = crate::orig::to_doc_with(&f, "HVAC", &runs, &placed, &notes);
+        let ducts: Vec<&Element> = d.elems.iter().filter(|e| e.kind == Kind::Duct).collect();
+        assert!(ducts.len() > 500, "{} ducts", ducts.len());
+        assert!(ducts.iter().any(|e| e.color() == [0, 0, 255]) && ducts.iter().any(|e| e.color() == [255, 0, 255]));
+        let cover = d.views.iter().find(|v| v.sheet_no == "M000").unwrap();
+        assert_eq!(cover.paper, Some((3.5, 2.5)));
+        assert_eq!(cover.placed.len(), 1);
+        let pl = &cover.placed[0];
+        assert!(pl.anchor.is_some() && (pl.pos.x - 2.1274).abs() < 1e-3 && (pl.pos.y - 1.0885).abs() < 1e-3);
+        assert!(d.views.iter().any(|v| v.id == pl.view && v.kind == ViewKind::ThreeD && v.name == "Cover" && v.scale == 120.0));
+        assert!(d.elems.iter().any(|e| e.kind == Kind::Text && e.view == Some(cover.id) && e.text == "Project Location:"));
+        assert!(d.views.iter().any(|v| v.kind == ViewKind::Elevation && v.name == "North - Mech"));
+        // everything placed on the cover draws on the paper
+        let prims = view_prims(&d, cover, &Hide::default());
+        assert!(prims.iter().filter(|p| p.id == pl.id).count() > 1000);
+        let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert!(back == d);
     }
     let family = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\rac_basic_sample_family.rfa");
     if family.exists() {

@@ -31,13 +31,13 @@ pub struct Stream {
     pub data: Vec<u8>,
 }
 
-fn u16le(b: &[u8], o: usize) -> Option<u16> {
+pub fn u16le(b: &[u8], o: usize) -> Option<u16> {
     b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
 }
-fn u32le(b: &[u8], o: usize) -> Option<u32> {
+pub fn u32le(b: &[u8], o: usize) -> Option<u32> {
     b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
-fn u64le(b: &[u8], o: usize) -> Option<u64> {
+pub fn u64le(b: &[u8], o: usize) -> Option<u64> {
     b.get(o..o + 8).map(|s| u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
 }
 
@@ -289,7 +289,7 @@ struct SchemaReader<'a> {
 }
 
 impl<'a> SchemaReader<'a> {
-    fn u16(&mut self) -> u16 {
+    pub fn u16(&mut self) -> u16 {
         let v = u16le(self.d, self.o).unwrap_or_else(|| {
             self.ok = false;
             0
@@ -297,7 +297,7 @@ impl<'a> SchemaReader<'a> {
         self.o += 2;
         v
     }
-    fn u32(&mut self) -> u32 {
+    pub fn u32(&mut self) -> u32 {
         let v = u32le(self.d, self.o).unwrap_or_else(|| {
             self.ok = false;
             0
@@ -305,7 +305,7 @@ impl<'a> SchemaReader<'a> {
         self.o += 4;
         v
     }
-    fn name(&mut self, len: usize) -> String {
+    pub fn name(&mut self, len: usize) -> String {
         if len == 0 || len > 400 {
             self.ok = false;
             return String::new();
@@ -322,7 +322,7 @@ impl<'a> SchemaReader<'a> {
     }
     /// class := 0u16, name, parent tag (with the parent's description inline the first time),
     /// version, field count, fields, count of 16-byte ids, the ids
-    fn class(&mut self, expect: Option<u16>) -> u16 {
+    pub fn class(&mut self, expect: Option<u16>) -> u16 {
         let index = self.next;
         self.next = self.next.wrapping_add(1);
         self.depth += 1;
@@ -362,7 +362,7 @@ impl<'a> SchemaReader<'a> {
         }
         index
     }
-    fn field(&mut self, name: String) -> Field {
+    pub fn field(&mut self, name: String) -> Field {
         let kind = self.d.get(self.o).copied().unwrap_or(0);
         let flags = self.d.get(self.o + 1).copied().unwrap_or(0);
         self.o += 4;
@@ -430,7 +430,7 @@ pub fn read_classes(unpacked: &[u8]) -> (Vec<Class>, bool) {
 
 /// A value read from an element record.
 #[derive(Clone, Debug, PartialEq)]
-enum Val {
+pub enum Val {
     Flag(bool),
     Int(i64),
     Num(f64),
@@ -443,31 +443,31 @@ enum Val {
     Other,
 }
 
-struct Rec<'a> {
-    d: &'a [u8],
-    o: usize,
+pub struct Rec<'a> {
+    pub d: &'a [u8],
+    pub o: usize,
     /// the references met so far, in order: (number, class number, name of the field)
-    refs: Vec<(u32, u16, String)>,
+    pub refs: Vec<(u32, u16, String)>,
 }
 
 impl<'a> Rec<'a> {
-    fn u8(&mut self) -> Option<u8> {
+    pub fn u8(&mut self) -> Option<u8> {
         let v = *self.d.get(self.o)?;
         self.o += 1;
         Some(v)
     }
-    fn u32(&mut self) -> Option<u32> {
+    pub fn u32(&mut self) -> Option<u32> {
         let v = u32le(self.d, self.o)?;
         self.o += 4;
         Some(v)
     }
-    fn f64(&mut self) -> Option<f64> {
+    pub fn f64(&mut self) -> Option<f64> {
         let v = f64::from_bits(u64le(self.d, self.o)?);
         self.o += 8;
         v.is_finite().then_some(v)
     }
     /// a reference: zero, or a number followed by the class number of what it points at
-    fn reference(&mut self, class_limit: u16, field: &str) -> Option<(u32, u16)> {
+    pub fn reference(&mut self, class_limit: u16, field: &str) -> Option<(u32, u16)> {
         let n = self.u32()?;
         if n == 0 {
             return Some((0, 0));
@@ -482,16 +482,16 @@ impl<'a> Rec<'a> {
     }
 }
 
-struct Layout<'a> {
-    classes: &'a [Class],
+pub struct Layout<'a> {
+    pub classes: &'a [Class],
     /// one more than the highest class number
-    limit: u16,
+    pub limit: u16,
     /// where each class number sits in `classes` (plus one; zero for none)
-    slots: Vec<u32>,
+    pub slots: Vec<u32>,
 }
 
 impl<'a> Layout<'a> {
-    fn new(classes: &'a [Class]) -> Layout<'a> {
+    pub fn new(classes: &'a [Class]) -> Layout<'a> {
         let limit = classes.iter().map(|c| c.index).max().unwrap_or(0).saturating_add(1);
         let mut slots = vec![0u32; limit as usize + 1];
         for (k, c) in classes.iter().enumerate() {
@@ -501,18 +501,18 @@ impl<'a> Layout<'a> {
         }
         Layout { classes, limit, slots }
     }
-    fn by_index(&self, i: u16) -> Option<&'a Class> {
+    pub fn by_index(&self, i: u16) -> Option<&'a Class> {
         match self.slots.get(i as usize) {
             Some(s) if *s > 0 => self.classes.get(*s as usize - 1),
             _ => None,
         }
     }
-    fn number(&self, name: &str) -> u16 {
+    pub fn number(&self, name: &str) -> u16 {
         self.classes.iter().find(|c| c.name == name).map(|c| c.index).unwrap_or(0)
     }
     /// Reads the fields of a class (its parents' fields first). None when a field is of a kind
     /// this reader does not handle or a value is not believable.
-    fn read(&self, c: &Class, r: &mut Rec, out: &mut Vec<(String, Val)>, depth: u32) -> Option<()> {
+    pub fn read(&self, c: &Class, r: &mut Rec, out: &mut Vec<(String, Val)>, depth: u32) -> Option<()> {
         if depth > 8 {
             return None;
         }
@@ -732,7 +732,7 @@ pub struct Walk {
 
 const MAX_RECORD: usize = 256 << 20;
 
-enum Frame {
+pub enum Frame {
     Whole { id: i64, start: usize, end: usize, header: bool },
     Partial,
     Unknown,
@@ -741,7 +741,7 @@ enum Frame {
 /// Works out the record that starts at `o`. Two layouts are in use:
 /// element: id (8 bytes), check value (4), length (4), data, length again (4);
 /// header:  id (8 bytes), length (4), data, length again (4).
-fn frame(buf: &[u8], o: usize, header_class: u16, class_limit: u16) -> Frame {
+pub fn frame(buf: &[u8], o: usize, header_class: u16, class_limit: u16) -> Frame {
     let (Some(id), Some(a), Some(b), Some(c)) = (u64le(buf, o), u32le(buf, o + 8), u32le(buf, o + 12), u16le(buf, o + 16)) else {
         return Frame::Partial;
     };
@@ -829,50 +829,50 @@ pub fn for_each_record(blocks: &[Block], header_class: u16, class_limit: u16, mu
 }
 
 /// One object of a record: the element itself first, then everything it points at.
-struct Obj {
-    class: u16,
-    vals: Vec<(String, Val)>,
+pub struct Obj {
+    pub class: u16,
+    pub vals: Vec<(String, Val)>,
     /// field name and the place (in the record's list of objects) of the object it points at
-    links: Vec<(String, usize)>,
+    pub links: Vec<(String, usize)>,
 }
 
 impl Obj {
-    fn get(&self, n: &str) -> Option<&Val> {
+    pub fn get(&self, n: &str) -> Option<&Val> {
         self.vals.iter().find(|(k, _)| k == n).map(|(_, v)| v)
     }
-    fn int(&self, n: &str) -> Option<i64> {
+    pub fn int(&self, n: &str) -> Option<i64> {
         match self.get(n) {
             Some(Val::Int(i)) => Some(*i),
             _ => None,
         }
     }
-    fn num(&self, n: &str) -> Option<f64> {
+    pub fn num(&self, n: &str) -> Option<f64> {
         match self.get(n) {
             Some(Val::Num(v)) => Some(*v),
             _ => None,
         }
     }
-    fn nums(&self, n: &str, count: usize) -> Option<&[f64]> {
+    pub fn nums(&self, n: &str, count: usize) -> Option<&[f64]> {
         match self.get(n) {
             Some(Val::Nums(v)) if v.len() == count => Some(v),
             _ => None,
         }
     }
-    fn text(&self, n: &str) -> Option<&str> {
+    pub fn text(&self, n: &str) -> Option<&str> {
         match self.get(n) {
             Some(Val::Text(t)) => Some(t),
             _ => None,
         }
     }
-    fn flag(&self, n: &str) -> bool {
+    pub fn flag(&self, n: &str) -> bool {
         matches!(self.get(n), Some(Val::Flag(true)))
     }
-    fn link(&self, n: &str) -> Option<usize> {
+    pub fn link(&self, n: &str) -> Option<usize> {
         self.links.iter().find(|(k, _)| k == n).map(|(_, t)| *t)
     }
     /// True for an element that stands in the model itself: not a copy kept inside another
     /// element, not part of a family, not on its way out.
-    fn own(&self, in_family: bool) -> bool {
+    pub fn own(&self, in_family: bool) -> bool {
         self.int("m_unplacedOwnerId") == Some(-1) && (in_family || self.int("m_famId") == Some(-1)) && !self.flag("m_moribund") && !self.flag("m_dummy")
     }
 }
@@ -882,7 +882,7 @@ impl<'a> Layout<'a> {
     /// objects those point at, and so on, each generation in the order its references were
     /// written. The answer is true only when this ends exactly at the record's last byte,
     /// which is the proof that every object was read by the right layout.
-    fn graph(&self, rec: &Record) -> (Vec<Obj>, bool) {
+    pub fn graph(&self, rec: &Record) -> (Vec<Obj>, bool) {
         let mut objs: Vec<Obj> = vec![];
         let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
         let mut queue: std::collections::VecDeque<u16> = Default::default();
@@ -921,7 +921,7 @@ impl<'a> Layout<'a> {
     }
 
     /// The element's own fields only (not what it points at). None unless all of them read.
-    fn own_fields(&self, rec: &Record) -> Option<Obj> {
+    pub fn own_fields(&self, rec: &Record) -> Option<Obj> {
         let class = self.by_index(rec.class)?;
         let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
         let mut vals = vec![];
@@ -986,21 +986,21 @@ pub fn record_fields(classes: &[Class], rec: &Record) -> (Vec<(String, String)>,
     (out, whole)
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub fn dot(a: &[f64], b: &[f64]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// A flat surface: how far it reaches along its own two directions (x from, y from, x to,
 /// y to), its origin and the two directions. None unless the directions are unit length and
 /// at right angles.
-struct Flat {
-    extent: [f64; 4],
-    origin: [f64; 3],
-    x: [f64; 3],
-    y: [f64; 3],
+pub struct Flat {
+    pub extent: [f64; 4],
+    pub origin: [f64; 3],
+    pub x: [f64; 3],
+    pub y: [f64; 3],
 }
 
-fn flat(o: &Obj) -> Option<Flat> {
+pub fn flat(o: &Obj) -> Option<Flat> {
     let (e, p, x, y) = (o.nums("m_Envelope", 4)?, o.nums("m_origin", 3)?, o.nums("m_xVec", 3)?, o.nums("m_yVec", 3)?);
     if (dot(x, x) - 1.0).abs() > 1e-9 || (dot(y, y) - 1.0).abs() > 1e-9 || dot(x, y).abs() > 1e-9 {
         return None;
@@ -1026,7 +1026,7 @@ struct Wanted {
 }
 
 impl Wanted {
-    fn new(l: &Layout) -> Wanted {
+    pub fn new(l: &Layout) -> Wanted {
         Wanted {
             header: l.number("ElementHeader"),
             level: l.number("Level"),
@@ -1072,7 +1072,7 @@ struct Found {
 }
 
 /// A later copy of the same element replaces the earlier one.
-fn keep<T>(list: &mut Vec<(i64, T)>, id: i64, item: T) {
+pub fn keep<T>(list: &mut Vec<(i64, T)>, id: i64, item: T) {
     match list.iter_mut().find(|x| x.0 == id) {
         Some(x) => x.1 = item,
         None => list.push((id, item)),
@@ -1080,7 +1080,7 @@ fn keep<T>(list: &mut Vec<(i64, T)>, id: i64, item: T) {
 }
 
 impl Found {
-    fn take(&mut self, rec: &Record, layout: &Layout, w: &Wanted) {
+    pub fn take(&mut self, rec: &Record, layout: &Layout, w: &Wanted) {
         let c = rec.class;
         if c == 0 {
             return;
@@ -1216,13 +1216,13 @@ impl Found {
         }
     }
 
-    fn view(&mut self, e: &Obj, kind: &str) {
+    pub fn view(&mut self, e: &Obj, kind: &str) {
         if !e.own(self.in_family) {
             return;
         }
         let (Some(id), Some(name)) = (e.int("m_id"), e.text("m_viewName").filter(|n| !n.is_empty())) else { return };
         if let Some(number) = e.text("m_sheetNumber").filter(|n| !n.is_empty()) {
-            keep(&mut self.sheets, id, RvtSheet { number: number.to_string(), name: name.to_string() });
+            keep(&mut self.sheets, id, RvtSheet { number: number.to_string(), name: name.to_string(), id });
             return;
         }
         let kind = match (kind, e.int("m_planViewType")) {
@@ -1238,7 +1238,8 @@ impl Found {
             }
             _ => 0.0,
         };
-        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate") });
+        let v3 = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e7)).map(|v| [v[0], v[1], v[2]]);
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir") });
     }
 }
 
@@ -1291,12 +1292,23 @@ pub struct RvtView {
     pub scale: f64,
     /// true for a view template rather than a view
     pub template: bool,
+    /// the view's own number in the file
+    pub id: i64,
+    /// the level a plan was made from (-1 when none)
+    pub level_id: i64,
+    /// where the view's own zero point is in the model, and its right, up and toward-the-eye
+    /// directions (feet)
+    pub origin: Option<[f64; 3]>,
+    pub right: Option<[f64; 3]>,
+    pub up: Option<[f64; 3]>,
+    pub toward: Option<[f64; 3]>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct RvtSheet {
     pub number: String,
     pub name: String,
+    pub id: i64,
 }
 
 /// What a family file says about itself in its "PartAtom" text.
@@ -1324,6 +1336,8 @@ pub struct RvtFile {
     pub element_count: Option<usize>,
     /// name and elevation in feet, lowest first
     pub levels: Vec<(String, f64)>,
+    /// the levels' own numbers in the file, in the same order as `levels`
+    pub level_ids: Vec<i64>,
     /// name and the two ends of the grid line in feet (x1, y1, x2, y2)
     pub grids: Vec<(String, [f64; 4])>,
     pub walls: Vec<RvtWall>,
@@ -1338,12 +1352,12 @@ pub struct RvtFile {
     pub notes: Vec<String>,
 }
 
-fn utf16_text(b: &[u8]) -> String {
+pub fn utf16_text(b: &[u8]) -> String {
     let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     String::from_utf16_lossy(&units)
 }
 
-fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+pub fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() {
         return None;
     }
@@ -1351,7 +1365,7 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The "Key: value" lines at the end of the file information stream.
-fn basic_info(data: &[u8]) -> Vec<(String, String)> {
+pub fn basic_info(data: &[u8]) -> Vec<(String, String)> {
     let marker: Vec<u8> = "Worksharing:".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     let text = match find_bytes(data, &marker) {
         Some(o) => utf16_text(&data[o..]),
@@ -1368,18 +1382,18 @@ fn basic_info(data: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn preview(data: &[u8]) -> Option<Vec<u8>> {
+pub fn preview(data: &[u8]) -> Option<Vec<u8>> {
     let start = find_bytes(data, &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])?;
     let end = find_bytes(&data[start..], b"IEND").map(|e| (start + e + 8).min(data.len()))?;
     Some(data[start..end].to_vec())
 }
 
-fn xml_unescape(s: &str) -> String {
+pub fn xml_unescape(s: &str) -> String {
     s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
 /// The text between the first `<tag ...>` and `</tag>` at or after `from`. Returns (text, end).
-fn xml_between(s: &str, tag: &str, from: usize) -> Option<(String, usize)> {
+pub fn xml_between(s: &str, tag: &str, from: usize) -> Option<(String, usize)> {
     let open = s.get(from..)?.find(&format!("<{tag}"))? + from;
     let gt = s[open..].find('>')? + open;
     if s[..gt].ends_with('/') {
@@ -1389,7 +1403,7 @@ fn xml_between(s: &str, tag: &str, from: usize) -> Option<(String, usize)> {
     Some((xml_unescape(s[gt + 1..close].trim()), close + tag.len() + 3))
 }
 
-fn part_atom(data: &[u8]) -> Option<RvtFamily> {
+pub fn part_atom(data: &[u8]) -> Option<RvtFamily> {
     let s = String::from_utf8_lossy(data).to_string();
     let mut fam = RvtFamily::default();
     fam.name = xml_between(&s, "title", 0).map(|x| x.0).unwrap_or_default();
@@ -1439,6 +1453,13 @@ fn part_atom(data: &[u8]) -> Option<RvtFamily> {
 /// Opens a project, template or family file of the original program and reads what this
 /// module understands of it. Never changes the file.
 pub fn read(path: &Path) -> Result<RvtFile, String> {
+    read_with(path, &mut |_, _| {})
+}
+
+/// The same as `read`, and every element record of the model itself (not of the families
+/// loaded into it) is also handed to `extra` with the class layout, so add-on readers for
+/// more kinds of elements can gather what they understand in the same pass.
+pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result<RvtFile, String> {
     let streams = read_streams(path)?;
     let mut f = RvtFile::default();
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -1523,6 +1544,7 @@ pub fn read(path: &Path) -> Result<RvtFile, String> {
                 in_headers = false;
                 if run == 0 && (ids.is_empty() || ids.contains(&rec.id)) {
                     found.take(rec, &layout, &wanted);
+                    extra(&layout, rec);
                 }
             });
             walk.elements += w.elements;
@@ -1549,6 +1571,7 @@ pub fn read(path: &Path) -> Result<RvtFile, String> {
         .collect();
     found.levels.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
     f.levels = found.levels.iter().map(|l| (l.1.clone(), l.2)).collect();
+    f.level_ids = found.levels.iter().map(|l| l.0).collect();
     f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
     f.wall_types = found.wall_types.into_iter().map(|t| t.1).collect();
     f.stair_types = found.stair_types.into_iter().map(|t| t.1).collect();
@@ -1575,7 +1598,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_extras_are_left_out() {
+    pub fn page_extras_are_left_out() {
         let data: Vec<u8> = (0..(PAGE_DATA * 2 + PAGE_EXTRA * 2 + 10)).map(|i| if i % (PAGE_DATA + PAGE_EXTRA) < PAGE_DATA { 1 } else { 9 }).collect();
         let clean = without_page_extras(&data);
         assert_eq!(clean.len(), PAGE_DATA * 2 + 10);
@@ -1583,7 +1606,7 @@ mod tests {
     }
 
     #[test]
-    fn odd_input_is_refused_not_crashed_on() {
+    pub fn odd_input_is_refused_not_crashed_on() {
         assert!(read_container(&[]).is_err());
         assert!(read_container(&[0u8; 5000]).is_err());
         let mut fake = vec![0u8; 8192];
@@ -1611,7 +1634,7 @@ mod tests {
 
     /// A file cut short or damaged anywhere must give an error or a partial answer, never a crash.
     #[test]
-    fn damaged_copies_do_not_crash() {
+    pub fn damaged_copies_do_not_crash() {
         let path = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English\DefaultMetric.rte");
         let Ok(bytes) = std::fs::read(path) else { return };
         let dir = std::env::temp_dir();
@@ -1632,7 +1655,7 @@ mod tests {
 
     /// Reads the original's own metric and imperial default templates when they are installed.
     #[test]
-    fn default_templates_give_their_defaults() {
+    pub fn default_templates_give_their_defaults() {
         let metric = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English\DefaultMetric.rte");
         let imperial = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English-Imperial\default.rte");
         if !metric.exists() || !imperial.exists() {
@@ -1667,7 +1690,7 @@ mod tests {
 
     /// Reads the sample project that ships with the original when it is installed.
     #[test]
-    fn sample_project_gives_levels_grids_and_walls() {
+    pub fn sample_project_gives_levels_grids_and_walls() {
         let path = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
         if !path.exists() {
             return;
@@ -1703,7 +1726,7 @@ mod tests {
 
     /// A family file gives its name, category and types.
     #[test]
-    fn sample_family_gives_its_types() {
+    pub fn sample_family_gives_its_types() {
         let path = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\rac_basic_sample_family.rfa");
         if !path.exists() {
             return;

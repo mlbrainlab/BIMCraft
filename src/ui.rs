@@ -407,7 +407,7 @@ fn type_labels(k: Kind) -> (Option<&'static str>, Option<&'static str>, Option<&
 
 /// "1 : 100" in millimetre projects; inches to the foot (1/8" = 1'-0") in feet-and-inch projects,
 /// which is how the original's view bar wrote the scale of an imperial project.
-fn scale_text(s: f64, u: UnitSys) -> String {
+pub fn scale_text(s: f64, u: UnitSys) -> String {
     if u == UnitSys::Imperial && s > 0.0 {
         let n64 = 12.0 * 64.0 / s;
         if (n64 - n64.round()).abs() < 1e-6 && n64 >= 1.0 {
@@ -1687,11 +1687,11 @@ impl App {
                     for (id, name) in list {
                         let already = placed.contains(&id);
                         if ui.add_enabled(!already, egui::Button::new(if already { format!("{}  (already on this sheet)", name) } else { name })).clicked() {
-                            let (w, h) = crate::render::paper_size(u);
+                            let (w, h) = self.doc.view(sheet).map(|v| crate::render::sheet_paper(&self.doc, v)).unwrap_or_else(|| crate::render::paper_size(u));
                             let pid = self.doc.new_id();
                             let n = placed.len() as f64;
                             if let Some(v) = self.doc.view_mut(sheet) {
-                                v.placed.push(Placed { id: pid, view: id, pos: p2(w * 0.4 + n * mm(20.0), h * 0.5 - n * mm(20.0)) });
+                                v.placed.push(Placed { id: pid, view: id, pos: p2(w * 0.4 + n * mm(20.0), h * 0.5 - n * mm(20.0)), anchor: None, label: None });
                             }
                             self.sel = vec![pid];
                             self.status = "Placed. Drag the view to where it belongs on the sheet.".into();

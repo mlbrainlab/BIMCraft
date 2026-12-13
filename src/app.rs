@@ -1209,7 +1209,7 @@ impl App {
         if ["rvt", "rte", "rfa", "rft"].contains(&ext.as_str()) {
             let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let f = match crate::rvt::read(&path) {
+            let (f, runs, placed, notes, more_notes) = match crate::orig::read_all(&path) {
                 Ok(f) => f,
                 Err(e) => {
                     self.status = format!("Could not read {}: {}", file_name, e);
@@ -1234,7 +1234,8 @@ impl App {
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
                 _ => {
                     let name = if f.kind == "template" { "Project1".to_string() } else { stem };
-                    let (doc, more) = crate::orig::to_doc(&f, &name);
+                    let (doc, more) = crate::orig::to_doc_with(&f, &name, &runs, &placed, &notes);
+                    lines.extend(more_notes.iter().cloned());
                     self.load_doc(doc, None);
                     self.dirty = true;
                     lines.extend(more);

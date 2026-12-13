@@ -222,7 +222,7 @@ pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     let mut solids = vec![];
     let mut faces = vec![];
     let (z0, z1) = doc.z_range(e);
-    let col = e.kind.color();
+    let col = e.color();
     let mut add = |poly: Vec<P2>, a: f64, b: f64, color: [u8; 3], alpha: u8| solids.push(Solid { id: e.id, poly, z0: a, z1: b, color, alpha });
     match e.kind {
         Wall | CurtainWall if e.pts.len() >= 2 => {
@@ -629,7 +629,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     for e in &es {
         let id = e.id;
-        let col = e.kind.color();
+        let col = e.color();
         match e.kind {
             Column | StructColumn if !e.pts.is_empty() => {
                 let f = if e.kind == StructColumn { [110, 110, 112, 255] } else { [190, 190, 192, 255] };
@@ -941,10 +941,15 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     let mut faces: Vec<Face> = vec![];
     let mut cuts: Vec<Prim> = vec![];
     let mut dashed: HashSet<Id> = HashSet::new();
+    // ducts and pipes that say what they carry keep that colour for their outlines
+    let mut tinted: HashSet<Id> = HashSet::new();
     for e in doc.elems.iter().filter(|e| !e.kind.is_anno() && visible(v, hide, e)) {
         let (solids, fs) = elem_geometry(doc, e);
         if e.demolished {
             dashed.insert(e.id);
+        }
+        if e.system_color().is_some() {
+            tinted.insert(e.id);
         }
         if let Some((a, b, far)) = section {
             let fd = p2(f[0], f[1]);
@@ -1002,7 +1007,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         };
         let pen = if three_d { 1 } else { 2 };
         let dash = dashed.contains(&fc.id);
-        let ink = [40, 40, 40];
+        let ink = if tinted.contains(&fc.id) { fc.color } else { [40, 40, 40] };
         // Long faces are cut into shorter strips so that sorting back-to-front works; each
         // strip carries the outline segments that belong to it.
         let strips: Vec<(Vec<V3>, Vec<(V3, V3)>)> = match &fc.edges {
@@ -1204,6 +1209,11 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
     }
 }
 
+/// The paper of this sheet: its own size when it has one, else the usual size for the units.
+pub fn sheet_paper(doc: &Doc, v: &View) -> (f64, f64) {
+    v.paper.filter(|p| p.0 > 0.1 && p.1 > 0.1).unwrap_or_else(|| paper_size(doc.units))
+}
+
 pub fn paper_size(u: UnitSys) -> (f64, f64) {
     match u {
         UnitSys::Metric => (mm(841.0), mm(594.0)),
@@ -1214,7 +1224,7 @@ pub fn paper_size(u: UnitSys) -> (f64, f64) {
 fn sheet(c: &mut Ctx) {
     let doc = c.doc;
     let v = c.v;
-    let (w, h) = paper_size(doc.units);
+    let (w, h) = sheet_paper(doc, v);
     c.push(0, Shape::Poly(vec![p2(0.0, 0.0), p2(w, 0.0), p2(w, h), p2(0.0, h)]), 1, [120, 120, 120], Some([255, 255, 255, 255]), false);
     let m = mm(10.0);
     let strip = mm(110.0);
@@ -1252,10 +1262,16 @@ fn sheet(c: &mut Ctx) {
         }
         let prims = view_prims(doc, sub, &Hide::default());
         let Some((lo, hi)) = prims_bbox(&prims) else { continue };
-        let cb = lo.lerp(hi, 0.5);
+        let cb = pl.anchor.unwrap_or(lo.lerp(hi, 0.5));
         let k = 1.0 / sub.scale.max(1.0);
         let tr = |p: P2| pl.pos + (p - cb) * k;
+        // drawings from the original's files are not cropped: leave out what falls off the paper
+        let anchored = pl.anchor.is_some();
+        let on_paper = |q: P2| q.x >= 0.0 && q.x <= w && q.y >= 0.0 && q.y <= h;
         for mut p in prims {
+            if anchored && !shape_pts(&p.shape).into_iter().any(|q| on_paper(tr(q))) {
+                continue;
+            }
             p.id = pl.id;
             p.shape = match p.shape {
                 Shape::Line(a, b) => Shape::Line(tr(a), tr(b)),
@@ -1267,10 +1283,10 @@ fn sheet(c: &mut Ctx) {
             c.out.push(p);
         }
         let half = (hi - lo) * (k * 0.5);
-        let base = pl.pos + p2(-half.x, -half.y - mm(8.0));
+        let base = pl.label.unwrap_or(if anchored { tr(lo) - p2(0.0, mm(8.0)) } else { pl.pos + p2(-half.x, -half.y - mm(8.0)) });
         c.line(pl.id, base, base + p2(mm(70.0), 0.0), 3);
         c.text(pl.id, base + p2(0.0, mm(5.0)), &sub.name, 3.5, false, 0.0);
-        c.text(pl.id, base + p2(0.0, -mm(1.5)), &format!("1 : {}", sub.scale as i64), 2.0, false, 0.0);
+        c.text(pl.id, base + p2(0.0, -mm(1.5)), &crate::ui::scale_text(sub.scale, doc.units), 2.0, false, 0.0);
     }
 }
 

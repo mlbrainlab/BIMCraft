@@ -77,6 +77,36 @@ pub const ALL_KINDS: &[Kind] = &[
     Kind::Region, Kind::Mask, Kind::Cloud,
 ];
 
+impl Element {
+    /// The colour of what a duct or pipe carries, when its Comments name a system.
+    /// Supply, return and exhaust air follow the original's sample drawings; the rest are
+    /// Atrium's own choice.
+    pub fn system_color(&self) -> Option<[u8; 3]> {
+        if !matches!(self.kind, Kind::Duct | Kind::Pipe) {
+            return None;
+        }
+        Some(match self.comments.trim() {
+            "Supply Air" => [0, 0, 255],
+            "Return Air" => [255, 0, 255],
+            "Exhaust Air" => [0, 190, 0],
+            "Other Air" => [0, 160, 160],
+            "Hydronic Supply" => [0, 110, 220],
+            "Hydronic Return" => [220, 90, 0],
+            "Domestic Cold Water" => [0, 90, 255],
+            "Domestic Hot Water" => [230, 30, 30],
+            "Recirculation" => [230, 120, 120],
+            "Sanitary" => [0, 140, 60],
+            "Vent" => [150, 110, 200],
+            "Storm" => [90, 60, 160],
+            "Condensate Drain" => [0, 170, 170],
+            "Fire Protection" => [255, 60, 0],
+            _ => return None,
+        })
+    }
+    pub fn color(&self) -> [u8; 3] {
+        self.system_color().unwrap_or_else(|| self.kind.color())
+    }
+}
 impl Kind {
     pub fn geo(self) -> Geo {
         use Kind::*;
@@ -272,6 +302,13 @@ impl ViewKind {
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Placed {
+    /// The point of the placed view (in its own drawing) that sits at `pos`; the middle of the
+    /// drawing when not set.
+    #[serde(default)]
+    pub anchor: Option<P2>,
+    /// Where the title under the view sits on the paper; below the drawing when not set.
+    #[serde(default)]
+    pub label: Option<P2>,
     pub id: Id,
     pub view: Id,
     pub pos: P2,
@@ -300,6 +337,8 @@ pub struct View {
     pub placed: Vec<Placed>,
     pub sheet_no: String,
     pub yaw: f64,
+    /// Paper size of a sheet (width, height in feet); the usual size for the units when not set.
+    pub paper: Option<(f64, f64)>,
     pub pitch: f64,
 }
 impl Default for View {
@@ -307,7 +346,7 @@ impl Default for View {
         View {
             id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
-            placed: vec![], sheet_no: String::new(), yaw: 0.9, pitch: 0.6,
+            placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, pitch: 0.6,
         }
     }
 }
@@ -1148,7 +1187,7 @@ impl Doc {
         let sheet = d.new_id();
         let v3 = d.views.iter().find(|v| v.kind == ViewKind::ThreeD).unwrap().id;
         let (pa, pb) = (d.new_id(), d.new_id());
-        d.views.push(View { id: sheet, kind: ViewKind::Sheet, name: "Ground Floor Plan".into(), sheet_no: "A101".into(), scale: 1.0, placed: vec![Placed { id: pa, view: l1v, pos: m(210.0, 320.0) }, Placed { id: pb, view: v3, pos: m(540.0, 330.0) }], ..Default::default() });
+        d.views.push(View { id: sheet, kind: ViewKind::Sheet, name: "Ground Floor Plan".into(), sheet_no: "A101".into(), scale: 1.0, placed: vec![Placed { id: pa, view: l1v, pos: m(210.0, 320.0), anchor: None, label: None }, Placed { id: pb, view: v3, pos: m(540.0, 330.0), anchor: None, label: None }], ..Default::default() });
         d
     }
 }

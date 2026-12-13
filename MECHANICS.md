@@ -115,13 +115,27 @@ families (no code of the original is used). Every row is "found" in that sense.
 | File information | text lines "Key: value" (release, build, identity); user names and folder paths are not read |
 | Preview | a PNG picture inside its own stream |
 | Family types | listed with their sizes in a text part of the family file |
+| Duct, pipe, cable tray, conduit | a straight centre line (a point, a direction and two distances along it, in 3D), width or diameter, height, level; round sizes are written with a diameter sign |
+| What a run carries | a number: 1 supply air, 2 return air, 3 exhaust air, 16 sanitary (1, 2 and 16 seen in the samples; the other names are estimated) |
+| View | name, scale (drawing size over real size: 0.0104167 is 1:96), the level a plan was made from, its zero point and its right, up and toward-the-eye directions |
+| View placed on a sheet | sheet, view, and the place on the paper where the view's own zero point lands (feet on paper from the paper's lower left corner); a second point for its title |
+| Place on the paper | paper point = placed point + (model point seen along the view's right and up directions, minus the view's zero point) x scale |
+| Text note | owner view or sheet, top left corner, direction of the lines, box size; the words are stored as formatted text whose size is in half points |
+| Sheet colours of ducts | supply air blue, return air magenta, exhaust air green (seen in the person's picture of the sample's cover sheet) |
 
 What Atrium reads from them: levels, straight grids, straight walls (line, bottom,
-height, type, levels), wall types with layer widths, stair types, views and sheets
-(names and scales), family types with their sizes. Checked on the original's sample
-project: 18 levels, 28 grids and 1,196 walls came across. Not read: doors, windows,
-floors, roofs, ceilings, stairs, rooms, curved walls and grids, materials, parameters,
-drawings on sheets, family shapes. Writing these files is not built.
+height, type, levels), wall types with layer widths, stair types, the file's own
+plans, 3D views and elevations (name, scale, level, direction), sheets with the views
+placed on them and their text notes, straight ducts, pipes, cable trays and conduits
+with what they carry, family types with their sizes. Checked on the original's sample
+projects: 18 levels, 28 grids and 1,196 walls (architecture sample); 1,053 ducts and
+the cover sheet's 3D view and notes landing where the original shows them (services
+sample, compared with the person's picture). The paper size of a sheet is estimated:
+the smallest usual size that holds everything placed on the file's sheets. Not read:
+title blocks, pictures and schedules on sheets, linked models, crop boxes, duct and
+pipe fittings, equipment, doors, windows, floors, roofs, ceilings, stairs, rooms,
+curved walls and grids, materials, parameters, family shapes. Writing these files is
+not built.
 
 ## Where this rebuild differs
 

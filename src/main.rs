@@ -11,6 +11,8 @@ mod model;
 mod orig;
 mod render;
 mod rvt;
+mod rvt_mep;
+mod rvt_sheets;
 #[cfg(test)]
 mod tests;
 mod ui;
