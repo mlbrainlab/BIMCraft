@@ -20,6 +20,9 @@ pub const FOCUS: Color32 = Color32::from_rgb(0x01, 0x60, 0xBF);
 pub const HALO: Color32 = Color32::from_rgb(0x41, 0x95, 0xDB);
 pub const SEARCH_BG: Color32 = Color32::from_rgb(0xF2, 0xF2, 0xF2);
 const GREY_TEXT: Color32 = Color32::from_rgb(105, 105, 105);
+/// Greens of the original's "Modify | ..." tab and its ribbon, judged from a picture of its window.
+const CTX_TAB: Color32 = Color32::from_rgb(156, 204, 101);
+const CTX_RIBBON: Color32 = Color32::from_rgb(232, 242, 220);
 
 pub fn apply_theme(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
@@ -402,7 +405,26 @@ fn type_labels(k: Kind) -> (Option<&'static str>, Option<&'static str>, Option<&
     }
 }
 
-fn scale_text(s: f64) -> String {
+/// "1 : 100" in millimetre projects; inches to the foot (1/8" = 1'-0") in feet-and-inch projects,
+/// which is how the original's view bar wrote the scale of an imperial project.
+fn scale_text(s: f64, u: UnitSys) -> String {
+    if u == UnitSys::Imperial && s > 0.0 {
+        let n64 = 12.0 * 64.0 / s;
+        if (n64 - n64.round()).abs() < 1e-6 && n64 >= 1.0 {
+            let (mut n, mut d) = (n64.round() as i64, 64i64);
+            while n % 2 == 0 && d > 1 {
+                n /= 2;
+                d /= 2;
+            }
+            let (whole, rest) = (n / d, n % d);
+            let inches = match (whole, rest) {
+                (w, 0) => format!("{}", w),
+                (0, r) => format!("{}/{}", r, d),
+                (w, r) => format!("{} {}/{}", w, r, d),
+            };
+            return format!("{}\" = 1'-0\"", inches);
+        }
+    }
     format!("1 : {}", s.round() as i64)
 }
 const DETAIL: [&str; 3] = ["Coarse", "Medium", "Fine"];
@@ -679,6 +701,32 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.45, 0.85), (0.92, 0.3), Stroke::new(1.0, blue));
         }
         "modify" => poly(&[(0.25, 0.08), (0.25, 0.82), (0.44, 0.64), (0.75, 0.62)], Color32::WHITE, Stroke::new(1.5, ink)),
+        "new" => {
+            poly(&[(0.24, 0.08), (0.6, 0.08), (0.78, 0.26), (0.78, 0.92), (0.24, 0.92)], Color32::WHITE, s);
+            path(&[(0.6, 0.08), (0.6, 0.26), (0.78, 0.26)], s);
+        }
+        "open" => {
+            p.rect(bx((0.08, 0.22), (0.46, 0.5)), 1.0, sand, s);
+            p.rect(bx((0.08, 0.36), (0.92, 0.84)), 1.0, sand, s);
+        }
+        "save" => {
+            p.rect(bx((0.12, 0.12), (0.88, 0.88)), 1.5, blue, s);
+            p.rect_filled(bx((0.3, 0.14), (0.7, 0.4)), 0.0, Color32::WHITE);
+            p.rect_filled(bx((0.27, 0.56), (0.73, 0.86)), 0.0, pale);
+        }
+        "undo" | "redo" => {
+            let c = q(0.5, 0.62);
+            let rr = rad * 0.32;
+            p.add(egui::Shape::line(arc_pts(c, rr, std::f32::consts::PI, std::f32::consts::TAU), sb));
+            let x = if id == "undo" { c.x - rr } else { c.x + rr };
+            p.add(egui::Shape::convex_polygon(vec![egui::pos2(x - rad * 0.2, c.y - rad * 0.06), egui::pos2(x + rad * 0.2, c.y - rad * 0.06), egui::pos2(x, c.y + rad * 0.24)], blue, Stroke::NONE));
+        }
+        "close_inactive" => {
+            p.rect(bx((0.08, 0.1), (0.66, 0.6)), 1.0, Color32::WHITE, Stroke::new(1.0, grey));
+            p.rect(bx((0.3, 0.36), (0.92, 0.9)), 1.0, Color32::WHITE, s);
+            line((0.5, 0.52), (0.72, 0.76), Stroke::new(1.4, Color32::from_rgb(200, 60, 50)));
+            line((0.72, 0.52), (0.5, 0.76), Stroke::new(1.4, Color32::from_rgb(200, 60, 50)));
+        }
         "warnings" => {
             poly(&[(0.5, 0.1), (0.94, 0.88), (0.06, 0.88)], Color32::from_rgb(250, 215, 90), s);
             line((0.5, 0.38), (0.5, 0.64), Stroke::new(2.0, ink));
@@ -725,8 +773,42 @@ fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
 }
 
 impl App {
+    /// What the Modify tab is about right now: the tool in use, or what is selected.
+    fn context_name(&self) -> String {
+        match self.tool {
+            Tool::Place(k) => format!("Place {}", k.label()),
+            Tool::Select => {
+                let mut kinds: Vec<&str> = self.sel.iter().filter_map(|id| self.doc.get(*id)).map(|e| e.kind.label()).collect();
+                kinds.dedup();
+                match kinds.len() {
+                    0 => String::new(),
+                    1 => kinds[0].to_string(),
+                    _ => "Multi-Select".to_string(),
+                }
+            }
+            t => format!("{:?}", t).split('(').next().unwrap_or("").to_string(),
+        }
+    }
+
     pub fn top_bars(&mut self, ctx: &egui::Context) {
         let mut run: Option<String> = None;
+        // The original jumps to its Modify tab when a tool starts or something is selected, and
+        // back to the tab it came from afterwards (seen in its open window).
+        let modify_tab = TABS.len() - 1;
+        let ctx_name = self.context_name();
+        if ctx_name != self.ctx_name {
+            if self.ctx_name.is_empty() {
+                self.ctx_prev = self.tab;
+            }
+            if ctx_name.is_empty() {
+                if self.tab == modify_tab {
+                    self.tab = self.ctx_prev;
+                }
+            } else {
+                self.tab = modify_tab;
+            }
+            self.ctx_name = ctx_name.clone();
+        }
         egui::TopBottomPanel::top("qat").exact_height(26.0).frame(bar(C2)).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -735,8 +817,17 @@ impl App {
                         ui.separator();
                         continue;
                     }
+                    // small pictures only, like the original's quick bar; the name shows on hover
                     let on = *id == "thin_lines" && self.thin;
-                    if ui.add(egui::Button::new(RichText::new(*label).size(11.5)).frame(on).selected(on)).on_hover_text(*tip).clicked() {
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 22.0), egui::Sense::click());
+                    let resp = resp.on_hover_text(format!("{}\n{}", label, tip));
+                    if on {
+                        ui.painter().rect(rect, 2.0, SELECTED, Stroke::new(1.0, FOCUS));
+                    } else if resp.hovered() {
+                        ui.painter().rect(rect, 2.0, HOVER, Stroke::new(1.0, HALO));
+                    }
+                    icon(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::vec2(17.0, 17.0)), id, label);
+                    if resp.clicked() {
                         run = Some(id.to_string());
                     }
                 }
@@ -759,7 +850,7 @@ impl App {
                     ui.menu_button(RichText::new("File").color(Color32::WHITE).strong(), |ui| {
                         mi(ui, &mut run, "New (millimetres)", "new");
                         mi(ui, &mut run, "New (feet and inches)", "new_imperial");
-                        mi(ui, &mut run, "Open...", "open");
+                        mi(ui, &mut run, "Open... (Atrium projects; the original's projects, templates, families)", "open");
                         mi(ui, &mut run, "Open the sample house", "open_sample");
                         ui.separator();
                         mi(ui, &mut run, "Save", "save");
@@ -792,13 +883,21 @@ impl App {
                     });
                 });
                 for (i, t) in TABS.iter().enumerate() {
-                    if ui.selectable_label(self.tab == i, t.name).clicked() {
+                    if i == modify_tab && !ctx_name.is_empty() {
+                        // like the original: the Modify tab names what it is working on and turns green
+                        let text = RichText::new(format!("Modify | {}", ctx_name)).color(Color32::from_rgb(30, 50, 10));
+                        let fill = if self.tab == i { CTX_TAB } else { CTX_RIBBON };
+                        if ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::new(1.0, CTX_TAB))).clicked() {
+                            self.tab = i;
+                        }
+                    } else if ui.selectable_label(self.tab == i, t.name).clicked() {
                         self.tab = i;
                     }
                 }
             });
         });
-        egui::TopBottomPanel::top("ribbon").exact_height(84.0).frame(bar(C1)).show(ctx, |ui| {
+        let ribbon_fill = if self.tab == modify_tab && !ctx_name.is_empty() { CTX_RIBBON } else { C1 };
+        egui::TopBottomPanel::top("ribbon").exact_height(84.0).frame(bar(ribbon_fill)).show(ctx, |ui| {
             let tab = &TABS[self.tab.min(TABS.len() - 1)];
             let mut not_built: Option<&'static str> = None;
             egui::ScrollArea::horizontal().id_salt("ribbon_scroll").show(ui, |ui| {
@@ -1294,9 +1393,9 @@ impl App {
                 let u = self.doc.units;
                 if !matches!(v.kind, ViewKind::Schedule | ViewKind::Sheet) {
                     let scales: &[f64] = if u == UnitSys::Metric { &[1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0, 1000.0] } else { &[1.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0, 192.0, 384.0] };
-                    egui::ComboBox::from_id_salt("vb_scale").width(80.0).selected_text(scale_text(v.scale)).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("vb_scale").width(if u == UnitSys::Metric { 80.0 } else { 110.0 }).selected_text(scale_text(v.scale, u)).show_ui(ui, |ui| {
                         for s in scales {
-                            ui.selectable_value(&mut v.scale, *s, scale_text(*s));
+                            ui.selectable_value(&mut v.scale, *s, scale_text(*s, u));
                         }
                     });
                     egui::ComboBox::from_id_salt("vb_detail").width(80.0).selected_text(DETAIL[v.detail.min(2) as usize]).show_ui(ui, |ui| {
@@ -1370,6 +1469,7 @@ impl App {
             Dlg::Rename(_) => "Rename View",
             Dlg::EditText(_) => "Edit Text",
             Dlg::Discard(_) => "Save Changes?",
+            Dlg::Original => "Opened from the original program",
             Dlg::None => "",
         };
         egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| match dlg.clone() {
@@ -1660,7 +1760,36 @@ impl App {
                 ui.label(RichText::new("Atrium").heading());
                 ui.label("A building design program made for you with Craft Anything.");
                 ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions,\ntags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
-                ui.label(RichText::new("Projects are saved in Atrium's own file format.").color(GREY_TEXT));
+                ui.label(RichText::new("Projects are saved in Atrium's own file format. The original program's projects, templates and\nfamilies can be opened (levels, grids, straight walls, wall and stair types); they cannot be saved.").color(GREY_TEXT));
+            }
+            Dlg::Original => {
+                ui.label(RichText::new(self.orig_title.clone()).strong());
+                // the small picture the file carries of itself
+                if self.orig_tex.is_none() {
+                    if let Some(img) = self.orig_png.as_ref().and_then(|b| image::load_from_memory(b).ok()) {
+                        let rgba = img.to_rgba8();
+                        let size = [rgba.width() as usize, rgba.height() as usize];
+                        if size[0] > 0 && size[1] > 0 && size[0] <= 4096 && size[1] <= 4096 {
+                            let ci = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                            self.orig_tex = Some(ctx.load_texture("orig_preview", ci, egui::TextureOptions::LINEAR));
+                        }
+                    }
+                    self.orig_png = None;
+                }
+                if let Some(t) = &self.orig_tex {
+                    let s = t.size_vec2();
+                    let k = (240.0 / s.x.max(1.0)).min(160.0 / s.y.max(1.0)).min(2.0);
+                    ui.add(egui::Image::new((t.id(), s * k)));
+                }
+                egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    ui.set_max_width(560.0);
+                    for l in &self.orig_lines {
+                        ui.label(l);
+                    }
+                });
+                if ui.button("Close").clicked() {
+                    close = true;
+                }
             }
             Dlg::Materials => {
                 let mut names: Vec<String> = self.doc.types.iter().map(|t| t.material.clone()).filter(|m| !m.is_empty()).collect();

@@ -1,0 +1,1718 @@
+//! Reads the original program's project, template and family files (.rvt, .rte, .rfa, .rft).
+//! Own code, written from looking at the bytes of sample files. Needs only std and flate2.
+//!
+//! How such a file is laid out, as far as this reader knows it:
+//! - The file is a compound file (a small file system in a file) holding named streams.
+//! - A stream longer than 64,896 bytes is stored in pages: 64,896 bytes of content, then 353
+//!   bytes that are not content (their purpose is not known). They are left out on reading.
+//! - Most streams hold gzip blocks. Each block's check sum is verified after unpacking.
+//! - "Formats/Latest" is the class list: every kind of object the file can hold, with the
+//!   name and type of each of its fields. Classes are numbered in order of first appearance,
+//!   starting at 12.
+//! - "Global/ElemTable" lists the ids of the model's elements.
+//! - "Partitions/NN" hold the elements. Each element is a record: the element's own fields in
+//!   class-list order (parents first), then the objects it points at, then the objects those
+//!   point at, and so on. A record is trusted only when reading it this way ends exactly at
+//!   its last byte.
+//! - All lengths are in feet.
+//!
+//! `read` never changes the file and never panics on odd input: everything is bounds-checked
+//! and anything not understood is left out and mentioned in `notes`.
+
+// The app uses only part of this module; the rest is kept for study and for later features.
+#![allow(dead_code)]
+
+use std::io::Read;
+use std::path::Path;
+
+/// One stream of the compound file: its path inside the file and its bytes.
+pub struct Stream {
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+fn u16le(b: &[u8], o: usize) -> Option<u16> {
+    b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
+}
+fn u32le(b: &[u8], o: usize) -> Option<u32> {
+    b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+fn u64le(b: &[u8], o: usize) -> Option<u64> {
+    b.get(o..o + 8).map(|s| u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
+}
+
+const END: u32 = 0xFFFF_FFFE;
+const FREE: u32 = 0xFFFF_FFFF;
+
+/// Reads every stream of a compound file (the "file system in a file" container).
+pub fn read_container(bytes: &[u8]) -> Result<Vec<Stream>, String> {
+    if bytes.len() < 512 || bytes[..8] != [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
+        return Err("This is not a compound file.".into());
+    }
+    let major = u16le(bytes, 0x1A).unwrap_or(3);
+    let shift = u16le(bytes, 0x1E).unwrap_or(9) as u32;
+    let mini_shift = u16le(bytes, 0x20).unwrap_or(6) as u32;
+    if !(shift == 9 || shift == 12) || mini_shift != 6 {
+        return Err("Unusual sector sizes in the file header.".into());
+    }
+    let ss = 1usize << shift;
+    let sector = |n: u32| -> Option<&[u8]> {
+        let o = (n as usize).checked_add(1)?.checked_mul(ss)?;
+        bytes.get(o..o + ss)
+    };
+    let fat_count = u32le(bytes, 0x2C).unwrap_or(0) as usize;
+    let dir_start = u32le(bytes, 0x30).unwrap_or(END);
+    let cutoff = u32le(bytes, 0x38).unwrap_or(4096) as u64;
+    let minifat_start = u32le(bytes, 0x3C).unwrap_or(END);
+    let mut difat_next = u32le(bytes, 0x44).unwrap_or(END);
+    // list of FAT sectors: 109 in the header, the rest in chained DIFAT sectors
+    let mut fat_sectors: Vec<u32> = (0..109).filter_map(|i| u32le(bytes, 0x4C + i * 4)).filter(|s| *s < END - 1).collect();
+    let mut guard = 0;
+    while difat_next < END - 1 && guard < 100_000 {
+        guard += 1;
+        let Some(s) = sector(difat_next) else { break };
+        let per = ss / 4 - 1;
+        for i in 0..per {
+            let v = u32le(s, i * 4).unwrap_or(FREE);
+            if v < END - 1 {
+                fat_sectors.push(v);
+            }
+        }
+        difat_next = u32le(s, per * 4).unwrap_or(END);
+    }
+    fat_sectors.truncate(fat_count.max(1));
+    let mut fat: Vec<u32> = Vec::with_capacity(fat_sectors.len() * ss / 4);
+    for fs in &fat_sectors {
+        let Some(s) = sector(*fs) else { return Err("The file is cut short (allocation table).".into()) };
+        fat.extend(s.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+    }
+    let chain = |start: u32, limit: Option<u64>| -> Vec<u8> {
+        let mut out = vec![];
+        let mut s = start;
+        let mut steps = 0usize;
+        while s < END - 1 && steps <= fat.len() {
+            steps += 1;
+            let Some(sec) = sector(s) else { break };
+            out.extend_from_slice(sec);
+            if let Some(l) = limit {
+                if out.len() as u64 >= l {
+                    break;
+                }
+            }
+            s = fat.get(s as usize).copied().unwrap_or(END);
+        }
+        if let Some(l) = limit {
+            out.truncate(l as usize);
+        }
+        out
+    };
+    let dir = chain(dir_start, None);
+    let minifat_bytes = chain(minifat_start, None);
+    let minifat: Vec<u32> = minifat_bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    struct Ent {
+        name: String,
+        kind: u8,
+        left: u32,
+        right: u32,
+        child: u32,
+        start: u32,
+        size: u64,
+    }
+    let ents: Vec<Ent> = dir
+        .chunks_exact(128)
+        .map(|e| {
+            let nl = (u16le(e, 0x40).unwrap_or(0) as usize).min(64);
+            let units: Vec<u16> = e[..nl.saturating_sub(2)].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let size = if major >= 4 { u64le(e, 0x78).unwrap_or(0) } else { u32le(e, 0x78).unwrap_or(0) as u64 };
+            Ent { name: String::from_utf16_lossy(&units), kind: e[0x42], left: u32le(e, 0x44).unwrap_or(FREE), right: u32le(e, 0x48).unwrap_or(FREE), child: u32le(e, 0x4C).unwrap_or(FREE), start: u32le(e, 0x74).unwrap_or(END), size }
+        })
+        .collect();
+    let Some(root) = ents.first() else { return Err("The file has no directory.".into()) };
+    let mini_stream = chain(root.start, Some(root.size));
+    let mini_chain = |start: u32, size: u64| -> Vec<u8> {
+        let mut out = vec![];
+        let mut s = start;
+        let mut steps = 0usize;
+        while s < END - 1 && steps <= minifat.len() && (out.len() as u64) < size {
+            steps += 1;
+            let o = s as usize * 64;
+            let Some(sec) = mini_stream.get(o..o + 64) else { break };
+            out.extend_from_slice(sec);
+            s = minifat.get(s as usize).copied().unwrap_or(END);
+        }
+        out.truncate(size as usize);
+        out
+    };
+    // walk the directory tree (each storage holds a small binary tree of its children)
+    let mut out: Vec<Stream> = vec![];
+    let mut stack: Vec<(u32, String)> = vec![(root.child, String::new())];
+    let mut seen = vec![false; ents.len()];
+    while let Some((id, prefix)) = stack.pop() {
+        let Some(e) = ents.get(id as usize) else { continue };
+        if seen[id as usize] {
+            continue;
+        }
+        seen[id as usize] = true;
+        stack.push((e.left, prefix.clone()));
+        stack.push((e.right, prefix.clone()));
+        let path = if prefix.is_empty() { e.name.clone() } else { format!("{prefix}/{}", e.name) };
+        match e.kind {
+            1 => stack.push((e.child, path)),
+            2 => {
+                if e.size > bytes.len() as u64 {
+                    continue;
+                }
+                let data = if e.size < cutoff { mini_chain(e.start, e.size) } else { chain(e.start, Some(e.size)) };
+                out.push(Stream { name: path, data });
+            }
+            _ => {}
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// Long streams are stored in pages: 64,896 bytes of content followed by 353 bytes that are
+/// not content (found by test: leaving them out makes every packed block's check sum agree).
+pub const PAGE_DATA: usize = 64_896;
+pub const PAGE_EXTRA: usize = 353;
+
+/// The content of a stream with the extra bytes between pages left out.
+pub fn without_page_extras(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut i = 0;
+    while i < data.len() {
+        let end = (i + PAGE_DATA).min(data.len());
+        out.extend_from_slice(&data[i..end]);
+        i = end + PAGE_EXTRA;
+    }
+    out
+}
+
+/// One unpacked gzip block of a stream.
+pub struct Block {
+    /// where its gzip header starts in the (page-cleaned) stream
+    pub offset: usize,
+    pub data: Vec<u8>,
+    /// true when the stored check sum and size agree with the unpacked bytes
+    pub verified: bool,
+}
+
+/// Unpacks every gzip block found in a stream, in order, and checks each against the check sum
+/// and size stored after it. Stops once `cap` unpacked bytes have been collected.
+pub fn gzip_blocks(data: &[u8], cap: usize) -> Vec<Block> {
+    let mut out = vec![];
+    let mut i = 0usize;
+    let mut total = 0usize;
+    while i + 18 <= data.len() && total <= cap {
+        if data[i] == 0x1F && data[i + 1] == 0x8B && data[i + 2] == 0x08 && data[i + 3] == 0 {
+            let mut buf = vec![];
+            let mut dec = flate2::bufread::DeflateDecoder::new(&data[i + 10..]);
+            let finished = dec.by_ref().take((cap - total.min(cap)) as u64 + 1).read_to_end(&mut buf).is_ok();
+            let used = dec.total_in() as usize;
+            let end = i + 10 + used;
+            if finished && !buf.is_empty() && used > 0 {
+                let mut crc = flate2::Crc::new();
+                crc.update(&buf);
+                let verified = u32le(data, end) == Some(crc.sum()) && u32le(data, end + 4) == Some(buf.len() as u32);
+                total += buf.len();
+                out.push(Block { offset: i, data: buf, verified });
+                i = if verified { end + 8 } else { end };
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A stream's packed blocks, with the page layout worked out: tried as stored first, and with
+/// the page extras left out when that gives more blocks whose check sums agree.
+pub fn stream_blocks(data: &[u8], cap: usize) -> Vec<Block> {
+    let plain = gzip_blocks(data, cap);
+    if data.len() <= PAGE_DATA || (!plain.is_empty() && plain.iter().all(|b| b.verified)) {
+        return plain;
+    }
+    let cleaned = gzip_blocks(&without_page_extras(data), cap);
+    let good = |v: &Vec<Block>| v.iter().filter(|b| b.verified).count();
+    if good(&cleaned) >= good(&plain) {
+        cleaned
+    } else {
+        plain
+    }
+}
+
+pub fn read_streams(path: &Path) -> Result<Vec<Stream>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read the file: {e}"))?;
+    read_container(&bytes)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The class list ("Formats/Latest"): every class the file can hold, with its fields.
+// ---------------------------------------------------------------------------------------------
+
+/// One field of a class as the class list describes it.
+#[derive(Clone, Debug)]
+pub struct Field {
+    pub name: String,
+    /// 1 flag, 4 whole number, 7 number, 8 text, 0x0b 64-bit id, 0x0d nested array, 0x0e class value
+    pub kind: u8,
+    /// low part: 0 value, 1 or 3 reference; high part: 0x10 fixed array, 0x50 list, 0x60 text
+    pub flags: u8,
+    /// further markers; 2 marks a working value that is not kept in the file
+    pub extra: u16,
+    pub count: u32,
+    /// class number for class values
+    pub class: u16,
+    /// for nested arrays: kind, flags and count of the inner array
+    pub inner: Option<(u8, u8, u32)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Class {
+    pub name: String,
+    /// classes are numbered in the order their names first appear, starting at 12
+    pub index: u16,
+    /// 0 when it has no parent
+    pub parent: u16,
+    pub version: u32,
+    pub fields: Vec<Field>,
+}
+
+struct SchemaReader<'a> {
+    d: &'a [u8],
+    o: usize,
+    next: u16,
+    depth: u32,
+    classes: Vec<Class>,
+    ok: bool,
+}
+
+impl<'a> SchemaReader<'a> {
+    fn u16(&mut self) -> u16 {
+        let v = u16le(self.d, self.o).unwrap_or_else(|| {
+            self.ok = false;
+            0
+        });
+        self.o += 2;
+        v
+    }
+    fn u32(&mut self) -> u32 {
+        let v = u32le(self.d, self.o).unwrap_or_else(|| {
+            self.ok = false;
+            0
+        });
+        self.o += 4;
+        v
+    }
+    fn name(&mut self, len: usize) -> String {
+        if len == 0 || len > 400 {
+            self.ok = false;
+            return String::new();
+        }
+        let Some(s) = self.d.get(self.o..self.o + len) else {
+            self.ok = false;
+            return String::new();
+        };
+        self.o += len;
+        if !s.iter().all(|c| (0x20..0x7f).contains(c)) {
+            self.ok = false;
+        }
+        String::from_utf8_lossy(s).to_string()
+    }
+    /// class := 0u16, name, parent tag (with the parent's description inline the first time),
+    /// version, field count, fields, count of 16-byte ids, the ids
+    fn class(&mut self, expect: Option<u16>) -> u16 {
+        let index = self.next;
+        self.next = self.next.wrapping_add(1);
+        self.depth += 1;
+        if self.depth > 64 || expect.is_some_and(|e| e != index) || self.u16() != 0 {
+            self.ok = false;
+        }
+        let nl = self.u16() as usize;
+        let name = self.name(nl);
+        let tag = self.u16();
+        if self.ok && tag & 0x8000 != 0 {
+            self.class(Some(tag & 0x7fff));
+        }
+        let version = self.u32();
+        let n = self.u32();
+        if n > 5000 {
+            self.ok = false;
+        }
+        let mut fields = vec![];
+        for _ in 0..n {
+            if !self.ok {
+                break;
+            }
+            let fl = self.u32() as usize;
+            let fname = self.name(fl);
+            let f = self.field(fname);
+            fields.push(f);
+        }
+        let ids = self.u32() as usize;
+        if !self.ok || ids > self.d.len() / 16 {
+            self.ok = false;
+        } else {
+            self.o += ids * 16;
+        }
+        self.depth -= 1;
+        if self.ok {
+            self.classes.push(Class { name, index, parent: tag & 0x7fff, version, fields });
+        }
+        index
+    }
+    fn field(&mut self, name: String) -> Field {
+        let kind = self.d.get(self.o).copied().unwrap_or(0);
+        let flags = self.d.get(self.o + 1).copied().unwrap_or(0);
+        self.o += 4;
+        let extra = u16le(self.d, self.o.wrapping_sub(2)).unwrap_or(0);
+        let mut f = Field { name, kind, flags, extra, count: 0, class: 0, inner: None };
+        if kind == 0 || kind > 0x20 {
+            self.ok = false;
+            return f;
+        }
+        if flags & 0xf0 == 0x10 {
+            f.count = self.u32();
+        }
+        match kind {
+            0x0e => {
+                if flags & 0x0f == 0 {
+                    let tag = self.u16();
+                    f.class = tag & 0x7fff;
+                    if self.ok && tag & 0x8000 != 0 {
+                        self.class(Some(tag & 0x7fff));
+                    }
+                }
+            }
+            0x0d => {
+                let il = self.u32() as usize;
+                let iname = self.name(il);
+                if self.ok {
+                    let g = self.field(iname);
+                    f.inner = Some((g.kind, g.flags, g.count));
+                    f.class = g.class;
+                    if g.kind == 0x0e && g.flags & 0x0f == 0 {
+                        let tag = self.u16();
+                        if self.ok && tag & 0x8000 != 0 {
+                            self.class(Some(tag & 0x7fff));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        f
+    }
+}
+
+/// Reads the class list. Returns the classes read and whether the whole list was understood.
+pub fn read_classes(unpacked: &[u8]) -> (Vec<Class>, bool) {
+    let mut r = SchemaReader { d: unpacked, o: 0, next: 12, depth: 0, classes: vec![], ok: true };
+    let mut whole = true;
+    while r.o + 8 < unpacked.len() {
+        // the list ends with a few zero bytes
+        if unpacked[r.o..].iter().all(|b| *b == 0) {
+            break;
+        }
+        r.class(None);
+        if !r.ok {
+            whole = false;
+            break;
+        }
+    }
+    (r.classes, whole)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Element records: levels and grids
+// ---------------------------------------------------------------------------------------------
+
+/// A value read from an element record.
+#[derive(Clone, Debug, PartialEq)]
+enum Val {
+    Flag(bool),
+    Int(i64),
+    Num(f64),
+    Nums(Vec<f64>),
+    Text(String),
+    /// a reference: the number of the object pointed at and its class number (0, 0 for none)
+    Ref(u32, u16),
+    /// a list of class values: one row of named values each
+    Rows(Vec<Vec<(String, Val)>>),
+    Other,
+}
+
+struct Rec<'a> {
+    d: &'a [u8],
+    o: usize,
+    /// the references met so far, in order: (number, class number, name of the field)
+    refs: Vec<(u32, u16, String)>,
+}
+
+impl<'a> Rec<'a> {
+    fn u8(&mut self) -> Option<u8> {
+        let v = *self.d.get(self.o)?;
+        self.o += 1;
+        Some(v)
+    }
+    fn u32(&mut self) -> Option<u32> {
+        let v = u32le(self.d, self.o)?;
+        self.o += 4;
+        Some(v)
+    }
+    fn f64(&mut self) -> Option<f64> {
+        let v = f64::from_bits(u64le(self.d, self.o)?);
+        self.o += 8;
+        v.is_finite().then_some(v)
+    }
+    /// a reference: zero, or a number followed by the class number of what it points at
+    fn reference(&mut self, class_limit: u16, field: &str) -> Option<(u32, u16)> {
+        let n = self.u32()?;
+        if n == 0 {
+            return Some((0, 0));
+        }
+        let c = u16le(self.d, self.o)?;
+        self.o += 2;
+        if c < 12 || c >= class_limit {
+            return None;
+        }
+        self.refs.push((n, c, field.to_string()));
+        Some((n, c))
+    }
+}
+
+struct Layout<'a> {
+    classes: &'a [Class],
+    /// one more than the highest class number
+    limit: u16,
+    /// where each class number sits in `classes` (plus one; zero for none)
+    slots: Vec<u32>,
+}
+
+impl<'a> Layout<'a> {
+    fn new(classes: &'a [Class]) -> Layout<'a> {
+        let limit = classes.iter().map(|c| c.index).max().unwrap_or(0).saturating_add(1);
+        let mut slots = vec![0u32; limit as usize + 1];
+        for (k, c) in classes.iter().enumerate() {
+            if slots[c.index as usize] == 0 {
+                slots[c.index as usize] = k as u32 + 1;
+            }
+        }
+        Layout { classes, limit, slots }
+    }
+    fn by_index(&self, i: u16) -> Option<&'a Class> {
+        match self.slots.get(i as usize) {
+            Some(s) if *s > 0 => self.classes.get(*s as usize - 1),
+            _ => None,
+        }
+    }
+    fn number(&self, name: &str) -> u16 {
+        self.classes.iter().find(|c| c.name == name).map(|c| c.index).unwrap_or(0)
+    }
+    /// Reads the fields of a class (its parents' fields first). None when a field is of a kind
+    /// this reader does not handle or a value is not believable.
+    fn read(&self, c: &Class, r: &mut Rec, out: &mut Vec<(String, Val)>, depth: u32) -> Option<()> {
+        if depth > 8 {
+            return None;
+        }
+        if c.parent != 0 {
+            self.read(self.by_index(c.parent)?, r, out, depth + 1)?;
+        }
+        for f in &c.fields {
+            if f.kind != 0x0d && f.extra & 0x0002 != 0 {
+                // a working value: not kept in the file
+                continue;
+            }
+            // sizes of the plain kinds: 1 flag, 2 one byte, 3 two bytes, 4 and 5 four bytes,
+            // 6 four bytes (a short number), 7 eight bytes (a number), 0x0b eight bytes
+            let size = match f.kind {
+                0x01 | 0x02 => 1usize,
+                0x03 => 2,
+                0x04 | 0x05 | 0x06 => 4,
+                0x07 | 0x0b => 8,
+                _ => 0,
+            };
+            let v = match (f.kind, f.flags) {
+                (0x02, 0x00) | (0x03, 0x00) | (0x06, 0x00) => {
+                    r.d.get(r.o..r.o + size)?;
+                    r.o += size;
+                    Val::Other
+                }
+                (0x01, 0x10) | (0x02, 0x10) | (0x03, 0x10) | (0x06, 0x10) | (0x0b, 0x10) => {
+                    let n = f.count.min(1 << 20) as usize * size;
+                    r.d.get(r.o..r.o + n)?;
+                    r.o += n;
+                    Val::Other
+                }
+                (0x01, 0x50) | (0x02, 0x50) | (0x03, 0x50) | (0x06, 0x50) | (0x0b, 0x50) => {
+                    let n = r.u32()? as usize;
+                    if n > 16 << 20 {
+                        return None;
+                    }
+                    r.d.get(r.o..r.o + n * size)?;
+                    r.o += n * size;
+                    Val::Other
+                }
+                (0x0e, 0x13) => {
+                    // a fixed row of plain links, four bytes each
+                    let n = f.count.min(4096) as usize * 4;
+                    r.d.get(r.o..r.o + n)?;
+                    r.o += n;
+                    Val::Other
+                }
+                (0x0e, 0x53) => {
+                    let n = r.u32()? as usize;
+                    if n > 1 << 20 {
+                        return None;
+                    }
+                    r.d.get(r.o..r.o + n * 4)?;
+                    r.o += n * 4;
+                    Val::Other
+                }
+                (0x0e, 0x11) => {
+                    for _ in 0..f.count.min(4096) {
+                        r.reference(self.limit, &f.name)?;
+                    }
+                    Val::Other
+                }
+                (0x04, 0x10) | (0x05, 0x10) => {
+                    for _ in 0..f.count.min(4096) {
+                        r.u32()?;
+                    }
+                    Val::Other
+                }
+                (0x04, 0x50) | (0x05, 0x50) => {
+                    let n = r.u32()?;
+                    if n > 1_000_000 {
+                        return None;
+                    }
+                    r.d.get(r.o..r.o + n as usize * 4)?;
+                    r.o += n as usize * 4;
+                    Val::Other
+                }
+                (0x07, 0x50) => {
+                    let n = r.u32()?;
+                    if n > 1_000_000 {
+                        return None;
+                    }
+                    r.d.get(r.o..r.o + n as usize * 8)?;
+                    r.o += n as usize * 8;
+                    Val::Other
+                }
+                (0x0e, 0x10) | (0x0e, 0x50) => {
+                    // an array or list of class values, each stored in place
+                    let n = if f.flags == 0x10 { f.count } else { r.u32()? };
+                    if n > 1_000_000 {
+                        return None;
+                    }
+                    let inner = self.by_index(f.class)?;
+                    let mut rows = vec![];
+                    for _ in 0..n {
+                        let mut sub = vec![];
+                        self.read(inner, r, &mut sub, depth + 1)?;
+                        // only short lists are kept; long ones are just stepped over
+                        if rows.len() < 256 {
+                            rows.push(sub);
+                        }
+                    }
+                    Val::Rows(rows)
+                }
+                (0x01, 0x00) => {
+                    let b = r.u8()?;
+                    if b > 1 {
+                        return None;
+                    }
+                    Val::Flag(b == 1)
+                }
+                (0x04, 0x00) | (0x05, 0x00) => Val::Int(r.u32()? as i32 as i64),
+                (0x0b, 0x00) => {
+                    let v = u64le(r.d, r.o)? as i64;
+                    r.o += 8;
+                    Val::Int(v)
+                }
+                (0x07, 0x00) => Val::Num(r.f64()?),
+                (0x07, 0x10) => {
+                    let mut v = vec![];
+                    for _ in 0..f.count.min(64) {
+                        v.push(r.f64()?);
+                    }
+                    Val::Nums(v)
+                }
+                (0x0d, 0x10) => {
+                    let (ik, ifl, ic) = f.inner?;
+                    if (ik, ifl) == (0x0e, 0x10) {
+                        // rows of class values, each stored in place
+                        let inner = self.by_index(f.class)?;
+                        let mut sub = vec![];
+                        for _ in 0..(f.count.min(64) * ic.min(64)) {
+                            sub.clear();
+                            self.read(inner, r, &mut sub, depth + 1)?;
+                        }
+                        out.push((f.name.clone(), Val::Other));
+                        continue;
+                    }
+                    if (ik, ifl) != (0x07, 0x10) {
+                        return None;
+                    }
+                    let mut v = vec![];
+                    for _ in 0..(f.count.min(64) * ic.min(64)) {
+                        v.push(r.f64()?);
+                    }
+                    Val::Nums(v)
+                }
+                (0x08, 0x60) => {
+                    let n = r.u32()? as usize;
+                    if n > 1000 {
+                        return None;
+                    }
+                    let b = r.d.get(r.o..r.o + n * 2)?;
+                    r.o += n * 2;
+                    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                    let s = String::from_utf16(&units).ok()?;
+                    if s.chars().any(|c| c.is_control()) {
+                        return None;
+                    }
+                    Val::Text(s)
+                }
+                (0x0e, 0x01) | (0x0e, 0x02) => {
+                    let (n, c) = r.reference(self.limit, &f.name)?;
+                    Val::Ref(n, c)
+                }
+                (0x0e, 0x03) => {
+                    Val::Int(r.u32()? as i64)
+                }
+                (0x0e, 0x51) => {
+                    let n = r.u32()?;
+                    if n > 1_000_000 {
+                        return None;
+                    }
+                    for _ in 0..n {
+                        r.reference(self.limit, &f.name)?;
+                    }
+                    Val::Other
+                }
+                (0x0e, 0x00) => {
+                    // a class value stored in place: its own fields follow
+                    let inner = self.by_index(f.class)?;
+                    let mut sub = vec![];
+                    self.read(inner, r, &mut sub, depth + 1)?;
+                    match sub.as_slice() {
+                        [(_, v)] => v.clone(),
+                        _ => Val::Other,
+                    }
+                }
+                _ => return None,
+            };
+            out.push((f.name.clone(), v));
+        }
+        Some(())
+    }
+}
+
+/// One record inside a partition: an element's data, or the short header kept beside it.
+pub struct Record<'a> {
+    pub id: i64,
+    /// the class number the record starts with (0 for an empty record)
+    pub class: u16,
+    /// the record's bytes, class number included
+    pub data: &'a [u8],
+    /// true for the short per-element header, false for the element itself
+    pub header: bool,
+}
+
+/// What walking a partition's records came to.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Walk {
+    pub elements: usize,
+    pub headers: usize,
+    /// blocks (or parts of blocks) that are not laid out as records this reader knows
+    pub unknown_blocks: usize,
+}
+
+const MAX_RECORD: usize = 256 << 20;
+
+enum Frame {
+    Whole { id: i64, start: usize, end: usize, header: bool },
+    Partial,
+    Unknown,
+}
+
+/// Works out the record that starts at `o`. Two layouts are in use:
+/// element: id (8 bytes), check value (4), length (4), data, length again (4);
+/// header:  id (8 bytes), length (4), data, length again (4).
+fn frame(buf: &[u8], o: usize, header_class: u16, class_limit: u16) -> Frame {
+    let (Some(id), Some(a), Some(b), Some(c)) = (u64le(buf, o), u32le(buf, o + 8), u32le(buf, o + 12), u16le(buf, o + 16)) else {
+        return Frame::Partial;
+    };
+    let id = id as i64;
+    let mut partial = false;
+    // element layout
+    let len = b as usize;
+    if len <= MAX_RECORD && (len == 0 || (len >= 2 && c >= 12 && c < class_limit)) {
+        let (start, end) = (o + 16, o + 16 + len);
+        match u32le(buf, end) {
+            Some(t) if t as usize == len => return Frame::Whole { id, start, end, header: false },
+            Some(_) => {}
+            None => partial = true,
+        }
+    }
+    // header layout
+    let len = a as usize;
+    if len <= MAX_RECORD && len >= 2 && (b & 0xFFFF) as u16 == header_class {
+        let (start, end) = (o + 12, o + 12 + len);
+        match u32le(buf, end) {
+            Some(t) if t as usize == len => return Frame::Whole { id, start, end, header: true },
+            Some(_) => {}
+            None => partial = true,
+        }
+    }
+    if partial {
+        Frame::Partial
+    } else {
+        Frame::Unknown
+    }
+}
+
+/// Goes through the records of one partition stream, in order. A record larger than a block
+/// continues in the blocks that follow it.
+pub fn for_each_record(blocks: &[Block], header_class: u16, class_limit: u16, mut each: impl FnMut(&Record)) -> Walk {
+    let mut w = Walk::default();
+    let mut carry: Vec<u8> = vec![];
+    for b in blocks {
+        if !b.verified {
+            carry.clear();
+            w.unknown_blocks += 1;
+            continue;
+        }
+        let joined: Vec<u8>;
+        let buf: &[u8] = if carry.is_empty() {
+            &b.data
+        } else {
+            carry.extend_from_slice(&b.data);
+            joined = std::mem::take(&mut carry);
+            &joined
+        };
+        let mut o = 0;
+        while o < buf.len() {
+            // a run of headers ends with an id of all ones and eight zero bytes
+            if u64le(buf, o) == Some(u64::MAX) && u64le(buf, o + 8) == Some(0) {
+                o += 16;
+                continue;
+            }
+            match frame(buf, o, header_class, class_limit) {
+                Frame::Whole { id, start, end, header } => {
+                    let data = &buf[start..end];
+                    if header {
+                        w.headers += 1;
+                    } else {
+                        w.elements += 1;
+                    }
+                    each(&Record { id, class: u16le(data, 0).unwrap_or(0), data, header });
+                    o = end + 4;
+                }
+                Frame::Partial if buf.len() - o <= MAX_RECORD => {
+                    carry = buf[o..].to_vec();
+                    break;
+                }
+                _ => {
+                    w.unknown_blocks += 1;
+                    break;
+                }
+            }
+        }
+    }
+    if !carry.is_empty() {
+        w.unknown_blocks += 1;
+    }
+    w
+}
+
+/// One object of a record: the element itself first, then everything it points at.
+struct Obj {
+    class: u16,
+    vals: Vec<(String, Val)>,
+    /// field name and the place (in the record's list of objects) of the object it points at
+    links: Vec<(String, usize)>,
+}
+
+impl Obj {
+    fn get(&self, n: &str) -> Option<&Val> {
+        self.vals.iter().find(|(k, _)| k == n).map(|(_, v)| v)
+    }
+    fn int(&self, n: &str) -> Option<i64> {
+        match self.get(n) {
+            Some(Val::Int(i)) => Some(*i),
+            _ => None,
+        }
+    }
+    fn num(&self, n: &str) -> Option<f64> {
+        match self.get(n) {
+            Some(Val::Num(v)) => Some(*v),
+            _ => None,
+        }
+    }
+    fn nums(&self, n: &str, count: usize) -> Option<&[f64]> {
+        match self.get(n) {
+            Some(Val::Nums(v)) if v.len() == count => Some(v),
+            _ => None,
+        }
+    }
+    fn text(&self, n: &str) -> Option<&str> {
+        match self.get(n) {
+            Some(Val::Text(t)) => Some(t),
+            _ => None,
+        }
+    }
+    fn flag(&self, n: &str) -> bool {
+        matches!(self.get(n), Some(Val::Flag(true)))
+    }
+    fn link(&self, n: &str) -> Option<usize> {
+        self.links.iter().find(|(k, _)| k == n).map(|(_, t)| *t)
+    }
+    /// True for an element that stands in the model itself: not a copy kept inside another
+    /// element, not part of a family, not on its way out.
+    fn own(&self, in_family: bool) -> bool {
+        self.int("m_unplacedOwnerId") == Some(-1) && (in_family || self.int("m_famId") == Some(-1)) && !self.flag("m_moribund") && !self.flag("m_dummy")
+    }
+}
+
+impl<'a> Layout<'a> {
+    /// Reads a whole record: the element's own fields, then the objects it points at, then the
+    /// objects those point at, and so on, each generation in the order its references were
+    /// written. The answer is true only when this ends exactly at the record's last byte,
+    /// which is the proof that every object was read by the right layout.
+    fn graph(&self, rec: &Record) -> (Vec<Obj>, bool) {
+        let mut objs: Vec<Obj> = vec![];
+        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+        let mut queue: std::collections::VecDeque<u16> = Default::default();
+        let mut numbered: std::collections::HashMap<u32, usize> = Default::default();
+        // objects read or waiting to be read so far
+        let mut planned = 1usize;
+        let mut next = Some(rec.class);
+        while let Some(index) = next {
+            let Some(class) = self.by_index(index) else { return (objs, false) };
+            let mut vals = vec![];
+            let ok = self.read(class, &mut r, &mut vals, 0).is_some();
+            let mut links = vec![];
+            for (n, c, field) in r.refs.drain(..) {
+                // an object with a number is written once, however often it is pointed at
+                let target = match numbered.get(&n) {
+                    Some(t) if n != u32::MAX => *t,
+                    _ => {
+                        if n != u32::MAX {
+                            numbered.insert(n, planned);
+                        }
+                        queue.push_back(c);
+                        planned += 1;
+                        planned - 1
+                    }
+                };
+                links.push((field, target));
+            }
+            objs.push(Obj { class: index, vals, links });
+            if !ok || objs.len() > 50_000 {
+                return (objs, false);
+            }
+            next = queue.pop_front();
+        }
+        let whole = r.o == rec.data.len();
+        (objs, whole)
+    }
+
+    /// The element's own fields only (not what it points at). None unless all of them read.
+    fn own_fields(&self, rec: &Record) -> Option<Obj> {
+        let class = self.by_index(rec.class)?;
+        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+        let mut vals = vec![];
+        self.read(class, &mut r, &mut vals, 0)?;
+        Some(Obj { class: rec.class, vals, links: vec![] })
+    }
+}
+
+/// For study: reads a record with all the objects it points at. Gives the number of objects
+/// read, whether reading ended exactly at the record's end, the class it stopped in, and one
+/// line of values per object.
+pub fn record_graph(classes: &[Class], rec: &Record) -> (usize, bool, String, Vec<String>) {
+    let layout = Layout::new(classes);
+    let (objs, whole) = layout.graph(rec);
+    let name = |o: &Obj| layout.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+    let last = objs.last().map(name).unwrap_or_default();
+    let lines = objs
+        .iter()
+        .map(|o| {
+            let vals: Vec<String> = o
+                .vals
+                .iter()
+                .filter_map(|(k, v)| match v {
+                    Val::Int(i) if *i != -1 && *i != 0 => Some(format!("{k}={i}")),
+                    Val::Num(n) if *n != 0.0 => Some(format!("{k}={n:.4}")),
+                    Val::Nums(n) => Some(format!("{k}={n:.3?}")),
+                    Val::Text(t) => Some(format!("{k}={t:?}")),
+                    Val::Rows(r) if !r.is_empty() => Some(format!("{k}=({} rows)", r.len())),
+                    _ => None,
+                })
+                .collect();
+            let links: Vec<String> = o.links.iter().map(|(k, t)| format!("{k}->#{t}")).collect();
+            format!("{}: {} {}", name(o), vals.join(" "), links.join(" "))
+        })
+        .collect();
+    (objs.len(), whole, last, lines)
+}
+
+/// For study: the plain values of a record's own fields as text, and whether all of them read.
+pub fn record_fields(classes: &[Class], rec: &Record) -> (Vec<(String, String)>, bool) {
+    let layout = Layout::new(classes);
+    let Some(class) = layout.by_index(rec.class) else { return (vec![], false) };
+    let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+    let mut vals = vec![];
+    let whole = layout.read(class, &mut r, &mut vals, 0).is_some();
+    let out = vals
+        .into_iter()
+        .filter_map(|(k, v)| {
+            Some((
+                k,
+                match v {
+                    Val::Flag(b) => b.to_string(),
+                    Val::Int(i) => i.to_string(),
+                    Val::Num(n) => n.to_string(),
+                    Val::Nums(n) => format!("{n:?}"),
+                    Val::Text(t) => t,
+                    Val::Ref(..) | Val::Rows(..) | Val::Other => return None,
+                },
+            ))
+        })
+        .collect();
+    (out, whole)
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// A flat surface: how far it reaches along its own two directions (x from, y from, x to,
+/// y to), its origin and the two directions. None unless the directions are unit length and
+/// at right angles.
+struct Flat {
+    extent: [f64; 4],
+    origin: [f64; 3],
+    x: [f64; 3],
+    y: [f64; 3],
+}
+
+fn flat(o: &Obj) -> Option<Flat> {
+    let (e, p, x, y) = (o.nums("m_Envelope", 4)?, o.nums("m_origin", 3)?, o.nums("m_xVec", 3)?, o.nums("m_yVec", 3)?);
+    if (dot(x, x) - 1.0).abs() > 1e-9 || (dot(y, y) - 1.0).abs() > 1e-9 || dot(x, y).abs() > 1e-9 {
+        return None;
+    }
+    if e.iter().chain(p.iter()).any(|v| v.abs() > 1e7) {
+        return None;
+    }
+    Some(Flat { extent: [e[0], e[1], e[2], e[3]], origin: [p[0], p[1], p[2]], x: [x[0], x[1], x[2]], y: [y[0], y[1], y[2]] })
+}
+
+/// The numbers of the classes this reader looks for.
+struct Wanted {
+    header: u16,
+    level: u16,
+    grid: u16,
+    plane: u16,
+    wall: u16,
+    arc_wall: u16,
+    line: u16,
+    wall_types: [u16; 5],
+    stair_type: u16,
+    views: [(u16, &'static str); 7],
+}
+
+impl Wanted {
+    fn new(l: &Layout) -> Wanted {
+        Wanted {
+            header: l.number("ElementHeader"),
+            level: l.number("Level"),
+            grid: l.number("Grid"),
+            plane: l.number("Plane"),
+            wall: l.number("SWall"),
+            arc_wall: l.number("ArcWall"),
+            line: l.number("GLine"),
+            wall_types: [l.number("BasicWallType"), l.number("WallAttributes"), l.number("CurtainWallType"), l.number("NewCurtainWallType"), l.number("StackedWallType")],
+            stair_type: l.number("StairsType"),
+            views: [
+                (l.number("DBViewPlan"), "plan"),
+                (l.number("DBViewSection"), "section or elevation"),
+                (l.number("DBView3d"), "3D view"),
+                (l.number("DBViewDrafting"), "drafting view"),
+                (l.number("DBViewLegend"), "legend"),
+                (l.number("DBViewSchedule"), "schedule"),
+                (l.number("DBViewRendering"), "rendering"),
+            ],
+        }
+    }
+}
+
+/// What was gathered from the element records, keyed by element id until the end.
+#[derive(Default)]
+struct Found {
+    levels: Vec<(i64, String, f64)>,
+    grids: Vec<(i64, String, [f64; 4])>,
+    /// id, wall, base level id, top level id, type id
+    walls: Vec<(i64, RvtWall, i64, i64, i64)>,
+    wall_types: Vec<(i64, RvtWallType)>,
+    stair_types: Vec<(i64, RvtStairType)>,
+    views: Vec<(i64, RvtView)>,
+    sheets: Vec<(i64, RvtSheet)>,
+    curved_grids: usize,
+    /// true when the file itself is a family: then everything in it is part of that family
+    in_family: bool,
+    curved_walls: usize,
+    /// records of a wanted class that did not read to their exact end
+    unread: usize,
+    /// walls that read to their end but have no straight level line or no side faces
+    odd_walls: usize,
+}
+
+/// A later copy of the same element replaces the earlier one.
+fn keep<T>(list: &mut Vec<(i64, T)>, id: i64, item: T) {
+    match list.iter_mut().find(|x| x.0 == id) {
+        Some(x) => x.1 = item,
+        None => list.push((id, item)),
+    }
+}
+
+impl Found {
+    fn take(&mut self, rec: &Record, layout: &Layout, w: &Wanted) {
+        let c = rec.class;
+        if c == 0 {
+            return;
+        }
+        if let Some((_, kind)) = w.views.iter().find(|v| v.0 == c) {
+            // views need only their own fields
+            match layout.own_fields(rec) {
+                Some(e) if e.int("m_id") == Some(rec.id) => self.view(&e, kind),
+                _ => self.unread += 1,
+            }
+            return;
+        }
+        if ![w.level, w.grid, w.wall, w.arc_wall, w.stair_type].contains(&c) && !w.wall_types.contains(&c) {
+            return;
+        }
+        let (objs, whole) = layout.graph(rec);
+        let Some(e) = objs.first() else { return };
+        if !whole || e.int("m_id") != Some(rec.id) {
+            self.unread += 1;
+            return;
+        }
+        if c == w.stair_type || w.wall_types.contains(&c) {
+            // types: only "part of a family" rules them out
+            if !self.in_family && e.int("m_famId") != Some(-1) {
+                return;
+            }
+            let Some(name) = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")).filter(|n| !n.is_empty()) else { return };
+            if c == w.stair_type {
+                if let (Some(r), Some(t), Some(wd)) = (e.num("m_maxRiserHeight"), e.num("m_minTreadDepth"), e.num("m_minRunWidth")) {
+                    keep(&mut self.stair_types, rec.id, RvtStairType { name: name.to_string(), max_riser: r, min_tread: t, min_run_width: wd });
+                }
+            } else {
+                let mut layers = vec![];
+                if let Some(Val::Rows(rows)) = e.link("m_pCompoundStructure").and_then(|i| objs.get(i)).and_then(|o| o.get("m_layers")) {
+                    for row in rows {
+                        if let Some((_, Val::Num(wd))) = row.iter().find(|(k, _)| k == "m_layerWidth") {
+                            layers.push(*wd);
+                        }
+                    }
+                }
+                keep(&mut self.wall_types, rec.id, RvtWallType { name: name.to_string(), width: layers.iter().sum(), layers });
+            }
+            return;
+        }
+        if !e.own(self.in_family) {
+            return;
+        }
+        if c == w.level || c == w.grid {
+            let Some(name) = e.text("m_text").filter(|n| !n.is_empty()) else { return };
+            let surface = e.link("m_pSurface").and_then(|i| objs.get(i));
+            let plane = surface.filter(|o| o.class == w.plane).and_then(flat);
+            if c == w.level {
+                // a level's surface is a level plane; its height is the level's elevation
+                if let Some(p) = plane.filter(|p| (p.x[0] * p.y[1] - p.x[1] * p.y[0]).abs() > 1.0 - 1e-9) {
+                    let (id, name, z) = (rec.id, name.to_string(), p.origin[2]);
+                    match self.levels.iter_mut().find(|x| x.0 == id) {
+                        Some(x) => *x = (id, name, z),
+                        None => self.levels.push((id, name, z)),
+                    }
+                }
+            } else {
+                // a straight grid's surface is an upright plane: one direction level, one upright
+                let line = plane.and_then(|p| {
+                    let (h, from, to) = if p.x[2].abs() < 1e-9 && p.y[2].abs() > 1.0 - 1e-9 {
+                        (p.x, p.extent[0], p.extent[2])
+                    } else if p.y[2].abs() < 1e-9 && p.x[2].abs() > 1.0 - 1e-9 {
+                        (p.y, p.extent[1], p.extent[3])
+                    } else {
+                        return None;
+                    };
+                    (to > from).then_some([p.origin[0] + h[0] * from, p.origin[1] + h[1] * from, p.origin[0] + h[0] * to, p.origin[1] + h[1] * to])
+                });
+                match line {
+                    Some(l) => {
+                        let (id, name) = (rec.id, name.to_string());
+                        match self.grids.iter_mut().find(|x| x.0 == id) {
+                            Some(x) => *x = (id, name, l),
+                            None => self.grids.push((id, name, l)),
+                        }
+                    }
+                    None => self.curved_grids += 1,
+                }
+            }
+            return;
+        }
+        if c == w.arc_wall {
+            self.curved_walls += 1;
+            return;
+        }
+        // a straight wall: its line is the curve its driver points at
+        let curve = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i));
+        let Some(curve) = curve.filter(|o| o.class == w.line) else {
+            self.odd_walls += 1;
+            return;
+        };
+        let (Some(ends), Some(o), Some(d)) = (curve.nums("m_endParams", 2), curve.nums("m_origin", 3), curve.nums("m_dirVec", 3)) else {
+            self.odd_walls += 1;
+            return;
+        };
+        if (dot(d, d) - 1.0).abs() > 1e-9 || d[2].abs() > 1e-9 || !(ends[1] - ends[0] > 1e-6) || o.iter().chain(ends.iter()).any(|v| v.abs() > 1e7) {
+            self.odd_walls += 1;
+            return;
+        }
+        // bottom and top: the reach of the wall's side faces, which are upright planes along its line
+        let (mut low, mut high) = (f64::MAX, f64::MIN);
+        for p in objs.iter().filter(|o| o.class == w.plane).filter_map(flat) {
+            if p.y[2].abs() > 1.0 - 1e-9 && dot(&p.x, d).abs() > 1.0 - 1e-9 {
+                for v in [p.extent[1], p.extent[3]] {
+                    let z = p.origin[2] + p.y[2] * v;
+                    low = low.min(z);
+                    high = high.max(z);
+                }
+            }
+        }
+        if !(high > low) {
+            self.odd_walls += 1;
+            return;
+        }
+        let wall = RvtWall {
+            from: [o[0] + d[0] * ends[0], o[1] + d[1] * ends[0]],
+            to: [o[0] + d[0] * ends[1], o[1] + d[1] * ends[1]],
+            base_level: String::new(),
+            top_level: String::new(),
+            base: low,
+            height: high - low,
+            type_name: String::new(),
+            flipped: e.flag("m_isFlipped"),
+        };
+        let item = (rec.id, wall, e.int("m_assocLevelId").unwrap_or(-1), e.int("m_upToLevelId").unwrap_or(-1), e.int("m_WallAttributesId").unwrap_or(-1));
+        match self.walls.iter_mut().find(|x| x.0 == rec.id) {
+            Some(x) => *x = item,
+            None => self.walls.push(item),
+        }
+    }
+
+    fn view(&mut self, e: &Obj, kind: &str) {
+        if !e.own(self.in_family) {
+            return;
+        }
+        let (Some(id), Some(name)) = (e.int("m_id"), e.text("m_viewName").filter(|n| !n.is_empty())) else { return };
+        if let Some(number) = e.text("m_sheetNumber").filter(|n| !n.is_empty()) {
+            keep(&mut self.sheets, id, RvtSheet { number: number.to_string(), name: name.to_string() });
+            return;
+        }
+        let kind = match (kind, e.int("m_planViewType")) {
+            ("plan", Some(1)) => "floor plan",
+            ("plan", Some(2)) => "ceiling plan",
+            (k, _) => k,
+        };
+        // stored as drawing size over real size; 0.01 is 1:100
+        let scale = match e.num("m_scale") {
+            Some(s) if s > 1e-9 && s <= 1000.0 => {
+                let r = 1.0 / s;
+                if (r - r.round()).abs() < 1e-6 { r.round() } else { r }
+            }
+            _ => 0.0,
+        };
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate") });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the app gets
+// ---------------------------------------------------------------------------------------------
+
+/// A straight wall. All lengths are in feet, as the file stores them.
+#[derive(Clone, Debug, Default)]
+pub struct RvtWall {
+    /// the two ends of the wall's line on plan (x, y)
+    pub from: [f64; 2],
+    pub to: [f64; 2],
+    /// name of the level the wall stands on ("" when that level was not read)
+    pub base_level: String,
+    /// name of the level the wall's top is tied to ("" when it has a height of its own)
+    pub top_level: String,
+    /// height of the wall's bottom above the model's zero
+    pub base: f64,
+    pub height: f64,
+    pub type_name: String,
+    pub flipped: bool,
+}
+
+/// A wall type: its name, overall width and the widths of its layers from outside to inside.
+/// Curtain walls and stacked walls have no layers of their own: their width is 0.
+#[derive(Clone, Debug, Default)]
+pub struct RvtWallType {
+    pub name: String,
+    pub width: f64,
+    pub layers: Vec<f64>,
+}
+
+/// A stair type's limits.
+#[derive(Clone, Debug, Default)]
+pub struct RvtStairType {
+    pub name: String,
+    pub max_riser: f64,
+    pub min_tread: f64,
+    pub min_run_width: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RvtView {
+    pub name: String,
+    /// floor plan, ceiling plan, plan, section or elevation, 3D view, drafting view, legend,
+    /// schedule or rendering
+    pub kind: String,
+    /// 100 for 1:100 (0 when the view has no scale)
+    pub scale: f64,
+    /// true for a view template rather than a view
+    pub template: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RvtSheet {
+    pub number: String,
+    pub name: String,
+}
+
+/// What a family file says about itself in its "PartAtom" text.
+#[derive(Clone, Debug, Default)]
+pub struct RvtFamily {
+    pub name: String,
+    pub category: String,
+    /// type name, then parameter name and value pairs
+    pub types: Vec<(String, Vec<(String, String)>)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RvtFile {
+    /// project, template, family or family template
+    pub kind: String,
+    /// the release the file was saved by, e.g. "2027"
+    pub format: String,
+    pub build: String,
+    /// the file's own information lines, without user names and folder paths
+    pub info: Vec<(String, String)>,
+    pub preview_png: Option<Vec<u8>>,
+    /// stream names and sizes
+    pub streams: Vec<(String, u64)>,
+    pub class_count: usize,
+    pub element_count: Option<usize>,
+    /// name and elevation in feet, lowest first
+    pub levels: Vec<(String, f64)>,
+    /// name and the two ends of the grid line in feet (x1, y1, x2, y2)
+    pub grids: Vec<(String, [f64; 4])>,
+    pub walls: Vec<RvtWall>,
+    pub wall_types: Vec<RvtWallType>,
+    pub stair_types: Vec<RvtStairType>,
+    pub views: Vec<RvtView>,
+    pub sheets: Vec<RvtSheet>,
+    pub family: Option<RvtFamily>,
+    /// how many packed blocks were found and how many passed their check sum
+    pub blocks: (usize, usize),
+    /// plain-words notes on what could not be read
+    pub notes: Vec<String>,
+}
+
+fn utf16_text(b: &[u8]) -> String {
+    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&units)
+}
+
+fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    (0..=hay.len() - needle.len()).find(|i| &hay[*i..*i + needle.len()] == needle)
+}
+
+/// The "Key: value" lines at the end of the file information stream.
+fn basic_info(data: &[u8]) -> Vec<(String, String)> {
+    let marker: Vec<u8> = "Worksharing:".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let text = match find_bytes(data, &marker) {
+        Some(o) => utf16_text(&data[o..]),
+        None => match find_bytes(data, b"Worksharing:") {
+            Some(o) => String::from_utf8_lossy(&data[o..]).to_string(),
+            None => return vec![],
+        },
+    };
+    let private = ["username", "central model path", "last save path", "author"];
+    text.lines()
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_string(), v.trim_matches(|c: char| c.is_whitespace() || c.is_control() || c == '\u{0A0D}').to_string()))
+        .filter(|(k, _)| !k.is_empty() && k.len() < 120 && !private.contains(&k.to_lowercase().as_str()))
+        .collect()
+}
+
+fn preview(data: &[u8]) -> Option<Vec<u8>> {
+    let start = find_bytes(data, &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])?;
+    let end = find_bytes(&data[start..], b"IEND").map(|e| (start + e + 8).min(data.len()))?;
+    Some(data[start..end].to_vec())
+}
+
+fn xml_unescape(s: &str) -> String {
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+}
+
+/// The text between the first `<tag ...>` and `</tag>` at or after `from`. Returns (text, end).
+fn xml_between(s: &str, tag: &str, from: usize) -> Option<(String, usize)> {
+    let open = s.get(from..)?.find(&format!("<{tag}"))? + from;
+    let gt = s[open..].find('>')? + open;
+    if s[..gt].ends_with('/') {
+        return Some((String::new(), gt + 1));
+    }
+    let close = s[gt..].find(&format!("</{tag}>"))? + gt;
+    Some((xml_unescape(s[gt + 1..close].trim()), close + tag.len() + 3))
+}
+
+fn part_atom(data: &[u8]) -> Option<RvtFamily> {
+    let s = String::from_utf8_lossy(data).to_string();
+    let mut fam = RvtFamily::default();
+    fam.name = xml_between(&s, "title", 0).map(|x| x.0).unwrap_or_default();
+    // the last category term is the most specific one
+    let mut at = 0;
+    while let Some((cat, end)) = xml_between(&s, "category", at) {
+        if let Some((term, _)) = xml_between(&cat, "term", 0) {
+            fam.category = term;
+        }
+        at = end;
+    }
+    let mut at = 0;
+    while let Some(open) = s.get(at..).and_then(|r| r.find("<A:part")).map(|o| o + at) {
+        let Some(close) = s[open..].find("</A:part>").map(|c| c + open) else { break };
+        let body = &s[open..close];
+        let name = xml_between(body, "title", 0).map(|x| x.0).unwrap_or_default();
+        let mut params = vec![];
+        let mut p = body.find("</title>").unwrap_or(0);
+        // every remaining element of the part is a parameter: <Name ...>value</Name>
+        while let Some(lt) = body.get(p..).and_then(|r| r.find('<')).map(|o| o + p) {
+            let rest = &body[lt + 1..];
+            if rest.starts_with('/') {
+                p = lt + 1;
+                continue;
+            }
+            let name_end = rest.find(|c: char| c == ' ' || c == '>' || c == '/').unwrap_or(rest.len());
+            let tag = &rest[..name_end];
+            match xml_between(body, tag, lt) {
+                Some((value, end)) if !tag.is_empty() && params.len() < 500 => {
+                    // a value's unit, when the file names one, goes after the value ("762.00 mm")
+                    let open_tag = &rest[..rest.find('>').unwrap_or(rest.len())];
+                    let units = open_tag.split("units=\"").nth(1).and_then(|u| u.split('"').next()).unwrap_or("");
+                    params.push((tag.replace('_', " "), if units.is_empty() { value } else { format!("{value} {units}") }));
+                    p = end.max(lt + 1);
+                }
+                _ => p = lt + 1,
+            }
+        }
+        if fam.types.len() < 500 {
+            fam.types.push((name, params));
+        }
+        at = close + 9;
+    }
+    Some(fam)
+}
+
+/// Opens a project, template or family file of the original program and reads what this
+/// module understands of it. Never changes the file.
+pub fn read(path: &Path) -> Result<RvtFile, String> {
+    let streams = read_streams(path)?;
+    let mut f = RvtFile::default();
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    f.kind = match ext.as_str() {
+        "rte" => "template",
+        "rfa" => "family",
+        "rft" => "family template",
+        _ => "project",
+    }
+    .to_string();
+    f.streams = streams.iter().map(|s| (s.name.clone(), s.data.len() as u64)).collect();
+    let stream = |name: &str| streams.iter().find(|s| s.name == name);
+    if !streams.iter().any(|s| s.name == "BasicFileInfo") || !streams.iter().any(|s| s.name.starts_with("Partitions/")) {
+        return Err("This compound file does not look like a project, template or family file.".into());
+    }
+    if let Some(s) = stream("BasicFileInfo") {
+        f.info = basic_info(&s.data);
+        let get = |k: &str| f.info.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
+        f.format = get("Format");
+        f.build = get("Build");
+        if f.info.is_empty() {
+            f.notes.push("The file's information lines are in a layout this reader does not know (an older release).".into());
+        }
+    }
+    f.preview_png = stream("RevitPreview4.0").and_then(|s| preview(&s.data));
+    if let Some(s) = stream("PartAtom") {
+        f.family = part_atom(&s.data);
+    }
+
+    // the class list
+    let mut classes: Vec<Class> = vec![];
+    match stream("Formats/Latest").map(|s| stream_blocks(&s.data, 64 << 20)) {
+        Some(blocks) if blocks.first().is_some_and(|b| b.verified) => {
+            let (c, whole) = read_classes(&blocks[0].data);
+            if !whole {
+                f.notes.push("The class list could only be read in part.".into());
+            }
+            classes = c;
+        }
+        _ => f.notes.push("The class list could not be unpacked.".into()),
+    }
+    f.class_count = classes.len();
+
+    // the element table: a count, then one 40-byte row per element that starts with its id
+    let mut ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
+    if let Some(b) = stream("Global/ElemTable").map(|s| stream_blocks(&s.data, 256 << 20)).and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) }) {
+        if b.verified {
+            if let Some(n) = u32le(&b.data, 2) {
+                if 6 + n as usize * 40 <= b.data.len() {
+                    f.element_count = Some(n as usize);
+                    ids = (0..n as usize).filter_map(|k| u64le(&b.data, 6 + k * 40)).map(|v| v as i64).collect();
+                }
+            }
+        }
+    }
+    if f.element_count.is_none() {
+        f.notes.push("The element table is in a layout this reader does not know, so elements were not counted.".into());
+    }
+
+    // element data. A partition holds the model's own elements first, then one run of
+    // elements for each family loaded into it; only the first run is the model itself.
+    let layout = Layout::new(&classes);
+    let wanted = Wanted::new(&layout);
+    let mut found = Found { in_family: f.kind.starts_with("family"), ..Default::default() };
+    let mut walk = Walk::default();
+    let mut budget: usize = 1 << 30;
+    for s in streams.iter().filter(|s| s.name.starts_with("Partitions/")) {
+        let blocks = stream_blocks(&s.data, budget);
+        f.blocks.0 += blocks.len();
+        f.blocks.1 += blocks.iter().filter(|b| b.verified).count();
+        budget = budget.saturating_sub(blocks.iter().map(|b| b.data.len()).sum());
+        if !classes.is_empty() && wanted.header != 0 {
+            let (mut run, mut in_headers) = (0usize, true);
+            let w = for_each_record(&blocks, wanted.header, layout.limit, |rec| {
+                if rec.header {
+                    if !in_headers {
+                        run += 1;
+                    }
+                    in_headers = true;
+                    return;
+                }
+                in_headers = false;
+                if run == 0 && (ids.is_empty() || ids.contains(&rec.id)) {
+                    found.take(rec, &layout, &wanted);
+                }
+            });
+            walk.elements += w.elements;
+            walk.headers += w.headers;
+            walk.unknown_blocks += w.unknown_blocks;
+        }
+        if budget == 0 {
+            f.notes.push("The file is very large; only the first part of its element data was read.".into());
+            break;
+        }
+    }
+    if f.blocks.1 < f.blocks.0 {
+        f.notes.push(format!("{} of {} packed blocks did not pass their check sum and were left out.", f.blocks.0 - f.blocks.1, f.blocks.0));
+    }
+    if walk.unknown_blocks > 0 {
+        f.notes.push(format!("{} stretches of element data are laid out in a way this reader does not know and were skipped.", walk.unknown_blocks));
+    }
+    let level_name = |id: i64| found.levels.iter().find(|l| l.0 == id).map(|l| l.1.clone()).unwrap_or_default();
+    let type_name = |id: i64| found.wall_types.iter().find(|t| t.0 == id).map(|t| t.1.name.clone()).unwrap_or_default();
+    f.walls = found
+        .walls
+        .iter()
+        .map(|(_, w, base, top, kind)| RvtWall { base_level: level_name(*base), top_level: level_name(*top), type_name: type_name(*kind), ..w.clone() })
+        .collect();
+    found.levels.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+    f.levels = found.levels.iter().map(|l| (l.1.clone(), l.2)).collect();
+    f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
+    f.wall_types = found.wall_types.into_iter().map(|t| t.1).collect();
+    f.stair_types = found.stair_types.into_iter().map(|t| t.1).collect();
+    f.views = found.views.into_iter().map(|v| v.1).collect();
+    f.sheets = found.sheets.into_iter().map(|s| s.1).collect();
+    if found.curved_walls > 0 {
+        f.notes.push(format!("{} curved walls were left out: only straight walls are read.", found.curved_walls));
+    }
+    if found.curved_grids > 0 {
+        f.notes.push(format!("{} curved grids were left out: only straight grids are read.", found.curved_grids));
+    }
+    if found.odd_walls > 0 {
+        f.notes.push(format!("{} walls were left out because no straight line or no side faces were found for them (curtain walls and sloped walls among them).", found.odd_walls));
+    }
+    if found.unread > 0 {
+        f.notes.push(format!("{} levels, grids, walls, types or views were left out because their records did not read cleanly.", found.unread));
+    }
+    f.notes.push("Read: levels, straight grids, straight walls (line, bottom, height, type, levels), wall types, stair types, views and sheets. Not read: doors, windows, floors, roofs, ceilings, stairs, rooms, wall openings and profiles, materials and parameters.".into());
+    Ok(f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn page_extras_are_left_out() {
+        let data: Vec<u8> = (0..(PAGE_DATA * 2 + PAGE_EXTRA * 2 + 10)).map(|i| if i % (PAGE_DATA + PAGE_EXTRA) < PAGE_DATA { 1 } else { 9 }).collect();
+        let clean = without_page_extras(&data);
+        assert_eq!(clean.len(), PAGE_DATA * 2 + 10);
+        assert!(clean.iter().all(|b| *b == 1));
+    }
+
+    #[test]
+    fn odd_input_is_refused_not_crashed_on() {
+        assert!(read_container(&[]).is_err());
+        assert!(read_container(&[0u8; 5000]).is_err());
+        let mut fake = vec![0u8; 8192];
+        fake[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+        fake[0x1E] = 9;
+        fake[0x20] = 6;
+        let _ = read_container(&fake);
+        assert!(gzip_blocks(&[0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 1000).iter().all(|b| !b.verified));
+        assert!(read_classes(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]).0.is_empty());
+        // records: nonsense is skipped, a well-formed empty record is counted
+        let junk = Block { offset: 0, data: vec![7u8; 300], verified: true };
+        let w = for_each_record(&[junk], 20, 100, |_| {});
+        assert_eq!((w.elements, w.headers), (0, 0));
+        let mut one = vec![];
+        one.extend_from_slice(&5u64.to_le_bytes());
+        one.extend_from_slice(&[0u8; 4]);
+        one.extend_from_slice(&2u32.to_le_bytes());
+        one.extend_from_slice(&30u16.to_le_bytes());
+        one.extend_from_slice(&2u32.to_le_bytes());
+        let mut seen = vec![];
+        let w = for_each_record(&[Block { offset: 0, data: one, verified: true }], 20, 100, |r| seen.push((r.id, r.class)));
+        assert_eq!((w.elements, w.unknown_blocks), (1, 0));
+        assert_eq!(seen, vec![(5, 30)]);
+    }
+
+    /// A file cut short or damaged anywhere must give an error or a partial answer, never a crash.
+    #[test]
+    fn damaged_copies_do_not_crash() {
+        let path = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English\DefaultMetric.rte");
+        let Ok(bytes) = std::fs::read(path) else { return };
+        let dir = std::env::temp_dir();
+        for (k, cut) in [bytes.len() / 3, bytes.len() / 2, bytes.len() - 5000].into_iter().enumerate() {
+            let mut copy = bytes[..cut].to_vec();
+            // and some overwritten bytes in the middle of what is left
+            let mid = copy.len() / 2;
+            for b in &mut copy[mid..mid + 4000] {
+                *b = b.wrapping_mul(31).wrapping_add(7);
+            }
+            let p = dir.join(format!("atrium_rvt_test_{k}.rte"));
+            if std::fs::write(&p, &copy).is_ok() {
+                let _ = read(&p);
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+
+    /// Reads the original's own metric and imperial default templates when they are installed.
+    #[test]
+    fn default_templates_give_their_defaults() {
+        let metric = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English\DefaultMetric.rte");
+        let imperial = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English-Imperial\default.rte");
+        if !metric.exists() || !imperial.exists() {
+            return;
+        }
+        let mm = |ft: f64| ft * 304.8;
+        let m = read(metric).unwrap();
+        assert_eq!((m.kind.as_str(), m.format.as_str()), ("template", "2027"));
+        assert_eq!(m.blocks.0, m.blocks.1);
+        assert!(m.class_count > 4000 && m.preview_png.is_some());
+        assert_eq!(m.levels.len(), 2);
+        assert_eq!(m.levels[0].0, "Level 1");
+        assert!((mm(m.levels[1].1) - 4000.0).abs() < 0.01 && m.levels[1].0 == "Level 2");
+        let generic = m.wall_types.iter().find(|t| t.name == "Generic - 200mm").unwrap();
+        assert!((mm(generic.width) - 200.0).abs() < 0.01 && generic.layers.len() == 1);
+        let brick = m.wall_types.iter().find(|t| t.name == "Exterior - Brick on Mtl. Stud").unwrap();
+        assert!((mm(brick.width) - 350.0).abs() < 0.01);
+        let stair = m.stair_types.iter().find(|s| s.name == "190mm max riser 250mm going").unwrap();
+        assert!((mm(stair.max_riser) - 190.0).abs() < 0.01 && (mm(stair.min_tread) - 250.0).abs() < 0.01 && (mm(stair.min_run_width) - 1000.0).abs() < 0.01);
+        let plan = m.views.iter().find(|v| v.name == "Level 1" && v.kind == "floor plan").unwrap();
+        assert!(plan.scale == 100.0 && !plan.template);
+        assert!(m.walls.is_empty() && m.grids.is_empty() && m.sheets.is_empty());
+
+        let i = read(imperial).unwrap();
+        assert!((i.levels[1].1 - 10.0).abs() < 1e-9 && i.levels[1].0 == "Level 2");
+        let stair = i.stair_types.iter().find(|s| s.name.starts_with("7\" max riser")).unwrap();
+        assert!((stair.max_riser * 12.0 - 7.0).abs() < 1e-6 && (stair.min_tread * 12.0 - 11.0).abs() < 1e-6 && (stair.min_run_width - 3.0).abs() < 1e-9);
+        let plan = i.views.iter().find(|v| v.name == "Level 1" && v.kind == "floor plan").unwrap();
+        assert_eq!(plan.scale, 96.0);
+        assert!(i.wall_types.iter().any(|t| t.name == "Generic - 8\"" && (t.width * 12.0 - 8.0).abs() < 1e-6));
+    }
+
+    /// Reads the sample project that ships with the original when it is installed.
+    #[test]
+    fn sample_project_gives_levels_grids_and_walls() {
+        let path = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
+        if !path.exists() {
+            return;
+        }
+        let f = read(path).unwrap();
+        assert_eq!(f.kind, "project");
+        assert_eq!(f.blocks.0, f.blocks.1);
+        // level names are unique and heights rise with the list
+        let mut names: Vec<&str> = f.levels.iter().map(|l| l.0.as_str()).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), f.levels.len());
+        let height = |n: &str| f.levels.iter().find(|l| l.0 == n).map(|l| l.1).unwrap();
+        assert!((height("L2") - 8.0 - 1.0 / 12.0).abs() < 1e-6);
+        // numbered grids run left to right in order, lettered ones bottom to top
+        let grid = |n: &str| f.grids.iter().find(|g| g.0 == n).map(|g| g.1).unwrap();
+        for pair in ["1", "2", "3", "4", "5", "6", "7", "8"].windows(2) {
+            assert!(grid(pair[0])[0] < grid(pair[1])[0]);
+        }
+        for pair in ["A", "B", "C", "D", "E"].windows(2) {
+            assert!(grid(pair[0])[1] < grid(pair[1])[1]);
+        }
+        // walls: every one has a type and a base level, and those tied to a top level end
+        // within a storey of it
+        assert!(f.walls.len() > 1000);
+        assert!(f.walls.iter().all(|w| !w.type_name.is_empty() && w.height > 0.0));
+        let tied: Vec<_> = f.walls.iter().filter(|w| !w.top_level.is_empty() && !w.base_level.is_empty()).collect();
+        assert!(tied.len() > 500);
+        let near = tied.iter().filter(|w| (w.base + w.height - height(&w.top_level)).abs() < 3.0).count();
+        assert!(near * 10 > tied.len() * 9, "{near} of {}", tied.len());
+        assert!(f.sheets.iter().any(|s| s.number == "A101"));
+    }
+
+    /// A family file gives its name, category and types.
+    #[test]
+    fn sample_family_gives_its_types() {
+        let path = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\rac_basic_sample_family.rfa");
+        if !path.exists() {
+            return;
+        }
+        let f = read(path).unwrap();
+        assert_eq!(f.kind, "family");
+        let fam = f.family.unwrap();
+        assert_eq!(fam.category, "Furniture");
+        assert_eq!(fam.types.len(), 3);
+        assert!(f.levels.iter().any(|l| l.0 == "Ref. Level"));
+    }
+}

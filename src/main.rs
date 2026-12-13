@@ -8,7 +8,9 @@ mod catalog;
 mod export;
 mod geom;
 mod model;
+mod orig;
 mod render;
+mod rvt;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -35,6 +37,8 @@ fn main() -> eframe::Result<()> {
     let shot: Option<PathBuf> = after("--screenshot").map(PathBuf::from);
     // optional: `--view <name>` opens that drawing first, `--tab <name>` shows that ribbon tab
     let (start_view, start_tab) = (after("--view"), after("--tab"));
+    // optional: `--open <file>` opens a project (or one of the original program's files) at the start
+    let open: Option<PathBuf> = after("--open").map(PathBuf::from);
 
     let mut viewport = egui::ViewportBuilder::default().with_title("Atrium - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]);
     if shot.is_some() {
@@ -54,5 +58,21 @@ fn main() -> eframe::Result<()> {
             builder.with_activate_ignoring_other_apps(false);
         }));
     }
-    eframe::run_native("Atrium", options, Box::new(move |cc| Ok(Box::new(app::App::new(cc, shot, start_view, start_tab)))))
+    eframe::run_native(
+        "Atrium",
+        options,
+        Box::new(move |cc| {
+            let mut a = app::App::new(cc, shot, None, start_tab);
+            if let Some(p) = open {
+                a.open_path(p);
+                if a.shot.is_some() {
+                    a.dlg = app::Dlg::None;
+                }
+            }
+            if let Some(v) = start_view {
+                a.show_view_named(&v);
+            }
+            Ok(Box::new(a))
+        }),
+    )
 }

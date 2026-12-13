@@ -19,6 +19,8 @@ const fn b(id: &'static str, label: &'static str, tip: &'static str) -> Btn {
     Btn { id, label, tip }
 }
 
+/// The first panel of every tab in the original.
+const SELECT: Panel = Panel { name: "Select", btns: &[b("modify", "Modify", "Select and edit (Esc)")] };
 const LEVEL: Btn = b("level", "Level", "Add a level: click a height in an elevation or section (LL)");
 const GRID: Btn = b("grid", "Grid", "Draw a grid line in a plan (GR)");
 
@@ -26,6 +28,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Architecture",
         panels: &[
+            SELECT,
             Panel { name: "Build", btns: &[
                 b("wall", "Wall", "Draw walls: click start and end (WA)"),
                 b("door", "Door", "Place a door in a wall (DR)"),
@@ -57,6 +60,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Structure",
         panels: &[
+            SELECT,
             Panel { name: "Structure", btns: &[
                 b("beam", "Beam", "Draw a beam (BM)"),
                 b("struct_wall", "Wall", "Draw structural walls"),
@@ -71,11 +75,33 @@ pub const TABS: &[Tab] = &[
             ] },
             Panel { name: "Datum", btns: &[LEVEL, GRID] },
         ],
-        more: "Truss|Beam System|Structural Connection|Connection Settings|Rebar|Area Reinforcement|Path Reinforcement|Fabric Area|Fabric Sheet|Rebar Cover|Rebar Coupler|Free Form Rebar|Reinforcement Settings|Analytical Member|Analytical Link|Analytical Panel|Boundary Conditions|Loads|Load Cases|Load Combinations|Steel Plate|Bolts|Anchors|Holes|Shear Studs|Welds|Corner Cut|Cope|Miter|Shorten|Contour Cut|Saw Cut|Cut Through|Cut By|Structural Settings",
+        more: "Truss|Beam System|Analytical Member|Analytical Link|Analytical Panel|Boundary Conditions|Loads|Load Cases|Load Combinations|Structural Settings",
+    },
+    // The original shows a Concrete and a Steel tab here. Their names and place were read from its
+    // open window; which commands sit on them is assumed from its reinforcement and steel commands.
+    Tab {
+        name: "Concrete",
+        panels: &[SELECT, Panel { name: "Concrete", btns: &[
+            b("struct_wall", "Wall", "Draw structural walls"),
+            b("struct_column", "Column", "Place a structural column (CL)"),
+            b("struct_floor", "Floor", "Draw a structural floor"),
+            b("found_slab", "Slab", "Draw a foundation slab"),
+        ] }],
+        more: "Rebar|Area Reinforcement|Path Reinforcement|Fabric Area|Fabric Sheet|Rebar Cover|Rebar Coupler|Free Form Rebar|Reinforcement Settings|Precast Split|Precast Mounting Parts|Precast Shop Drawings",
+    },
+    Tab {
+        name: "Steel",
+        panels: &[SELECT, Panel { name: "Steel", btns: &[
+            b("beam", "Beam", "Draw a beam (BM)"),
+            b("struct_column", "Column", "Place a structural column (CL)"),
+            b("brace", "Brace", "Draw a brace between two levels (BR)"),
+        ] }],
+        more: "Structural Connection|Connection Settings|Steel Plate|Bolts|Anchors|Holes|Shear Studs|Welds|Corner Cut|Cope|Miter|Shorten|Contour Cut|Saw Cut|Cut Through|Cut By",
     },
     Tab {
         name: "Systems",
         panels: &[
+            SELECT,
             Panel { name: "HVAC", btns: &[
                 b("duct", "Duct", "Draw a duct (DT)"),
                 b("air_terminal", "Air Terminal", "Place a diffuser"),
@@ -98,12 +124,13 @@ pub const TABS: &[Tab] = &[
     },
     Tab {
         name: "Insert",
-        panels: &[Panel { name: "Import", btns: &[b("import_dxf", "Import DXF Lines", "Bring the lines of a DXF drawing into the current view")] }],
+        panels: &[SELECT, Panel { name: "Import", btns: &[b("import_dxf", "Import DXF Lines", "Bring the lines of a DXF drawing into the current view")] }],
         more: "Link Building Model|Link IFC|Link CAD|Link Topography|Link PDF|Link Image|Coordination Model|Point Cloud|Decal|Manage Links|Import CAD (DWG, DGN, SAT, SKP)|Import gbXML|Import PDF|Import Image|Manage Images|Load Component File|Load from Online Library|Load as Group|Insert Views from File|Insert 2D Elements from File|Import Line Weights",
     },
     Tab {
         name: "Annotate",
         panels: &[
+            SELECT,
             Panel { name: "Dimension", btns: &[
                 b("dim_aligned", "Aligned", "Dimension between two points (DI)"),
                 b("dim_linear", "Linear", "Horizontal or vertical dimension"),
@@ -124,6 +151,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Analyze",
         panels: &[
+            SELECT,
             Panel { name: "Check", btns: &[b("warnings", "Review Warnings", "List problems in the model"), b("interference", "Interference Check", "Find elements that run into each other")] },
             Panel { name: "Reports", btns: &[b("schedule", "Schedule", "Make a table of elements"), b("takeoff", "Material Takeoff", "Total areas and volumes by material")] },
         ],
@@ -131,7 +159,7 @@ pub const TABS: &[Tab] = &[
     },
     Tab {
         name: "Massing & Site",
-        panels: &[Panel { name: "Model Site", btns: &[
+        panels: &[SELECT, Panel { name: "Model Site", btns: &[
             b("toposolid", "Ground", "Draw a ground outline"),
             b("property_line", "Property Line", "Draw a property line"),
             b("site_component", "Site Component", "Place a tree"),
@@ -141,12 +169,13 @@ pub const TABS: &[Tab] = &[
     },
     Tab {
         name: "Collaborate",
-        panels: &[Panel { name: "Coordinate", btns: &[b("interference", "Interference Check", "Find elements that run into each other"), b("warnings", "Review Warnings", "List problems in the model")] }],
+        panels: &[SELECT, Panel { name: "Coordinate", btns: &[b("interference", "Interference Check", "Find elements that run into each other"), b("warnings", "Review Warnings", "List problems in the model")] }],
         more: "Collaborate (Worksharing)|Collaborate in Cloud|Worksets|Synchronize with Central|Reload Latest|Relinquish All Mine|Show History|Restore Backup|Editing Requests|Worksharing Monitor|Copy/Monitor|Coordination Review|Coordination Settings|Reconcile Hosting|Shared Views|Publish Settings|Issues|Manage Cloud Models|Repair Central Model|Gray Inactive Worksets",
     },
     Tab {
         name: "View",
         panels: &[
+            SELECT,
             Panel { name: "Graphics", btns: &[b("visibility", "Visibility/ Graphics", "Choose which categories show in this view (VG)"), b("thin_lines", "Thin Lines", "Draw every line one pixel wide (TL)")] },
             Panel { name: "Create", btns: &[
                 b("view3d", "3D View", "Open the 3D view"),
@@ -169,6 +198,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Manage",
         panels: &[
+            SELECT,
             Panel { name: "Settings", btns: &[
                 b("materials", "Materials", "Materials used by each type"),
                 b("snaps", "Snaps", "Snap steps and object snaps"),
@@ -183,12 +213,18 @@ pub const TABS: &[Tab] = &[
             ] },
             Panel { name: "Help", btns: &[b("shortcuts", "Keyboard Shortcuts", "List the two-letter shortcuts (KS)")] },
         ],
-        more: "Object Styles|Project Parameters|Shared Parameters|Global Parameters|Parameters Service|Transfer Project Standards|Line Styles|Line Weights|Line Patterns|Fill Patterns|Material Assets|Halftone / Underlay|Callout Tags|Elevation Tags|Section Tags|Temporary Dimensions|Detail Level Table|Assembly Code|Location|Coordinates (Acquire, Publish, Specify, Report)|Position (Relocate, Rotate True North, Mirror Project, Rotate Project North)|Design Options|Phases|Decal Types|Starting View|Selection Sets (Save, Load, Edit)|Macro Manager|Macro Security|Visual Programming|Script Player|Add-Ins Manager|Browser Organization|Keynoting Settings|Options",
+        more: "Object Styles|Project Parameters|Shared Parameters|Global Parameters|Parameters Service|Transfer Project Standards|Line Styles|Line Weights|Line Patterns|Fill Patterns|Material Assets|Halftone / Underlay|Callout Tags|Elevation Tags|Section Tags|Temporary Dimensions|Detail Level Table|Assembly Code|Location|Coordinates (Acquire, Publish, Specify, Report)|Position (Relocate, Rotate True North, Mirror Project, Rotate Project North)|Design Options|Phases|Decal Types|Starting View|Selection Sets (Save, Load, Edit)|Macro Manager|Macro Security|Visual Programming|Script Player|Generative Design (Create Study, Explore Outcomes)|Browser Organization|Keynoting Settings|Options",
+    },
+    // Extra tools that come with the original as separate add-ins (seen in its install folder).
+    Tab {
+        name: "Add-Ins",
+        panels: &[SELECT],
+        more: "External Tools|Assistant (AI helper)|Batch Print|Transmit a Model|Model Browser|Convert 3D Sketch|Open in Visualisation App|Energy Analysis|Total Carbon Analysis|Route Analysis|Numbering|Space Naming|Host Finish Automation|Annotation Cleanup|Align Multiple Annotations",
     },
     Tab {
         name: "Modify",
         panels: &[
-            Panel { name: "Select", btns: &[b("modify", "Modify", "Select and edit (Esc)")] },
+            SELECT,
             Panel { name: "Properties", btns: &[b("type_props", "Type Properties", "Sizes and material of the selected type")] },
             Panel { name: "Clipboard", btns: &[
                 b("cut", "Cut", "Cut the selection (Ctrl+X)"),

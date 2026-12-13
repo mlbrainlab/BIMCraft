@@ -4,3 +4,8 @@
 
 # build setup that only fits this one computer (absolute paths and copied toolchain programs, one of them 67 MB)
 /.cargo/
+
+# the file-format study folder: scratch files and data samples taken from the original's own files
+/tools/
+# pictures of the original's sample projects opened in Atrium
+/shots/orig-*.png

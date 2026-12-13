@@ -419,7 +419,8 @@ fn default_types() -> Vec<ElemType> {
         t(Foundation, "Footing 1200 x 1200 x 450", 1200.0, 450.0, 1200.0, "Reinforced concrete"),
         t(Foundation, "Footing 1800 x 1800 x 600", 1800.0, 600.0, 1800.0, "Reinforced concrete"),
         t(WallFooting, "Strip Footing 900 x 300", 900.0, 300.0, 0.0, "Reinforced concrete"),
-        t(Stair, "Assembled stair", 1000.0, 180.0, 280.0, "Steel and wood"),
+        // riser, tread and width limits as the original's default metric template sets them
+        t(Stair, "Assembled stair", 1000.0, 190.0, 250.0, "Steel and wood"),
         t(Stair, "Cast-in-place stair", 1000.0, 180.0, 280.0, "Concrete"),
         t(Stair, "Precast stair", 1000.0, 180.0, 280.0, "Precast concrete"),
         t(Ramp, "Ramp 1", 1000.0, 150.0, 0.0, "Concrete"),
@@ -482,6 +483,13 @@ impl Doc {
                         t.d = 5.5 / 12.0;
                     }
                     (Kind::Ramp, _) => t.h = 0.25,
+                    // the original's default imperial template: 7" risers, 36" wide; 11" treads on the
+                    // assembled stair and 12" on the concrete ones
+                    (Kind::Stair, n) => {
+                        t.w = 3.0;
+                        t.h = 7.0 / 12.0;
+                        t.d = if n == "Assembled stair" { 11.0 / 12.0 } else { 1.0 };
+                    }
                     (Kind::Roof, "Sloped Glazing 100 mm") => {
                         t.name = "Sloped Glazing 4\"".into();
                         t.h = 4.0 / 12.0;
@@ -499,6 +507,24 @@ impl Doc {
         }
         let id = d.new_id();
         d.views.push(View { id, kind: ViewKind::ThreeD, name: "{3D}".into(), scale: d.default_scale(), style: 2, ..Default::default() });
+        d
+    }
+    /// A new project that takes its levels (name, height in feet) from somewhere else, such as
+    /// one of the original program's files. Falls back to the usual two levels when given none.
+    pub fn with_levels(units: UnitSys, levels: &[(String, f64)]) -> Doc {
+        let mut d = Doc::new(units);
+        let usable: Vec<&(String, f64)> = levels.iter().filter(|l| !l.0.trim().is_empty() && l.1.is_finite() && l.1.abs() < 100_000.0).collect();
+        if usable.is_empty() {
+            return d;
+        }
+        let old: Vec<Id> = d.levels.iter().map(|l| l.id).collect();
+        d.views.retain(|v| !(matches!(v.kind, ViewKind::Plan | ViewKind::Ceiling) && old.contains(&v.level)));
+        d.levels.clear();
+        for (name, elev) in usable {
+            if !d.levels.iter().any(|l| l.name == *name) {
+                d.add_level(name, *elev, true);
+            }
+        }
         d
     }
     /// Default drawing scale read from the original: 1:100 metric, 1/8" = 1'-0" (1:96) imperial.

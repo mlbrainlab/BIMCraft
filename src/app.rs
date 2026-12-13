@@ -56,6 +56,8 @@ pub enum Dlg {
     Rename(Id),
     EditText(Id),
     Discard(u8),
+    /// What was read from one of the original program's files.
+    Original,
 }
 
 pub enum Drag {
@@ -81,6 +83,9 @@ pub struct App {
     pub cams: HashMap<Id, Cam>,
     pub hides: HashMap<Id, Hide>,
     pub tab: usize,
+    /// What the Modify tab is currently about ("Place Wall", "Walls", ...), and the tab to go back to.
+    pub ctx_name: String,
+    pub ctx_prev: usize,
     pub tool: Tool,
     pub tool_cmd: String,
     pub sel: Vec<Id>,
@@ -126,6 +131,11 @@ pub struct App {
     pub snap_len_text: String,
     pub snap_ang_text: String,
     pub last_title: String,
+    /// Summary of the last file of the original program that was opened: title, lines, preview picture.
+    pub orig_title: String,
+    pub orig_lines: Vec<String>,
+    pub orig_png: Option<Vec<u8>>,
+    pub orig_tex: Option<egui::TextureHandle>,
     pub hover_text: String,
 }
 
@@ -185,6 +195,8 @@ impl App {
             cams: HashMap::new(),
             hides: HashMap::new(),
             tab: 0,
+            ctx_name: String::new(),
+            ctx_prev: 0,
             tool: Tool::Select,
             tool_cmd: String::new(),
             sel: vec![],
@@ -230,14 +242,15 @@ impl App {
             snap_len_text: String::new(),
             snap_ang_text: String::new(),
             last_title: String::new(),
+            orig_title: String::new(),
+            orig_lines: vec![],
+            orig_png: None,
+            orig_tex: None,
             hover_text: String::new(),
         };
         app.open_defaults();
         if let Some(name) = start_view {
-            let found = app.doc.views.iter().find(|v| v.name.eq_ignore_ascii_case(&name) || v.sheet_no.eq_ignore_ascii_case(&name)).map(|v| v.id);
-            if let Some(id) = found {
-                app.open_view(id);
-            }
+            app.show_view_named(&name);
         }
         if let Some(name) = start_tab {
             if let Some(i) = crate::catalog::TABS.iter().position(|t| t.name.eq_ignore_ascii_case(&name)) {
@@ -245,6 +258,14 @@ impl App {
             }
         }
         app
+    }
+
+    /// Opens the drawing with this name (or sheet number), if there is one.
+    pub fn show_view_named(&mut self, name: &str) {
+        let found = self.doc.views.iter().find(|v| v.name.eq_ignore_ascii_case(name) || v.sheet_no.eq_ignore_ascii_case(name)).map(|v| v.id);
+        if let Some(id) = found {
+            self.open_view(id);
+        }
     }
 
     fn open_defaults(&mut self) {
@@ -1170,7 +1191,64 @@ impl App {
         if self.shot.is_some() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new().add_filter("Atrium project", &["atrium", "json"]).pick_file() else { return };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("All supported files", &["atrium", "json", "rvt", "rte", "rfa", "rft"])
+            .add_filter("Atrium project", &["atrium", "json"])
+            .add_filter("Original program's project or template", &["rvt", "rte"])
+            .add_filter("Original program's family", &["rfa", "rft"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.open_path(path);
+    }
+    /// Opens an Atrium project, or reads one of the original program's files: a project or
+    /// template becomes a new project here, a family adds its types to the open project.
+    pub fn open_path(&mut self, path: PathBuf) {
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if ["rvt", "rte", "rfa", "rft"].contains(&ext.as_str()) {
+            let file_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let stem = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let f = match crate::rvt::read(&path) {
+                Ok(f) => f,
+                Err(e) => {
+                    self.status = format!("Could not read {}: {}", file_name, e);
+                    return;
+                }
+            };
+            let mut lines = vec![format!("A {} saved by release {} (build {}).", f.kind, if f.format.is_empty() { "unknown" } else { &f.format }, if f.build.is_empty() { "unknown" } else { &f.build })];
+            match (&f.family, f.kind.starts_with("family")) {
+                (Some(fam), true) => {
+                    self.push_undo();
+                    let (n, kind) = crate::orig::add_family(&mut self.doc, fam);
+                    self.dirty |= n > 0;
+                    lines.push(format!("Family \"{}\", category {}.", fam.name, if fam.category.is_empty() { "unknown" } else { &fam.category }));
+                    lines.push(format!("Added {} types to this project as {} types, with the sizes the file lists:", n, kind.label()));
+                    for (t, params) in fam.types.iter().take(40) {
+                        let sizes: Vec<String> = params.iter().filter(|(k, _)| ["Width", "Height", "Depth", "Length"].contains(&k.as_str())).map(|(k, v)| format!("{} {}", k, v)).collect();
+                        lines.push(format!("   {}   {}", t, sizes.join(", ")));
+                    }
+                    lines.push("Not brought in: the family's shape. Its types are drawn with Atrium's own symbol for that kind.".into());
+                    self.status = format!("Added {} types from {}", n, file_name);
+                }
+                (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
+                _ => {
+                    let name = if f.kind == "template" { "Project1".to_string() } else { stem };
+                    let (doc, more) = crate::orig::to_doc(&f, &name);
+                    self.load_doc(doc, None);
+                    self.dirty = true;
+                    lines.extend(more);
+                    lines.push("Saving goes to an Atrium project file; writing the original's own file format is not built.".into());
+                    self.status = format!("Opened {}", file_name);
+                }
+            }
+            self.orig_title = file_name;
+            self.orig_lines = lines;
+            self.orig_png = f.preview_png;
+            self.orig_tex = None;
+            self.dlg = Dlg::Original;
+            return;
+        }
         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Doc>(&s).map_err(|e| e.to_string())) {
             Ok(doc) if !doc.views.is_empty() && !doc.levels.is_empty() => {
                 self.load_doc(doc, Some(path.clone()));

@@ -27,10 +27,56 @@ fn stair_follows_riser_rule() {
     let d = Doc::sample();
     let s = d.elems.iter().find(|e| e.kind == Kind::Stair).unwrap();
     let c = d.stair_calc(s);
-    // 3000 mm at most 180 mm per riser: 17 risers
-    assert_eq!(c.n, 17);
-    assert!(c.riser <= mm(180.0) + 1e-9);
-    assert!((c.run - mm(280.0) * 16.0).abs() < 1e-6);
+    // the stair's type sets the tallest riser and the tread; 3000 mm at 190 mm at most is 16 risers
+    let (max_r, tread) = (s.h, s.d);
+    assert!((max_r - mm(190.0)).abs() < 1e-9 || (max_r - mm(180.0)).abs() < 1e-9);
+    assert_eq!(c.n, ((mm(3000.0) / max_r) - 1e-9).ceil() as usize);
+    assert!(c.riser <= max_r + 1e-9);
+    assert!((c.run - tread * (c.n - 1) as f64).abs() < 1e-6);
+    // feet-and-inch projects take the imperial template's limits: 7" risers, 36" wide
+    let i = Doc::new(UnitSys::Imperial);
+    assert!(i.types.iter().filter(|t| t.kind == Kind::Stair).all(|t| (t.h - 7.0 / 12.0).abs() < 1e-9 && (t.w - 3.0).abs() < 1e-9));
+}
+
+/// Opening the original program's own files. Each part is skipped quietly on a computer that
+/// does not have the original's sample files.
+#[test]
+fn original_files_open_as_projects() {
+    use std::path::Path;
+    let metric = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English\DefaultMetric.rte");
+    if metric.exists() {
+        let f = crate::rvt::read(metric).unwrap();
+        assert_eq!(crate::orig::guess_units(&f), UnitSys::Metric);
+        let (d, lines) = crate::orig::to_doc(&f, "Project1");
+        assert_eq!(d.levels.len(), 2);
+        assert!((d.levels[1].elev - mm(4000.0)).abs() < 1e-6);
+        assert!(d.types.iter().any(|t| t.kind == Kind::Wall && t.name == "Generic - 200mm" && (t.w - mm(200.0)).abs() < 1e-6));
+        assert!(d.types.iter().any(|t| t.kind == Kind::Stair && (t.h - mm(180.0)).abs() < 1e-6 && (t.d - mm(280.0)).abs() < 1e-6));
+        assert!(d.views.iter().filter(|v| v.kind == ViewKind::Plan).count() == 2 && d.views.iter().all(|v| v.scale == 100.0));
+        assert!(!lines.is_empty());
+        // a project made this way saves and reopens as an Atrium project
+        let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert!(back == d);
+    }
+    let imperial = Path::new(r"C:\ProgramData\Autodesk\RVT 2027\Templates\English-Imperial\default.rte");
+    if imperial.exists() {
+        let f = crate::rvt::read(imperial).unwrap();
+        assert_eq!(crate::orig::guess_units(&f), UnitSys::Imperial);
+        let (d, _) = crate::orig::to_doc(&f, "Project1");
+        assert!((d.levels[1].elev - 10.0).abs() < 1e-9);
+        assert!(d.views.iter().all(|v| v.scale == 96.0));
+    }
+    let family = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\rac_basic_sample_family.rfa");
+    if family.exists() {
+        let f = crate::rvt::read(family).unwrap();
+        let mut d = Doc::new(UnitSys::Metric);
+        let before = d.types.len();
+        let (n, kind) = crate::orig::add_family(&mut d, f.family.as_ref().unwrap());
+        assert_eq!((n, kind), (3, Kind::Furniture));
+        assert_eq!(d.types.len(), before + 3);
+        let t = d.types.last().unwrap();
+        assert!((t.w - mm(915.0)).abs() < 1e-6 && (t.h - mm(762.0)).abs() < 1e-6, "{:?}", t);
+    }
 }
 
 #[test]

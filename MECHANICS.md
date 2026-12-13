@@ -42,8 +42,10 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | Roof thickness | the total thickness of its type | found: roof default thickness, function 0x1803a4010 (host-objects DLL) |
 | Glazed (curtain) roof thickness | 4" imperial, 100 mm metric | found: same function, constants 0x180a4fa70 (0.3333 ft) and 0x1809fde78 (0.1 m) |
 | Wall height | read from the wall's own settings, not a fixed number | found: wall height getter, function 0x1807f5ee0 (host-objects DLL) |
-| New wall's top | the level above; 8000 mm when there is none | estimated: comes from the original's templates, which are not in the program folder |
-| Level 2 height in a new project | 4000 mm, or 10' | estimated: same reason |
+| New wall's top | the level above; 8000 mm when there is none | estimated: not stored in the templates (they hold no walls and no such setting was found) |
+| Level 2 height in a new project | 4000 mm metric, 10' imperial | found: decoded from the level records of the original's default templates (DefaultMetric.rte, default.rte) |
+| Generic wall width | 200 mm metric, 8" imperial | found: wall types of the same templates (the reader lists every wall type with its layer widths) |
+| Views in a new project | floor and ceiling plans for Level 1 and Level 2, four elevations, a Site plan; 1:100 metric, 1/8" = 1'-0" imperial | found: view records of the same templates |
 | Curtain wall layout rule default | fixed number, 4 | found: spacing rule defaults, functions 0x180ac10e0 (number 4), 0x180ac10d0 (angle 0), 0x180ac1100 (margin 0) |
 | Roof slope for a new roof | 30 degrees, all edges sloping | estimated |
 | Room area | measured at the wall faces | estimated |
@@ -54,9 +56,9 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | --- | --- | --- |
 | Stair types in a new project | three: assembled, cast-in-place, precast | found: add default stair types, function 0x1802f7d50 (construction methods 0, 1, 2) |
 | Stair rules | each type carries a maximum riser height, a minimum tread depth and a minimum run width | found: type getters 0x1800b56d0, 0x1800b56f0, 0x1800b56e0 |
-| Maximum riser height | 180 mm | estimated: the number comes from the original's templates |
-| Minimum tread depth | 280 mm | estimated: same reason |
-| Minimum run width | 1000 mm | estimated: same reason |
+| Maximum riser height | metric: 190 mm assembled stair, 180 mm cast-in-place and precast; imperial: 7" | found: stair type records of the original's default templates |
+| Minimum tread depth | metric: 250 mm assembled, 280 mm cast-in-place and precast; imperial: 11" assembled, 12" the others | found: same records |
+| Minimum run width | 1000 mm metric, 36" imperial | found: same records |
 | Number of risers | the stair's height divided by the maximum riser height, rounded up | estimated (follows from the rule above) |
 | Ramp maximum slope | 1 : 12 | found: add default ramp type, function 0x18009f450 (12.0) |
 | Ramp maximum incline length | 30' imperial, 10 m metric | found: same function, constants 0x1805f74d8 and 0x1805f2c28 |
@@ -79,7 +81,13 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | Focus border and halo | #0160BF and #4195DB | found: light theme file |
 | Disabled | #C0C0C0 | found: light theme file |
 | Search box background | #F2F2F2 | found: light theme file |
-| Ribbon tabs and their order | Architecture, Structure, Systems, Insert, Annotate, Analyze, Massing & Site, Collaborate, View, Manage, Modify | estimated: built at run time in the original, not found as a list |
+| Ribbon tabs and their order | Architecture, Structure, Concrete, Steel, Systems, Insert, Annotate, Analyze, Massing & Site, Collaborate, View, Manage, Add-Ins, Modify | found: read from the original's open window |
+| Architecture tab panels | Select, Build, Circulation, Model, Room & Area, Opening, Datum, Work Plane (every tab starts with Select) | found: read from the original's open window |
+| Quick bar | small pictures only: open, save, undo, redo, measure, aligned dimension, tag by category, text, default 3D view, section, thin lines, close inactive views | found: read from the original's open window (its sync, print and switch-windows buttons are not built) |
+| Modify tab while working | the ribbon jumps to a green tab named "Modify \| what is selected or being placed" and goes back afterwards | found: a picture of the original's window supplied by the person; the greens are judged from that picture |
+| Scale text in a feet-and-inches project | inches to the foot, such as 1/8" = 1'-0" | found: read from the original's open window |
+| A plan view opens with | detail level Coarse, visual style Hidden Line | found: read from the original's open window |
+| What sits on the Concrete and Steel tabs | reinforcement and steel connection commands | estimated: only the Architecture tab's contents could be read |
 | Two-letter keyboard shortcuts | WA, DR, WN, LL, GR, MV, CO, RO, MM, TR, DI, ... | estimated: the shortcut file was not found |
 | Rendering exposure default | -9 (not used: rendering is not built) | found: the original's render settings file |
 
@@ -89,10 +97,36 @@ The original's own list of commands has 590 entries (read from its programming
 interface library). The ones built here are on the ribbon as buttons. The rest are
 listed under "More" on each ribbon tab, marked as not built yet.
 
+## The original's project, template and family files
+
+Worked out from the bytes of the original's own sample projects, templates and
+families (no code of the original is used). Every row is "found" in that sense.
+
+| Rule | Value |
+| --- | --- |
+| Container | a compound file (a small file system in a file) of named streams |
+| Packed data | most streams hold gzip blocks; each block is followed by its check sum and size, and the reader verifies both |
+| Long streams | stored in pages: 64,896 bytes of content, then 353 bytes that are not content (purpose unknown). All blocks pass their check sums only when read this way |
+| Class list | one stream names every kind of object with the name and type of each field; classes are numbered in order of first appearance, starting at 12 |
+| Element table | a count, then one 40-byte row per element that starts with the element's id |
+| Element record | id (8 bytes), check value (4), length (4), data, length again (4). The data is the element's own fields in class-list order (parents first), then the objects it points at, and so on |
+| A record is trusted | only when reading it this way ends exactly at its last byte; anything else is left out and reported |
+| Lengths | feet |
+| File information | text lines "Key: value" (release, build, identity); user names and folder paths are not read |
+| Preview | a PNG picture inside its own stream |
+| Family types | listed with their sizes in a text part of the family file |
+
+What Atrium reads from them: levels, straight grids, straight walls (line, bottom,
+height, type, levels), wall types with layer widths, stair types, views and sheets
+(names and scales), family types with their sizes. Checked on the original's sample
+project: 18 levels, 28 grids and 1,196 walls came across. Not read: doors, windows,
+floors, roofs, ceilings, stairs, rooms, curved walls and grids, materials, parameters,
+drawings on sheets, family shapes. Writing these files is not built.
+
 ## Where this rebuild differs
 
-- Projects are saved in this program's own file format; the original's project and
-  family files cannot be opened or saved.
+- Projects are saved in this program's own file format. The original's projects,
+  templates and families can be opened in part (see above) but not saved.
 - Types are named and sized in millimetres even in a feet-and-inches project.
 - Shafts, rooms and tags are drawn but shafts do not cut floors in 3D.
 - Roofs are hip roofs over convex outlines; other outlines get a flat roof.

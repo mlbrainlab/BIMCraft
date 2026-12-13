@@ -392,6 +392,7 @@ name = "atrium"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "flate2",
  "image",
  "rfd",
  "serde",
