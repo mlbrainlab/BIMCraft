@@ -238,6 +238,10 @@ pub struct Element {
     pub text: String,
     pub mark: String,
     pub comments: String,
+    /// The family a door or window from one of the original's files belongs to (also
+    /// shown as its comment).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub family: String,
     pub pinned: bool,
     pub structural: bool,
     pub room_bounding: bool,
@@ -260,7 +264,7 @@ impl Default for Element {
         Element {
             id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
-            mark: String::new(), comments: String::new(), pinned: false, structural: false, room_bounding: true,
+            mark: String::new(), comments: String::new(), family: String::new(), pinned: false, structural: false, room_bounding: true,
             demolished: false, align: 0, linked: false, shape: None, bare: false,
         }
     }
@@ -364,6 +368,24 @@ pub struct View {
     /// A schedule that lists the sheets.
     pub sheet_list: bool,
     pub pitch: f64,
+    /// The columns of a schedule that came with a file; Atrium's own columns when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sched_cols: Vec<SchedCol>,
+    /// What such a schedule lists when it is not elements of one kind: "sheets", "levels",
+    /// "grids" or "views".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sched_of: String,
+    /// The columns its rows are sorted by, the most important first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sched_sort: Vec<usize>,
+}
+/// A column of a schedule that came with a file: its heading, and which value it shows
+/// (empty when Atrium does not keep that value: the column stays blank).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SchedCol {
+    pub head: String,
+    pub what: String,
 }
 impl Default for View {
     fn default() -> Self {
@@ -371,6 +393,7 @@ impl Default for View {
             id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
+            sched_cols: vec![], sched_of: String::new(), sched_sort: vec![],
         }
     }
 }
@@ -574,6 +597,40 @@ pub struct StairCalc {
 
 /// Ramp limits read from the original: slope 1:12, longest run 30 ft / 10 m.
 pub const RAMP_MAX_SLOPE: f64 = 1.0 / 12.0;
+/// Orders two cell texts the way a person reads them: runs of digits count as numbers
+/// ("A2" before "A10"), everything else letter by letter without regard to capitals.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (x, y): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let (mut i, mut j) = (0, 0);
+    while i < x.len() && j < y.len() {
+        if x[i].is_ascii_digit() && y[j].is_ascii_digit() {
+            let run = |s: &[char], from: usize| -> (usize, String) {
+                let mut k = from;
+                while k < s.len() && s[k].is_ascii_digit() {
+                    k += 1;
+                }
+                (k, s[from..k].iter().collect::<String>().trim_start_matches('0').to_string())
+            };
+            let ((ni, da), (nj, db)) = (run(&x, i), run(&y, j));
+            let o = da.len().cmp(&db.len()).then_with(|| da.cmp(&db));
+            if o != Ordering::Equal {
+                return o;
+            }
+            i = ni;
+            j = nj;
+        } else {
+            let o = x[i].to_lowercase().cmp(y[j].to_lowercase());
+            if o != Ordering::Equal {
+                return o;
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    (x.len() - i).cmp(&(y.len() - j))
+}
+
 pub fn ramp_max_len(u: UnitSys) -> f64 {
     match u {
         UnitSys::Metric => mm(10000.0),
@@ -1138,8 +1195,99 @@ impl Doc {
     }
 
     // ---------- schedules ----------
+    /// A schedule that came with a file: its own columns, filled with the values Atrium
+    /// keeps (the other columns stay blank), one row for each thing it lists.
+    fn schedule_by_columns(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
+        let u = self.units;
+        let head: Vec<String> = v.sched_cols.iter().map(|c| c.head.clone()).collect();
+        let row = |value: &dyn Fn(&str) -> String| -> Vec<String> { v.sched_cols.iter().map(|c| value(c.what.as_str())).collect() };
+        let mut rows: Vec<Vec<String>> = match v.sched_of.as_str() {
+            "sheets" => self.views.iter().filter(|s| s.kind == ViewKind::Sheet).map(|s| row(&|w| match w {
+                "number" => s.sheet_no.clone(),
+                "name" => s.name.clone(),
+                "count" => "1".into(),
+                _ => String::new(),
+            })).collect(),
+            "levels" => self.levels.iter().map(|l| row(&|w| match w {
+                "name" => l.name.clone(),
+                "elevation" => fmt_len(l.elev, u),
+                "count" => "1".into(),
+                _ => String::new(),
+            })).collect(),
+            "grids" => self.grids.iter().map(|g| row(&|w| match w {
+                "name" => g.name.clone(),
+                "length" => fmt_len(g.a.dist(g.b), u),
+                "count" => "1".into(),
+                _ => String::new(),
+            })).collect(),
+            "views" => self.views.iter().filter(|x| !matches!(x.kind, ViewKind::Sheet | ViewKind::Schedule)).map(|x| row(&|w| match w {
+                "name" => x.name.clone(),
+                "level" => if matches!(x.kind, ViewKind::Plan | ViewKind::Ceiling) { self.level_name(x.level) } else { String::new() },
+                "count" => "1".into(),
+                _ => String::new(),
+            })).collect(),
+            _ => {
+                let Some(k) = v.sched_kind else { return (head, vec![]) };
+                // (the original lists curtain walls among the walls)
+                self.elems.iter().filter(|e| e.kind == k || (k == Kind::Wall && e.kind == Kind::CurtainWall)).map(|e| row(&|w| match w {
+                    "count" => "1".into(),
+                    // (a door or window keeps its family apart; other placed families are
+                    // named "family : type")
+                    "type" => match e.ty.split_once(" : ") {
+                        Some((_, t)) if e.family.is_empty() && matches!(e.kind.geo(), Geo::Point) => t.to_string(),
+                        _ => e.ty.clone(),
+                    },
+                    "family" => match e.ty.split_once(" : ") {
+                        Some((f, _)) if e.family.is_empty() && matches!(e.kind.geo(), Geo::Point) => f.to_string(),
+                        _ => e.family.clone(),
+                    },
+                    "family and type" => if e.family.is_empty() { e.ty.clone() } else { format!("{} : {}", e.family, e.ty) },
+                    "comments" if !e.family.is_empty() && e.comments == e.family => String::new(),
+                    "level" => match e.host.and_then(|h| self.get(h)) {
+                        Some(h) => self.level_name(h.level),
+                        None => self.level_name(e.level),
+                    },
+                    "mark" => e.mark.clone(),
+                    "comments" => e.comments.clone(),
+                    "width" => fmt_len(e.w, u),
+                    "height" => match e.kind {
+                        Kind::Door | Kind::Window => fmt_len(e.h, u),
+                        _ => {
+                            let (z0, z1) = self.z_range(e);
+                            fmt_len(z1 - z0, u)
+                        }
+                    },
+                    "length" => fmt_len(self.length(e), u),
+                    "number" if e.kind == Kind::Room => e.mark.clone(),
+                    "name" if e.kind == Kind::Room => e.text.clone(),
+                    "area" if e.kind == Kind::Room => self.room_poly(e).map(|p| fmt_area(poly_area(&p).abs(), u)).unwrap_or("Not Enclosed".into()),
+                    "perimeter" if e.kind == Kind::Room => self.room_poly(e).map(|p| fmt_len(poly_perimeter(&p), u)).unwrap_or_default(),
+                    "area" => fmt_area(self.area(e), u),
+                    "perimeter" if e.kind.geo() == Geo::Poly => fmt_len(poly_perimeter(&e.pts), u),
+                    _ => String::new(),
+                })).collect()
+            }
+        };
+        // sorted the way the schedule names (numbers inside words count as numbers), or by
+        // all columns from the left when it names none
+        let by: Vec<usize> = if v.sched_sort.is_empty() { (0..head.len()).collect() } else { v.sched_sort.clone() };
+        rows.sort_by(|a, b| {
+            for c in &by {
+                let o = natural_cmp(a.get(*c).map(|s| s.as_str()).unwrap_or(""), b.get(*c).map(|s| s.as_str()).unwrap_or(""));
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+            std::cmp::Ordering::Equal
+        });
+        (head, rows)
+    }
+
     pub fn schedule(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
         let u = self.units;
+        if !v.sched_cols.is_empty() {
+            return self.schedule_by_columns(v);
+        }
         if v.sheet_list {
             let mut rows: Vec<Vec<String>> = self.views.iter().filter(|s| s.kind == ViewKind::Sheet).map(|s| vec![s.sheet_no.clone(), s.name.clone()]).collect();
             rows.sort();

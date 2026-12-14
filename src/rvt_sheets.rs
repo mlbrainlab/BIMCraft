@@ -109,8 +109,26 @@ pub struct RvtLink {
     pub y: [f64; 3],
 }
 
+/// A schedule the way the file sets it up: what it lists and its columns. (The values in
+/// its rows are not kept in the file; the original works them out from the elements.)
+#[derive(Debug, Clone)]
+pub struct RvtSchedule {
+    pub id: i64,
+    pub name: String,
+    /// the category of the things it lists
+    pub category: i64,
+    /// its columns in order: the heading, the number of the value shown, and whether the
+    /// column is kept out of sight
+    pub cols: Vec<(String, i64, bool)>,
+    /// the columns its rows are sorted by, the most important first (places in `cols`)
+    pub sort: Vec<usize>,
+}
+
 #[derive(Default)]
 pub struct Sheets {
+    /// every schedule's set-up
+    pub lists: Vec<RvtSchedule>,
+    found_lists: BTreeMap<i64, RvtSchedule>,
     pub placed: Vec<RvtPlaced>,
     pub notes: Vec<RvtNote>,
     pub lines: Vec<RvtLine>,
@@ -165,6 +183,8 @@ struct Classes {
     link_symbol: u16,
     project: u16,
     drafting: u16,
+    schedule_view: u16,
+    schema: u16,
 }
 
 /// The words of a formatted-text block ("{\rtf1 ...}"), and the letter size in points it asks
@@ -382,6 +402,8 @@ impl Sheets {
                 link_symbol: n("RvtLinkSymbol"),
                 project: n("ProjectInfo"),
                 drafting: n("DBViewDrafting"),
+                schedule_view: n("DBViewSchedule"),
+                schema: n("ScheduleSchema"),
             });
         }
         let Some(c) = self.classes.as_ref() else { return };
@@ -389,7 +411,7 @@ impl Sheets {
         if k == 0 || rec.header {
             return;
         }
-        let known = [c.viewport, c.note, c.label, c.curve, c.picture, c.picture_symbol, c.picture_holder, c.schedule, c.viewer, c.viewer3d, c.instance, c.family, c.link, c.link_symbol, c.project, c.drafting];
+        let known = [c.viewport, c.note, c.label, c.curve, c.picture, c.picture_symbol, c.picture_holder, c.schedule, c.viewer, c.viewer3d, c.instance, c.family, c.link, c.link_symbol, c.project, c.drafting, c.schedule_view];
         if !known.contains(&k) {
             return;
         }
@@ -421,6 +443,41 @@ impl Sheets {
         let Some(e) = objs.first() else { return };
         if k == c.drafting {
             self.invisible = objs.iter().find_map(|o| o.int("m_invisibleGStyleId")).filter(|i| *i > 0);
+            return;
+        }
+        if k == c.schedule_view {
+            // a schedule's set-up: the category it lists, its columns and how it is sorted
+            if e.int("m_id") != Some(rec.id) {
+                return;
+            }
+            let Some(schema) = e.link("m_pSchema").and_then(|i| objs.get(i)).filter(|o| o.class == c.schema).or_else(|| objs.iter().find(|o| o.class == c.schema)) else { return };
+            let (Some(name), Some(category)) = (e.text("m_viewName"), schema.int("m_categoryId")) else { return };
+            let cols: Vec<(String, i64, bool)> = schema
+                .links
+                .iter()
+                .filter(|(n, _)| n == "m_pFields")
+                .filter_map(|(_, i)| objs.get(*i))
+                .map(|f| (f.text("m_columnHeading").unwrap_or("").to_string(), f.int("m_paramElemId").unwrap_or(-1), f.flag("m_hidden")))
+                .collect();
+            // each column has a number of its own; the sorting names columns by that number
+            let numbers: Vec<i64> = match schema.get("m_fieldIds") {
+                Some(Val::Rows(rows)) => rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).collect(),
+                _ => vec![],
+            };
+            let mut sort = vec![];
+            if numbers.len() == cols.len() {
+                for by in schema.links.iter().filter(|(n, _)| n == "m_sortFieldArr").filter_map(|(_, i)| objs.get(*i)) {
+                    let number = by.get("m_fieldId").and_then(|v| match v {
+                        Val::Int(i) => Some(*i),
+                        Val::Rows(rows) => rows.first().and_then(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })),
+                        _ => None,
+                    });
+                    if let Some(at) = number.and_then(|n| numbers.iter().position(|x| *x == n)) {
+                        sort.push(at);
+                    }
+                }
+            }
+            self.found_lists.insert(rec.id, RvtSchedule { id: rec.id, name: name.to_string(), category, cols, sort });
             return;
         }
         if e.int("m_id") != Some(rec.id) || !e.own(true) {
@@ -558,6 +615,7 @@ impl Sheets {
         self.notes = std::mem::take(&mut self.found_notes).into_values().collect();
         self.lines = std::mem::take(&mut self.found_lines).into_values().flatten().collect();
         self.schedules = std::mem::take(&mut self.found_schedules).into_values().collect();
+        self.lists = std::mem::take(&mut self.found_lists).into_values().collect();
         self.crops = std::mem::take(&mut self.found_crops).into_values().flatten().collect();
         self.instances = std::mem::take(&mut self.found_instances).into_values().collect();
         self.families.sort();

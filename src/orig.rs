@@ -645,6 +645,37 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             lists.push((sch.schedule_id, id));
         }
     }
+    // the other schedules come in with their own name and columns when they list something
+    // Atrium keeps; the rows are filled from the project (the file does not keep them)
+    let (mut n_schedules, mut n_schedules_out) = (0, 0);
+    for sch in &s.lists {
+        if lists.iter().any(|l| l.0 == sch.id) || sch.category == REVISIONS || sch.name.starts_with('<') {
+            continue;
+        }
+        if !f.views.iter().any(|v| v.id == sch.id && v.kind == "schedule") {
+            continue;
+        }
+        let cols: Vec<SchedCol> = sch.cols.iter().filter(|c| !c.2).map(|c| SchedCol { head: c.0.clone(), what: schedule_value(c.1).to_string() }).collect();
+        let (kind, of) = match schedule_lists(sch.category) {
+            Some(Listed::Kind(k)) => (Some(k), ""),
+            Some(Listed::Other(of)) => (None, of),
+            None => {
+                n_schedules_out += 1;
+                continue;
+            }
+        };
+        if cols.is_empty() {
+            n_schedules_out += 1;
+            continue;
+        }
+        // sorting names columns by their place among all columns: counted again without the hidden ones
+        let shown: Vec<usize> = sch.cols.iter().enumerate().filter(|(_, c)| !c.2).map(|(i, _)| i).collect();
+        let sort: Vec<usize> = sch.sort.iter().filter_map(|at| shown.iter().position(|i| i == at)).collect();
+        let id = d.new_id();
+        d.views.push(View { id, kind: ViewKind::Schedule, name: sch.name.clone(), scale: 1.0, sched_kind: kind, sched_of: of.to_string(), sched_cols: cols, sched_sort: sort, ..Default::default() });
+        lists.push((sch.id, id));
+        n_schedules += 1;
+    }
 
     // paper for sheets without a title block: the smallest usual size that holds everything
     // the file puts on its sheets
@@ -763,7 +794,13 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     if !missing.is_empty() {
         lines.push(format!("Linked files not shown (not found next to this file, or nothing readable in them): {}.", missing.join(", ")));
     }
-    lines.push("Not brought in yet: schedules other than sheet lists; the true shapes of fittings (shown as short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    if n_schedules + n_schedules_out > 0 {
+        lines.push(format!(
+            "Schedules: {} came in with their own names and columns; their rows are filled from what Atrium keeps (columns for values it does not keep stay blank, and the original's filters, grouping and totals are not applied). {} schedules of things Atrium does not list apart (areas, planting, parking and the like) were left out.",
+            n_schedules, n_schedules_out
+        ));
+    }
+    lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -865,6 +902,67 @@ const MULLIONS: i64 = -2000171;
 
 /// The Atrium kind that stands for a category of the original (by its category number).
 /// Doors and windows are handled apart; fittings come in as short runs; None is left out.
+/// The category of the revision lists inside title blocks.
+const REVISIONS: i64 = -2006070;
+
+/// What a schedule lists.
+enum Listed {
+    Kind(Kind),
+    Other(&'static str),
+}
+
+/// What a schedule of a category lists in Atrium; none when Atrium keeps no such things
+/// apart (areas, planting, parking and the like).
+fn schedule_lists(cat: i64) -> Option<Listed> {
+    Some(match cat {
+        -2000023 => Listed::Kind(Kind::Door),
+        -2000014 => Listed::Kind(Kind::Window),
+        -2000160 => Listed::Kind(Kind::Room),
+        -2000011 => Listed::Kind(Kind::Wall),
+        -2000032 => Listed::Kind(Kind::Floor),
+        -2000035 => Listed::Kind(Kind::Roof),
+        -2000038 => Listed::Kind(Kind::Ceiling),
+        -2001120 => Listed::Kind(Kind::Light),
+        -2001160 => Listed::Kind(Kind::Plumbing),
+        -2001140 => Listed::Kind(Kind::MechEquip),
+        -2008013 => Listed::Kind(Kind::AirTerminal),
+        -2001040 => Listed::Kind(Kind::ElecEquip),
+        -2001060 => Listed::Kind(Kind::ElecFixture),
+        -2008099 => Listed::Kind(Kind::Sprinkler),
+        -2003100 => Listed::Other("sheets"),
+        -2000240 => Listed::Other("levels"),
+        -2000220 => Listed::Other("grids"),
+        -2000279 => Listed::Other("views"),
+        _ => return None,
+    })
+}
+
+/// Which of the values Atrium keeps a schedule column shows, by the number the file gives
+/// the value; empty for values Atrium does not keep. (The numbers were read off the columns
+/// of the Architectural sample's schedules, which still carry the original's own headings:
+/// Count, Type, Family, Family and Type, Level, Mark, Comments, Width, Height, Length, Name, Number, Area,
+/// Perimeter, Elevation.)
+fn schedule_value(param: i64) -> &'static str {
+    match param {
+        -1152353 => "count",
+        -1002050 => "type",
+        -1002051 => "family",
+        -1002052 | -1139998 => "family and type",
+        -1002062 | -1006916 | -1133500 | -1005166 => "level",
+        -1001203 => "mark",
+        -1010106 => "comments",
+        -1001301 | -1001000 => "width",
+        -1001300 => "height",
+        -1004005 => "length",
+        -1006900 | -1008000 | -1007400 | -1005112 => "name",
+        -1006901 | -1007401 => "number",
+        -1006902 => "area",
+        -1006917 => "perimeter",
+        -1007102 => "elevation",
+        _ => "",
+    }
+}
+
 fn kind_of_category(cat: i64) -> Option<Kind> {
     Some(match cat {
         // furniture, furniture systems, casework, specialty equipment, generic models,
@@ -1048,6 +1146,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 e.mark = i.mark.clone();
             }
             e.comments = family.to_string();
+            e.family = family.to_string();
             n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), false) as usize;
             d.elems.push(e);
             if kind == Kind::Door {

@@ -177,8 +177,10 @@ shows what stands on another level but reaches into the slice from its level up 
 7 ft 6 in above it (estimated: the usual top of a plan's view range), so buildings
 with split ground levels show whole.
 
-Not read: schedules other than sheet lists, faces ruled between curves of the
-"control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
+Not read: the values in schedule columns that Atrium does not keep (finishes, fire
+ratings and the like), schedule filters, grouping and totals, schedules of areas,
+planting, parking and other things Atrium does not list apart, faces ruled between
+curves of the "control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
 at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
 curved walls and grids, materials, parameters. Writing these files is not built.
@@ -274,6 +276,39 @@ agree, and 14 faces of about 76,000 stay unread.
 - A solid whose faces are all read and that comes out inside out is a mirror copy and is
   turned round (as in turn 16); in the sample door all ten solids are closed now and two
   of them (the far side's handle) are such copies.
+
+### Schedules (turn 17)
+
+Worked out from the bytes of the original's Architectural sample (120 schedule records,
+all read to their exact end; for example record 510933, "Door Schedule"); checked by the
+test `original_files_open_as_projects`.
+
+- A schedule's record holds its set-up: the category it lists, its columns in order
+  (each with its heading, the number of the value it shows and a "hidden" switch), the
+  columns it is sorted by (named by each column's own number), its filters, and a table
+  of cells.
+- The table keeps the words of the title and heading cells and of group and total rows
+  ("L5: 8", "Grand total: 54"), but not the values of ordinary rows: those cells only
+  name the value and are empty. The original fills them from the elements each time, so
+  Atrium does the same from what it keeps.
+- Which value a column shows was read off the sample's columns that still carry the
+  original's own headings: -1152353 Count, -1002050 Type, -1002051 Family, -1002052 and
+  -1139998 Family and Type, -1002062 / -1006916 / -1133500 Level, -1001203 Mark,
+  -1010106 Comments, -1001301 and -1001000 Width, -1001300 Height, -1004005 Length,
+  -1006900 Name and -1006901 Number (rooms), -1006902 Area, -1006917 Perimeter,
+  -1007400 Sheet Name, -1007401 Sheet Number, -1005112 View Name, -1008000 Name (levels,
+  grids), -1007102 Elevation. Columns of other values come in with their heading and
+  stay blank.
+- Categories that come in: doors -2000023, windows -2000014, rooms -2000160, walls
+  -2000011, floors -2000032, roofs -2000035, ceilings -2000038, lighting -2001120,
+  plumbing -2001160, mechanical equipment, air terminals, electrical equipment and
+  fixtures, sprinklers, sheets -2003100, levels -2000240, grids -2000220, views
+  -2000279. Revision lists inside title blocks (-2006070, 72 of the 120) are skipped.
+  On the sample 22 schedules come in and the rest (areas, planting, parking, spaces,
+  panels and the like) are left out and counted in the summary.
+- Estimated: rows are one per element (the original can fold equal rows together),
+  sorted upwards by the named columns with numbers inside words read as numbers;
+  filters, grouping, totals and the widths of columns are not applied.
 
 ### Stairs, railings, wall trims, curtain panels and mullions (turn 16)
 

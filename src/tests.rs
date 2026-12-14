@@ -168,6 +168,32 @@ fn original_files_open_as_projects() {
                 assert!(q.dot(dir) > -0.01 && q.dot(dir) < len + 0.01 && q.dot(dir.perp()).abs() < e.w * 0.5 + 0.01, "{:?} off the line of {}", p, e.ty);
             }
         }
+        // schedules come in with their own names and columns, filled from the project
+        let lists: Vec<&View> = d.views.iter().filter(|v| v.kind == ViewKind::Schedule && !v.sched_cols.is_empty()).collect();
+        for v in &lists {
+            let (head, rows) = d.schedule(v);
+            println!("schedule {:?}: {} rows, columns {:?}, first row {:?}", v.name, rows.len(), head, rows.first());
+            assert!(head.len() == v.sched_cols.len() && rows.iter().all(|r| r.len() == head.len()));
+        }
+        assert!(lists.len() >= 15, "{} schedules", lists.len());
+        let doors = lists.iter().find(|v| v.name == "Door Schedule").expect("the door schedule");
+        let (head, rows) = d.schedule(doors);
+        assert!(head.iter().any(|h| h == "Mark") && head.iter().any(|h| h == "Width") && head.iter().any(|h| h == "Height"), "{:?}", head);
+        assert_eq!(rows.len(), count(Kind::Door));
+        let width = head.iter().position(|h| h == "Width").unwrap();
+        assert!(rows.iter().all(|r| !r[width].is_empty()));
+        // (the family's name, which Atrium shows as a door's comment, is not the original's comment)
+        let comments = head.iter().position(|h| h == "Comments").unwrap();
+        assert!(rows.iter().all(|r| r[comments].is_empty()));
+        let lights = lists.iter().find(|v| v.name == "Lighting Fixture Schedule (Iron Bridge Accounting)").expect("a lighting schedule");
+        let (head, rows) = d.schedule(lights);
+        let (ty, family) = (head.iter().position(|h| h == "Type").unwrap(), head.iter().position(|h| h == "Family").unwrap());
+        assert!(rows.iter().any(|r| !r[family].is_empty() && !r[ty].is_empty() && !r[ty].contains(" : ")), "{:?}", rows.first());
+        let rooms = lists.iter().find(|v| v.name == "Room Schedule").expect("the room schedule");
+        let (head, rows) = d.schedule(rooms);
+        assert!(head.iter().any(|h| h == "Name") && rows.len() == count(Kind::Room) && rows.iter().any(|r| r.iter().any(|c| c.ends_with("SF"))), "{:?} {:?}", head, rows.first());
+        let levels = lists.iter().find(|v| v.sched_of == "levels").expect("a level schedule");
+        assert_eq!(d.schedule(levels).1.len(), d.levels.len());
         // panels are see-through, and the curtain walls they stand in draw none of their own
         let bare = d.elems.iter().filter(|e| e.kind == Kind::CurtainWall && e.bare).count();
         assert!(bare >= 5, "{bare} curtain walls with panels of their own");
