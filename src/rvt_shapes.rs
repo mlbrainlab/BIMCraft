@@ -993,11 +993,11 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// Study (only with ATRIUM_STUDY set): which other kinds of elements keep a shape of their own.
+    /// Study (only with BIMCRAFT_STUDY set): which other kinds of elements keep a shape of their own.
     #[test]
     fn study_other_shapes() {
         let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
-        let Ok(names) = std::env::var("ATRIUM_STUDY") else { return };
+        let Ok(names) = std::env::var("BIMCRAFT_STUDY") else { return };
         if !arch.exists() {
             return;
         }
@@ -1011,7 +1011,7 @@ mod tests {
             }
             if let Some(c) = l.by_index(r.class).filter(|c| names.contains(&c.name.as_str())) {
                 let own = l.own_fields(r);
-                let ok = own.as_ref().map(|e| e.own(false) && e.int("m_demolishedPhaseId").unwrap_or(-1) <= 0).unwrap_or(false);
+                let ok = own.as_ref().map(|e| e.own(false)).unwrap_or(false);
                 ids.insert(r.id, (format!("{}{}", c.name, if own.is_none() { " (own fields unread)" } else { "" }), ok));
             }
         })
@@ -1079,13 +1079,13 @@ mod tests {
         }
         let t = std::time::Instant::now();
         let s = read_shapes(arch, [1174768i64].into_iter().collect()).unwrap();
-        if std::env::var("ATRIUM_SHOW").is_ok() {
+        if std::env::var("BIMCRAFT_SHOW").is_ok() {
             println!("{:?} in {:.1} s; not followed: {:?}", s.stats, t.elapsed().as_secs_f64(), s.why);
             for (id, sh) in &s.found {
                 println!("shape {id}: {} faces, box {:?} to {:?}", sh.faces.len(), sh.lo, sh.hi);
             }
         }
-        if let Ok(ids) = std::env::var("ATRIUM_SHAPES") {
+        if let Ok(ids) = std::env::var("BIMCRAFT_SHAPES") {
             // study: the largest faces of the given types
             let mut parts = crate::rvt_parts::Parts::new();
             crate::rvt::read_with(arch, &mut |l, r| parts.take(l, r)).unwrap();

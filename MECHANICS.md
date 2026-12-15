@@ -135,7 +135,7 @@ families (no code of the original is used). Every row is "found" in that sense.
 | Fitting, equipment | a placed family that carries air or water keeps a stick model: points, and pieces between two points with the area and inner diameter of the opening |
 | Sheet colours of ducts | supply air blue, return air magenta, exhaust air green (seen in the person's picture of the sample's cover sheet) |
 
-What Atrium reads from them: levels, straight grids, straight walls (line, bottom,
+What BIMCraft reads from them: levels, straight grids, straight walls (line, bottom,
 height, type, levels), wall types with layer widths, stair types, the file's own
 plans, 3D views and elevations (name, scale, level, direction), sheets with the views
 placed on them and their text notes, straight ducts, pipes, cable trays and conduits
@@ -165,7 +165,7 @@ and 9,285 placed-family records read to their exact end, 3,194 of 3,275 family t
 | Placed family | type, level, host, and its place as a point with three directions; a mark text under number -1001203 |
 | Text style | font name, text size and colour sit in a font record owned by the style (1 in for the cover's project name; its box is 1.62 sizes high) |
 
-How Atrium uses them: floors, ceilings and roofs become slabs with the largest
+How BIMCraft uses them: floors, ceilings and roofs become slabs with the largest
 outline; doors and windows go into the nearest wall of the project at their place,
 with the size of the hole they cut; other placed families get the box around their
 type's shape. On top of that, elements whose true shape could be read are drawn in it
@@ -177,13 +177,13 @@ shows what stands on another level but reaches into the slice from its level up 
 7 ft 6 in above it (estimated: the usual top of a plan's view range), so buildings
 with split ground levels show whole.
 
-Not read: the values in schedule columns that Atrium does not keep (finishes, fire
-ratings and the like), schedule filters, grouping and totals, schedules of areas,
-planting, parking and other things Atrium does not list apart, faces ruled between
+Not read: numbers and yes/no values typed in for elements, the typed-in words of walls,
+floors and roofs,
+areas and spaces, schedules of areas, planting, parking and other things BIMCraft does not list apart, faces ruled between
 curves of the "control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
 at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
-curved walls and grids, materials, parameters. Writing these files is not built.
+curved grids, materials, parameters. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
 In-Place") and which Architecture buttons carry an arrow were read from the person's
@@ -290,7 +290,7 @@ test `original_files_open_as_projects`.
 - The table keeps the words of the title and heading cells and of group and total rows
   ("L5: 8", "Grand total: 54"), but not the values of ordinary rows: those cells only
   name the value and are empty. The original fills them from the elements each time, so
-  Atrium does the same from what it keeps.
+  BIMCraft does the same from what it keeps.
 - Which value a column shows was read off the sample's columns that still carry the
   original's own headings: -1152353 Count, -1002050 Type, -1002051 Family, -1002052 and
   -1139998 Family and Type, -1002062 / -1006916 / -1133500 Level, -1001203 Mark,
@@ -306,9 +306,250 @@ test `original_files_open_as_projects`.
   -2000279. Revision lists inside title blocks (-2006070, 72 of the 120) are skipped.
   On the sample 22 schedules come in and the rest (areas, planting, parking, spaces,
   panels and the like) are left out and counted in the summary.
-- Estimated: rows are one per element (the original can fold equal rows together),
-  sorted upwards by the named columns with numbers inside words read as numbers;
-  filters, grouping, totals and the widths of columns are not applied.
+- Estimated (turn 17, replaced in turn 18 by the rules below): rows one per element,
+  sorted upwards.
+
+Turn 18, read off the tables the original last showed (kept in the same records; the
+words of number cells such as counts, areas and sizes are kept there, the words of text
+cells are not):
+
+- "Every element has a row" is a switch of the schedule. When it is off, elements that
+  agree in all the sorted columns share a row: the count and the columns marked for
+  totals add up, the other cells show their common words. Check: "WV_Wall Schedule"
+  (sorted by family, then type) shows one row per wall type with its count; BIMCraft's
+  rows agree with the stored ones (Block 37: 4, Block 39: 10, Core - Concrete 12": 28
+  ...). Where they differ BIMCraft writes "<varies>" (the original's own word for it, seen
+  in a stored cell).
+- Each sorted column carries switches for its groups, added up: 2 a heading row with the
+  group's value, 4 a total row after the group, 16 an empty row between two groups, 32
+  and 64 the group's name and its count in the total row ("L5: 8"). Read off: 2 alone
+  gives headings only ("Parking Schedule"), 6 headings and total rows without words
+  ("Solar Panel Schedule"), 22 the same with empty rows between, 16 alone empty rows
+  only, 118 all of them. Which of 32 and 64 is the name and which the count is estimated
+  (only seen together). The empty row comes after a group's total row and before the
+  next group's heading, and not after the last group.
+- A grand total row ends the schedule when its switch is on: its title ("Grand total"),
+  a colon and the count when those two switches are on, and sums under the columns
+  marked for totals ("Grand total: 14 ... 76616.96 SF").
+- A column is marked for totals by a display number other than 0 (estimated: only 0 and
+  non-0 are told apart).
+- Hidden columns still sort and group (the wall schedule's family column is hidden and
+  gives the heading rows "Basic Wall", "Curtain Wall").
+- Filters name a column, a way of comparing and a value. Ways seen: 2 equal (checked:
+  "Room Schedule" filters the level column to one level and all its stored rows show
+  that level), 3 not equal, 8 contains, 9 does not contain, 10 begins with, 13 does not
+  end with (3 to 13 are estimated from their order). BIMCraft applies a filter only where
+  it has the column's words as the file had them (mark, type, family, level, name,
+  number); the others are counted in the summary.
+- Estimated: where a sorted column is a value BIMCraft does not keep, the type stands in
+  for it when rows are shared; such a column gives no heading or total rows; sorting
+  downwards for a sort order other than 0; capitals do not count in filters.
+- Not applied: column widths, grouped headings above columns, conditional colours.
+
+### Phases, design options, areas and spaces (turn 18)
+
+- The project's phases of work are records with a name; one record lists them in order
+  (the sample: Legends, Existing, New Construction, Retail Space 108). Every element
+  names the phase it was made in and the phase it was taken down in; a room names the one
+  phase it belongs to. A schedule names the phase it shows among its own settings
+  (setting -1012102).
+- BIMCraft keeps the list of phases, each placed thing's and room's phase and each
+  schedule's phase. A schedule lists what was made in its phase or earlier; rooms only
+  of its own phase. (Until turn 22 things taken down were left out altogether and phase
+  filters were not read: see "Phase filters and things taken down" below.)
+  Turn 20: walls, floors, roofs, stairs and railings carry their phase too, and plans,
+  sections and 3D views carry the phase the file gives them (245 views of the sample show
+  New Construction, 27 the shop fit-out, 2 Existing), so a drawing leaves out what was
+  made in a later phase. The properties panel shows "Phase Created" for an element and
+  "Phase" for a drawing where the project has phases ("None" and "Show All" are
+  BIMCraft's own words for no phase).
+- Each set of design options names its main option. Things inside any other option are
+  alternatives: the original leaves them out of views and schedules unless asked, and
+  BIMCraft leaves them out when the file comes in.
+- Rooms, areas of area plans and heating and cooling spaces are the same kind of record.
+  An area names its area scheme, a space its scheme of zones, a room neither. BIMCraft
+  brings in the rooms only.
+- Check against the original's own tables in the Architectural sample: "Room Schedule"
+  (level L5) has 8 rooms there and in BIMCraft (30 before); the per-level counts of "Room
+  Finish Schedule" (Parking 6, L1 - Block 35 5, L1 - Block 37 5, L1 - Block 43 2, L2 7,
+  L3 8, L4 10, L5 8) are the same in BIMCraft. "WV_Door Schedule" ends in "Grand total:
+  141" there and in BIMCraft. "Door Schedule" stores 136 rows: three of headings, one left
+  empty, 132 doors; BIMCraft has the same 132 (its filter takes away the nine openings whose
+  marks end in "OPN").
+
+### Marks, typed-in words and room outlines (turn 19)
+
+- A door's mark ("S15", "506OPN") is kept with the door's own details (a small object
+  the placed door points at), not among its typed-in values. BIMCraft shows exactly that
+  mark; a door or window without one has none (before, BIMCraft numbered them itself).
+- Every element and every type carries a list of typed-in words, each under the number of
+  its kind of value (frame material, finishes, fire rating, type mark; the project's own
+  values have numbers above zero). BIMCraft keeps these lists for placed things (with their
+  type's words added) and for rooms, and a schedule column that names such a number shows
+  the words; filters on such columns are applied. Checked by eye on the sample: the door
+  schedule's material and finish columns and the room finish schedule's floor, base, wall
+  and ceiling finishes fill in. Numbers and yes/no values kept the same way are not read
+  yet, nor the words of walls, floors and roofs.
+- A room's own shape is kept in the file as a solid under the room's number. The outline
+  of its bottom is the room's boundary, rings inside it are islands (columns): the area is
+  the outline's less the islands', the perimeter the sum of all rings. BIMCraft uses this
+  outline for as long as the room's point lies inside it, and the walls around the room
+  otherwise. Check: the eight rooms of the sample's "Room Schedule" come to 204, 304, 593,
+  804, 812, 915, 1105 and 2234 SF, the areas in the original's own table.
+
+### The project's units (turn 21)
+
+- One record holds the project's units: for each kind of measure (area, length, volume,
+  angle ...) the unit it is written in and the step it is rounded to. The Architectural
+  sample: areas in square feet to a step of 1, lengths in feet and fractional inches to
+  1/32 inch, volumes in cubic feet to 0.01, angles in degrees to 0.01.
+- BIMCraft takes feet-and-inches or metric from the unit of lengths (before: guessed from
+  drawing scales and wall widths, which stays the fallback), and writes areas to the
+  file's step when the file's unit of area is the one BIMCraft shows (square feet or square
+  metres). Check: the sample's room schedule now reads "2234 SF", as in the original's
+  own table. A project of BIMCraft's own keeps two decimals (estimated).
+- Not applied yet: the steps of lengths, volumes and angles, other units of area (acres,
+  hectares), digit grouping and the unit signs the file chooses.
+
+### Titles above schedule columns, and typed-in words in the properties panel (turn 21)
+
+- A schedule's heading can have titles above groups of columns ("Door" over mark and
+  size, "Size" over width, height and thickness, "Frame" over the frame's columns). They
+  are kept only in the heading rows the original last showed (the rows before the first
+  empty row of the stored table, which count the shown columns only). BIMCraft keeps those
+  rows less each column's own heading and shows them above the headings. Which columns a
+  title spans is not read: the title stands over the first of them. Check: the sample's
+  "Door Schedule" has "Door" over the first column, "Frame" over the eighth and "Size"
+  over the second.
+- The properties panel lists the typed-in words of the chosen element under "From the
+  File" (BIMCraft's own title, estimated), each under the name a schedule of the file gives
+  that value; words no schedule names are not shown.
+
+### Phase filters and things taken down (turn 22)
+
+- This replaces the turn 18 simplification above: things taken down are no longer left
+  out. Every wall, floor, roof, placed thing, stair and railing comes in with the phase it
+  was made in and the phase it was taken down in (the sample: 105 such things, 99 taken
+  down in New Construction).
+- How a thing stands in a view's phase: new (made in it), existing (made earlier),
+  demolished (made earlier, taken down in it), temporary (made and taken down in it);
+  made later or taken down earlier it is not there at all.
+- A phase filter is a record with a name and, right after the name and one yes/no byte, a
+  count of seven and seven whole numbers: how things show that are none, past, existing,
+  demolished, new, temporary and future (0 not shown, 1 as they are, 2 drawn
+  differently). Read in the sample: Show Previous Phase (existing 2), Show Previous + New
+  (new 1, existing 2), Show Previous + Demo (existing 2, demolished 2), Show Demo + New
+  (new 1, demolished 2, temporary 2), Show All (new 1, the other three 2), Show Complete
+  (new 1, existing 1), Show New (new 1). The numbers agree with the names.
+- A view names its phase filter among its own settings (setting -1012103), a schedule the
+  same way. BIMCraft keeps the filters, gives each view and schedule the one the file names,
+  and shows or hides things by it; without a filter everything of the phase shows as it
+  is; a view without a phase shows what was not taken down.
+- Drawn differently (estimated looks, the original's own are settings not read): existing
+  things thin and grey (127) with paler fills, demolished things thin and dashed without
+  fill, temporary things thin, dashed and blue.
+- The properties panel shows "Phase Demolished" under "Phase Created" for an element and
+  "Phase Filter" under "Phase" for a drawing. (Fix: a changed "Phase Created" was shown
+  but not kept; it is kept now.)
+- Check: the sample's "Existing North" elevation uses Show Previous + Demo and shows 99
+  demolished things, all dashed; "North" uses Show Complete and shows none of them. The
+  counts checked in turn 18 (doors, rooms, walls of the schedules) are unchanged.
+
+### Lists of views, and columns that were empty (turn 22)
+
+- A kind of view is a record with a name and the number of its family: 102 3D View, 103
+  Walkthrough, 104 Rendering, 105 Schedule, 107 Sheet, 108 Drafting View, 109 Floor Plan,
+  111 Ceiling Plan, 112 Section, 113 Detail View, 114 Elevation, 117 Legend, 120
+  Structural Plan; kinds of area plan are a record type of their own (Area Plan). The
+  family names are the group headings the original last showed in the sample's list of
+  views ("3D View: 3D Coordination", "Area Plan: Gross Building", "Elevation: Interior
+  Elevation" ...); Legend, Schedule, Sheet and Structural Plan do not appear there and are
+  named after their only kind (estimated).
+- A plan, section or 3D view names its kind itself. An elevation does not: the marker that
+  made it names the kind and lists its arrows, and each arrow names its view.
+- A view keeps its detail level (setting -1011002: 1 coarse, 2 medium, 3 fine) and its
+  discipline (setting -1005163: 1 architectural; 2 structural, 4 mechanical, 8 electrical,
+  16 plumbing and 4095 coordination are estimated, the sample has only 1) among its
+  whole-number settings, its title on a sheet as words of its own, and the view template
+  it follows by number. BIMCraft now takes the detail level from the file (before: guessed
+  from the scale).
+- A list of views in BIMCraft shows for each view: family and type, the number and name of
+  the sheet it is on, name, view template ("<None>" without one, estimated wording), title
+  on sheet, level, detail level, discipline, phase, phase filter and the scale's number;
+  filters on those columns are applied (the sample's second list keeps plans at 1 : 96).
+  Legends, schedules and sheets are not listed, as in the original. The table the original
+  last showed is older than the model (it lacks the views of the later shop fit-out), so
+  it confirms headings, grouping, order and wording, not the count of rows. Not filled:
+  scope box, view anchor, saved position, sheet collection; camera views show a scale
+  where the original shows none.
+- Rooms: height ("Unbounded Height"), upper limit, limit offset and base offset are kept
+  with the room and shown in schedules. Check: the sample's "Room Schedule" shows 12' - 10"
+  for the five indoor rooms of L5 and 25' - 0" for the three roof gardens, as in the
+  original's own table.
+- Walls: their typed-in words and their type's (fire rating, type mark) are kept like those
+  of placed things, and "Top Constraint" is written "Up to level: <name>" or "Unconnected"
+  (estimated wording; the original's table does not keep these cells).
+
+### Typed-in numbers (turn 22)
+
+- Besides the list of typed-in words, an element can carry a list of numbers and a list of
+  whole numbers (yes/no values among them), each under the number of its kind of value.
+  In the Architectural sample only walls carry such numbers (389 walls: base offset
+  -1001108, and next to it -1001109, -1001105, -1001101, -1001111, -1012828, -1012829);
+  the sizes and ratings of doors, windows and lights are in their family's own table
+  (next section).
+- A value the project defines itself is a record with a name and the measure it is in
+  (the sample's "Ceiling Height": a length). BIMCraft reads these definitions.
+- BIMCraft writes a number out only when it knows what it measures (from the project's
+  definition, or for the few values whose headings were seen: base offset, head height,
+  sill height, door thickness as lengths, wattage as power, a level's "structural" and
+  "building story" as yes/no); other numbers are dropped rather than shown in a wrong
+  unit. Power is kept in the file's own units, 10.7639 to the watt (the square of feet per
+  metre): the sample's lights keep 1076.391, 1614.587 and 430.556, which are 100, 150 and
+  40 watts exactly.
+
+### Sizes and ratings of families (turn 23)
+
+- Every family type points at a table of values, and a placed family at a second one with
+  the values it has for itself (those go first). A row holds the number of its kind of
+  value, words, a number, a whole number and an element; which one counts follows from the
+  kind of value. Door thickness is -1001302 (0.14583 ft = 1 3/4 inch for 125 of the
+  sample's 142 doors), fire rating -1001206 (words: "NR", "20 MIN" ... "180 MIN"), wattage
+  -1150103 (written in whole watts, the step in the sample's units record), model
+  -1010109, width -1001301 and height -1001300.
+- BIMCraft keeps the values a schedule of the file shows, and always thickness, fire
+  rating, wattage, model and description; the properties panel lists them. A family's many
+  other values (they steer its shape) are not kept, nor are values that name another
+  element (a material).
+- The width and height of a door or window are the ones its family states. The hole in the
+  wall is larger by the frame around it; BIMCraft keeps that allowance with the opening, so
+  changing the width changes both. (Before, schedules showed the hole: 3' - 2 1/2" for a 3'
+  - 0" door.) A difference over 1.5 ft is not taken for a frame (estimated). Check against
+  the cells the original last showed in "Door Schedule": 6' - 0" x 7' - 10" once, 6' - 0" x
+  8' - 8" twice, 6' - 0" x 9' - 1 3/4" once, 3' - 0" x 7' - 2" once; the same in BIMCraft.
+- Head height is worked out: the top of the opening above the level its wall stands on
+  (estimated; the original's table does not keep those cells).
+- Frame type, head, jamb, sill and the glazing columns of the sample's schedules stay
+  blank because no door or window has anything typed in there.
+- A light without a stated wattage stays blank (178 of the sample's 471).
+
+### Name, icon and project files (turn 23)
+
+- The program is called BIMCraft (before: Atrium); the person chose the name and described
+  the icon: one arch on a rounded blueprint-blue square, the left half as thin white
+  drafting lines with a small dimension, the right half a solid in warm sand. It is drawn
+  by the program itself; `bimcraft --write-icons assets` writes the files a build uses.
+- Projects are saved with the ending .bimcraft; projects saved before as .atrium open too.
+
+### Curved walls (turn 18)
+
+- A curved wall's line is an arc lying level (centre, two directions, radius, start and
+  end angle); its bottom and top are the reach of its upright round side faces. Checked
+  on the Architectural sample: 32 of its 33 curved walls read this way (one has no such
+  faces).
+- BIMCraft has no curved wall of its own: each comes in as a run of straight pieces of at
+  most 7.5 degrees of turn (estimated), so doors find their place in the nearest piece
+  and schedules count the pieces.
 
 ### Stairs, railings, wall trims, curtain panels and mullions (turn 16)
 

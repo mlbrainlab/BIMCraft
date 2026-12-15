@@ -40,7 +40,7 @@ enum FastOp {
 const SPECK: f32 = 1.2;
 /// The most corner points the kept picture of a very large view may hold (about 40 MB,
 /// several copies of which are on their way to the screen at once). A view that would
-/// need more leaves out its smallest pieces. Atrium's own choice, made on a computer with
+/// need more leaves out its smallest pieces. BIMCraft's own choice, made on a computer with
 /// 4 GB of memory, where twice as much ran out.
 const MESH_BUDGET: usize = 2_000_000;
 
@@ -262,6 +262,13 @@ impl App {
             ui.add_space(6.0);
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Grid::new("sched_grid").striped(true).min_col_width(90.0).spacing([18.0, 6.0]).show(ui, |ui| {
+                    // titles above groups of columns, where the schedule has them
+                    for line in v.sched_heads.iter().filter(|l| l.len() == head.len()) {
+                        for t in line {
+                            ui.label(RichText::new(t).strong());
+                        }
+                        ui.end_row();
+                    }
                     for h in &head {
                         ui.label(RichText::new(h).strong());
                     }

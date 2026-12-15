@@ -85,6 +85,16 @@ pub fn fmt_area(sqft: f64, u: UnitSys) -> String {
         UnitSys::Imperial => format!("{:.2} SF", sqft),
     }
 }
+/// An area rounded to a step given in the unit shown: 1 for whole units, 0.01 for two
+/// decimals, 10 for tens.
+pub fn fmt_area_step(sqft: f64, u: UnitSys, step: f64) -> String {
+    let decimals = if step < 1.0 { (-step.log10()).round().clamp(0.0, 6.0) as usize } else { 0 };
+    let round = |v: f64| if step >= 1.0 { (v / step).round() * step } else { v };
+    match u {
+        UnitSys::Metric => format!("{:.*} m²", decimals, round(sqft * 0.09290304)),
+        UnitSys::Imperial => format!("{:.*} SF", decimals, round(sqft)),
+    }
+}
 pub fn fmt_vol(cuft: f64, u: UnitSys) -> String {
     match u {
         UnitSys::Metric => format!("{:.2} m³", cuft * 0.028316846592),

@@ -16,6 +16,10 @@ pub struct RvtFamily {
 /// (x along its width, y front to back, z up) and, for doors and windows, the hole it cuts.
 #[derive(Clone, Debug, Default)]
 pub struct RvtSymbol {
+    /// the sizes and ratings its family gives the type
+    pub values: Vec<RvtValue>,
+    /// words kept with the type, each under the number of its kind of value
+    pub texts: Vec<(i64, String)>,
     pub family_id: i64,
     pub name: String,
     /// low corner, high corner
@@ -28,6 +32,10 @@ pub struct RvtSymbol {
 /// A family placed in the model.
 #[derive(Clone, Debug, Default)]
 pub struct RvtInst {
+    /// the sizes and ratings of its family that this one has for itself
+    pub values: Vec<RvtValue>,
+    /// words kept with the placed thing, each under the number of its kind of value
+    pub texts: Vec<(i64, String)>,
     pub symbol_id: i64,
     pub level_id: i64,
     /// the wall (or other element) it sits in, -1 for none
@@ -38,11 +46,19 @@ pub struct RvtInst {
     pub y: [f64; 3],
     pub z: [f64; 3],
     pub mark: String,
+    /// the phase of work it was taken down in (the phase's own number in the file), -1 when it stands
+    pub gone_id: i64,
+    /// the phase of work it was made in (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
 }
 
 /// A floor, ceiling or roof: its outlines (the first is the largest) at their real heights.
 #[derive(Clone, Debug, Default)]
 pub struct RvtSlab {
+    /// the phase of work it was taken down in (the phase's own number in the file), -1 when it stands
+    pub gone_id: i64,
+    /// the phase of work it was made in (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
     /// "floor", "ceiling" or "roof"
     pub kind: String,
     /// the element's own number (its true shape is kept under the same number)
@@ -54,15 +70,31 @@ pub struct RvtSlab {
 
 #[derive(Clone, Debug, Default)]
 pub struct RvtRoom {
+    /// the room's height, the level its top is tied to (-1 for none), and how far its top
+    /// and bottom stand off their levels (feet)
+    pub height: f64,
+    pub upper_level_id: i64,
+    pub upper_offset: f64,
+    pub lower_offset: f64,
+    /// words kept with the room, each under the number of its kind of value
+    pub texts: Vec<(i64, String)>,
+    /// the room's own number (its true shape is kept under the same number)
+    pub id: i64,
     pub level_id: i64,
     pub at: [f64; 2],
     pub name: String,
     pub number: String,
+    /// the phase of work the room belongs to (the phase's own number in the file)
+    pub phase_id: i64,
 }
 
 /// An element known only by its true shape: what it is ("stair", "railing", "trim").
 #[derive(Clone, Debug)]
 pub struct RvtOther {
+    /// the phase of work it was taken down in (the phase's own number in the file), -1 when it stands
+    pub gone_id: i64,
+    /// the phase of work it was made in (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
     pub id: i64,
     pub kind: &'static str,
     /// the name shown for it ("Stair Run", "Top Rail" ...)
@@ -92,6 +124,15 @@ pub struct Parts {
     found_instances: BTreeMap<i64, Option<RvtInst>>,
     found_slabs: BTreeMap<i64, Option<RvtSlab>>,
     found_rooms: BTreeMap<i64, Option<RvtRoom>>,
+    /// things that belong to a design option: element, option
+    options: BTreeMap<i64, i64>,
+    /// areas of area plans and spaces: they share the rooms' kind of record but are not rooms
+    pub areas: usize,
+    /// the values the project defines itself: name, and what it measures (the file's long
+    /// name for it, like "autodesk.spec.aec:length-1.0.0")
+    pub defs: BTreeMap<i64, (String, String)>,
+    def_classes: Vec<u16>,
+    found_areas: std::collections::BTreeSet<i64>,
     classes: Option<Classes>,
 }
 
@@ -110,6 +151,75 @@ struct Classes {
     line: u16,
     arc: u16,
     loop_: u16,
+}
+
+/// One value a family gives its type or a placed thing: the number of its kind of value, and
+/// the value as words, a number and a whole number (only one of them is in use; which one
+/// follows from the kind of value).
+#[derive(Clone, Debug, Default)]
+pub struct RvtValue {
+    pub id: i64,
+    pub words: String,
+    pub number: f64,
+    pub whole: i64,
+}
+
+/// The table of values a family gives a type ("m_pParams") or one placed thing
+/// ("m_pInstParams").
+fn family_values(e: &Obj, objs: &[Obj], link: &str) -> Vec<RvtValue> {
+    let Some(Val::Rows(rows)) = e.link(link).and_then(|i| objs.get(i)).and_then(|o| o.get("m_params")) else { return vec![] };
+    rows.iter()
+        .take(1000)
+        .filter_map(|row| {
+            let mut v = RvtValue::default();
+            for (k, x) in row {
+                match (k.as_str(), x) {
+                    ("m_paramId", Val::Int(i)) => v.id = *i,
+                    ("m_str", Val::Text(t)) if t.len() <= 400 => v.words = t.clone(),
+                    ("m_value", Val::Num(n)) if n.is_finite() => v.number = *n,
+                    ("m_int", Val::Int(i)) => v.whole = *i,
+                    _ => {}
+                }
+            }
+            (v.id != 0).then_some(v)
+        })
+        .collect()
+}
+
+/// The words kept with an element (finishes, materials, marks ...): each under the number
+/// of its kind of value.
+pub(crate) fn texts(e: &Obj, objs: &[Obj]) -> Vec<(i64, String)> {
+    let mut out = vec![];
+    let Some(set) = e.link("m_pParamValueSetAString").and_then(|i| objs.get(i)) else { return out };
+    if let Some(Val::Rows(rows)) = set.get("m_paramSet") {
+        for row in rows.iter().take(200) {
+            let id = row.iter().find(|(k, _)| k == "m_paramId").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+            let text = row.iter().find(|(k, _)| k == "m_value").and_then(|(_, v)| if let Val::Text(t) = v { Some(t.clone()) } else { None });
+            if let (Some(id), Some(t)) = (id, text) {
+                if !t.is_empty() && t.len() <= 400 && !t.starts_with('\u{1}') {
+                    out.push((id, t));
+                }
+            }
+        }
+    }
+    // numbers and whole numbers (yes/no values among them) are kept the same way in sets
+    // of their own; they go into the same list marked "\u{1}n" and "\u{1}i" (a number is in
+    // the file's own units: `orig` writes it out once it knows what it measures)
+    for (link, mark) in [("m_pParamValueSetDouble", 'n'), ("m_pParamValueSetInt", 'i')] {
+        let Some(set) = e.link(link).and_then(|i| objs.get(i)) else { continue };
+        if let Some(Val::Rows(rows)) = set.get("m_paramSet") {
+            for row in rows.iter().take(200) {
+                let id = row.iter().find(|(k, _)| k == "m_paramId").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                let value = row.iter().find(|(k, _)| k == "m_value").map(|(_, v)| v);
+                match (id, value) {
+                    (Some(id), Some(Val::Num(x))) if mark == 'n' && x.is_finite() => out.push((id, format!("\u{1}n{}", x))),
+                    (Some(id), Some(Val::Int(x))) if mark == 'i' => out.push((id, format!("\u{1}i{}", x))),
+                    _ => {}
+                }
+            }
+        }
+    }
+    out
 }
 
 fn sane(v: &[f64], limit: f64) -> bool {
@@ -188,6 +298,23 @@ impl Parts {
     }
 
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
+        if self.def_classes.is_empty() {
+            self.def_classes = ["ParamElemProject", "ParamElemExternal", "ParamElemGlobal"].iter().map(|n| layout.number(n)).collect();
+        }
+        if rec.class != 0 && !rec.header && self.def_classes.contains(&rec.class) {
+            // a value the project defines itself: its name and what it measures
+            let (objs, _) = layout.graph(rec);
+            if let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) {
+                if let Some(def) = e.link("m_pParamDef").and_then(|i| objs.get(i)) {
+                    let name = def.text("m_caption").unwrap_or("").to_string();
+                    let measure = def.text("m_specTypeId").unwrap_or("").to_string();
+                    if !name.is_empty() {
+                        self.defs.insert(rec.id, (name, measure));
+                    }
+                }
+            }
+            return;
+        }
         if self.classes.is_none() {
             let n = |s: &str| layout.number(s);
             self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), gstyle: n("GStyleElem"), others: [("StairsRun", "stair", "Stair Run"), ("StairsLanding", "stair", "Stair Landing"), ("StairsSupport", "stair", "Stair Support"), ("BaseRailing", "railing", "Railing"), ("HandRail", "railing", "Handrail"), ("TopRail", "railing", "Top Rail"), ("WallSweep", "trim", "Wall Sweep")].iter().map(|(c, k, name)| (n(c), *k, *name)).filter(|(c, _, _)| *c != 0).collect(), shape_symbols: ["StairsTriserSymbol", "ContinuousRailSymbol", "BaseRailingSym"].iter().map(|c| n(c)).filter(|c| *c != 0).collect(), sys: [(n("SysPanelFamSym"), -2000170), (n("SysMullionFamSym"), -2000171)], line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
@@ -197,8 +324,12 @@ impl Parts {
         if k != 0 && !rec.header {
             if let Some((_, kind, name)) = c.others.iter().find(|(n, _, _)| *n == k) {
                 if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id)) {
-                    let gone = !e.own(false) || e.int("m_demolishedPhaseId").unwrap_or(-1) > 0;
-                    self.found_others.insert(rec.id, if gone { None } else { Some(RvtOther { id: rec.id, kind, name, level_id: e.int("m_assocLevelId").or_else(|| e.int("m_levelId")).unwrap_or(-1) }) });
+                    let gone = !e.own(false);
+                    match e.int("m_designOptionId").filter(|o| *o > 0) {
+                        Some(o) => self.options.insert(rec.id, o),
+                        None => self.options.remove(&rec.id),
+                    };
+                    self.found_others.insert(rec.id, if gone { None } else { Some(RvtOther { phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), id: rec.id, kind, name, level_id: e.int("m_assocLevelId").or_else(|| e.int("m_levelId")).unwrap_or(-1) }) });
                 }
                 return;
             }
@@ -260,11 +391,15 @@ impl Parts {
                     }
                 }
             }
-            self.symbols.insert(rec.id, RvtSymbol { family_id, name, lo: [b[0], b[1], b[2]], hi: [b[3], b[4], b[5]], cut });
+            self.symbols.insert(rec.id, RvtSymbol { values: family_values(e, &objs, "m_pParams"), texts: texts(e, &objs), family_id, name, lo: [b[0], b[1], b[2]], hi: [b[3], b[4], b[5]], cut });
             return;
         }
         // from here on: things that stand in the model itself, built and not taken down
-        let gone = !e.own(false) || e.int("m_demolishedPhaseId").unwrap_or(-1) > 0;
+        let gone = !e.own(false);
+        match e.int("m_designOptionId").filter(|o| *o > 0) {
+            Some(o) => self.options.insert(rec.id, o),
+            None => self.options.remove(&rec.id),
+        };
         if k == c.instance {
             if gone || e.int("m_ownerDBViewId").unwrap_or(-1) > 0 {
                 self.found_instances.insert(rec.id, None);
@@ -297,15 +432,29 @@ impl Parts {
                 })
                 .next()
                 .unwrap_or_default();
-            self.found_instances.insert(rec.id, Some(RvtInst { symbol_id, level_id: e.int("m_assocLevelId").unwrap_or(-1), host_id: e.int("m_hostId").unwrap_or(-1), origin, x, y, z, mark }));
+            // a door keeps the mark a person sees ("S15", "506OPN") with its own door details
+            let mark = e.link("m_oFamInstSpec").and_then(|i| objs.get(i)).and_then(|o| o.text("m_doorNumber")).filter(|t| !t.is_empty()).map(|t| t.to_string()).unwrap_or(mark);
+            self.found_instances.insert(rec.id, Some(RvtInst { values: family_values(e, &objs, "m_pInstParams"), texts: texts(e, &objs), symbol_id, level_id: e.int("m_assocLevelId").unwrap_or(-1), host_id: e.int("m_hostId").unwrap_or(-1), origin, x, y, z, mark, phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1) }));
         } else if k == c.room {
             let Some(at) = e.nums("m_point", 2).filter(|v| sane(v, 1.0e6)) else { return };
+            // an area of an area plan and a space (the heating and cooling twin of a room) are
+            // written as the same kind of record: an area names the area scheme it belongs
+            // to, a space its scheme of zones, where a room names neither
+            if e.int("m_areaSchemeId").unwrap_or(-1) > 0 || e.int("m_zoneSchemeId").unwrap_or(-1) > 0 {
+                self.found_rooms.insert(rec.id, None);
+                if gone {
+                    self.found_areas.remove(&rec.id);
+                } else {
+                    self.found_areas.insert(rec.id);
+                }
+                return;
+            }
             if gone {
                 self.found_rooms.insert(rec.id, None);
                 return;
             }
             // an unplaced room keeps its name but has no place: the place is then far out
-            let mut room = RvtRoom { level_id: e.int("m_levelId").or_else(|| e.int("m_assocLevelId")).unwrap_or(-1), at: [at[0], at[1]], ..Default::default() };
+            let mut room = RvtRoom { height: e.num("m_height").unwrap_or(0.0), upper_level_id: e.int("m_upperLevelId").unwrap_or(-1), upper_offset: e.num("m_upperOffset").unwrap_or(0.0), lower_offset: e.num("m_lowerOffset").unwrap_or(0.0), texts: texts(e, &objs), id: rec.id, level_id: e.int("m_levelId").or_else(|| e.int("m_assocLevelId")).unwrap_or(-1), at: [at[0], at[1]], phase_id: e.int("m_phaseId").unwrap_or(-1), ..Default::default() };
             for o in &objs {
                 if let Some(Val::Rows(rows)) = o.get("m_paramSet") {
                     for row in rows {
@@ -336,11 +485,31 @@ impl Parts {
                 (Some(t), Some(b)) if t > b && t - b < 20.0 => t - b,
                 _ => 0.0,
             };
-            self.found_slabs.insert(rec.id, Some(RvtSlab { kind: kind.to_string(), id: rec.id, level_id: e.int("m_assocLevelId").unwrap_or(-1), loops, thickness }));
+            self.found_slabs.insert(rec.id, Some(RvtSlab { phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), kind: kind.to_string(), id: rec.id, level_id: e.int("m_assocLevelId").unwrap_or(-1), loops, thickness }));
         }
     }
 
+    /// Ends the reading and leaves out what belongs to design options other than the main
+    /// ones (alternatives that are not part of the building). Gives how many were left out.
+    pub fn finish_with(&mut self, main_options: &[i64]) -> usize {
+        let side: Vec<i64> = self.options.iter().filter(|(_, o)| !main_options.contains(o)).map(|(id, _)| *id).collect();
+        let mut out = 0;
+        for id in side {
+            let mut hit = false;
+            for found in [self.found_instances.get_mut(&id).map(|x| x.take().is_some()), self.found_slabs.get_mut(&id).map(|x| x.take().is_some()), self.found_others.get_mut(&id).map(|x| x.take().is_some()), self.found_rooms.get_mut(&id).map(|x| x.take().is_some())] {
+                hit |= found == Some(true);
+            }
+            hit |= self.found_areas.remove(&id);
+            if hit {
+                out += 1;
+            }
+        }
+        self.finish();
+        out
+    }
+
     pub fn finish(&mut self) {
+        self.areas = self.found_areas.len();
         for (id, i) in std::mem::take(&mut self.found_instances) {
             if let Some(i) = i {
                 self.instances.push(i);
@@ -379,7 +548,7 @@ mod tests {
         p.finish();
         let count = |k: &str| p.slabs.iter().filter(|s| s.kind == k).count();
         let of = |cat: i64| p.instances.iter().filter(|i| p.category_of(i.symbol_id) == cat).count();
-        if std::env::var("ATRIUM_SHOW").is_ok() {
+        if std::env::var("BIMCRAFT_SHOW").is_ok() {
             println!("families {} symbols {} instances {} floors {} ceilings {} roofs {} rooms {}", p.families.len(), p.symbols.len(), p.instances.len(), count("floor"), count("ceiling"), count("roof"), p.rooms.len());
             println!("doors {} windows {} furniture {} unknown category {}", of(-2000023), of(-2000014), of(-2000080), of(-1));
             let mut cats: BTreeMap<i64, usize> = BTreeMap::new();

@@ -1218,8 +1218,8 @@ impl App {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("All supported files", &["atrium", "json", "rvt", "rte", "rfa", "rft"])
-            .add_filter("Atrium project", &["atrium", "json"])
+            .add_filter("All supported files", &["bimcraft", "atrium", "json", "rvt", "rte", "rfa", "rft"])
+            .add_filter("BIMCraft project", &["bimcraft", "atrium", "json"])
             .add_filter("Original program's project or template", &["rvt", "rte"])
             .add_filter("Original program's family", &["rfa", "rft"])
             .pick_file()
@@ -1228,7 +1228,7 @@ impl App {
         };
         self.open_path(path);
     }
-    /// Opens an Atrium project, or reads one of the original program's files: a project or
+    /// Opens a BIMCraft project, or reads one of the original program's files: a project or
     /// template becomes a new project here, a family adds its types to the open project.
     pub fn open_path(&mut self, path: PathBuf) {
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -1254,7 +1254,7 @@ impl App {
                         let sizes: Vec<String> = params.iter().filter(|(k, _)| ["Width", "Height", "Depth", "Length"].contains(&k.as_str())).map(|(k, v)| format!("{} {}", k, v)).collect();
                         lines.push(format!("   {}   {}", t, sizes.join(", ")));
                     }
-                    lines.push("Not brought in: the family's shape. Its types are drawn with Atrium's own symbol for that kind.".into());
+                    lines.push("Not brought in: the family's shape. Its types are drawn with BIMCraft's own symbol for that kind.".into());
                     self.status = format!("Added {} types from {}", n, file_name);
                 }
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
@@ -1265,7 +1265,7 @@ impl App {
                     self.load_doc(doc, None);
                     self.dirty = true;
                     lines.extend(more);
-                    lines.push("Saving goes to an Atrium project file; writing the original's own file format is not built.".into());
+                    lines.push("Saving goes to a BIMCraft project file; writing the original's own file format is not built.".into());
                     self.status = format!("Opened {}", file_name);
                 }
             }
@@ -1290,7 +1290,7 @@ impl App {
             return;
         }
         let path = if as_new || self.path.is_none() {
-            rfd::FileDialog::new().add_filter("Atrium project", &["atrium"]).set_file_name(format!("{}.atrium", clean_file_name(&self.doc.info.name))).save_file()
+            rfd::FileDialog::new().add_filter("BIMCraft project", &["bimcraft"]).set_file_name(format!("{}.bimcraft", clean_file_name(&self.doc.info.name))).save_file()
         } else {
             self.path.clone()
         };
@@ -1515,7 +1515,7 @@ impl eframe::App for App {
         self.dialogs(ctx);
         self.fix_views();
         let v = self.av();
-        let title = format!("Atrium - {}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.group().trim_end_matches('s'), v.name);
+        let title = format!("BIMCraft - {}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;

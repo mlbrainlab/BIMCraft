@@ -123,6 +123,21 @@ fn level_row(ui: &mut egui::Ui, label: &str, doc: &Doc, id: &mut Id) {
     });
     ui.end_row();
 }
+/// A choice among the project's phases of work (nothing is shown in a project without phases).
+fn phase_row(ui: &mut egui::Ui, label: &str, phases: &[String], n: &mut u8, none: &str) {
+    if phases.is_empty() {
+        return;
+    }
+    ui.label(label);
+    let name = if *n == 0 { none.to_string() } else { phases.get(*n as usize - 1).cloned().unwrap_or_default() };
+    egui::ComboBox::from_id_salt(("phase", label)).width(120.0).selected_text(name).show_ui(ui, |ui| {
+        ui.selectable_value(n, 0, none);
+        for (i, p) in phases.iter().enumerate().take(255) {
+            ui.selectable_value(n, (i + 1) as u8, p);
+        }
+    });
+    ui.end_row();
+}
 fn top_row(ui: &mut egui::Ui, label: &str, doc: &Doc, top: &mut Option<Id>, base: Id) {
     ui.label(label);
     let text = top.map(|t| format!("Up to level: {}", doc.level_name(t))).unwrap_or_else(|| "Unconnected".into());
@@ -146,7 +161,7 @@ fn apply_diff(doc: &mut Doc, ids: &[Id], a: &Element, b: &Element) {
         macro_rules! f {
             ($($n:ident),*) => { $( if a.$n != b.$n { x.$n = b.$n.clone(); } )* };
         }
-        f!(level, w, h, d, off, slope, rot, top, flip, flip2, text, mark, comments, pinned, structural, room_bounding, demolished);
+        f!(level, w, h, d, off, slope, rot, top, flip, flip2, text, mark, comments, pinned, structural, room_bounding, demolished, phase, gone);
         if a.level != b.level && x.top.is_some() && a.top == b.top {
             x.top = new_top;
         }
@@ -177,7 +192,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             ro(ui, "Length", fmt_len(doc.length(e), u));
             ro(ui, "Height", fmt_len(z1 - z0, u));
             ro(ui, "Width", fmt_len(e.w, u));
-            ro(ui, "Area", fmt_area(doc.area(e), u));
+            ro(ui, "Area", doc.area_text(doc.area(e)));
             ro(ui, "Volume", fmt_vol(doc.volume(e), u));
         }
         Door | Window => {
@@ -190,8 +205,17 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 len_row(ui, "Sill Height", &mut e.off, u);
             }
             sect(ui, "Dimensions");
-            len_row(ui, "Width", &mut e.w, u);
-            len_row(ui, "Height", &mut e.h, u);
+            // (the size its family states; the hole in the wall keeps its allowance for the frame)
+            let (mut w, mut h) = (e.w - e.frame[0], e.h - e.frame[1]);
+            let was = (w, h);
+            len_row(ui, "Width", &mut w, u);
+            len_row(ui, "Height", &mut h, u);
+            if w != was.0 {
+                e.w = w + e.frame[0];
+            }
+            if h != was.1 {
+                e.h = h + e.frame[1];
+            }
             ro(ui, "Head Height", fmt_len(z1 - host.map(|h| doc.elev(h.level)).unwrap_or(0.0), u));
             sect(ui, "Other");
             check_row(ui, "Flip Facing", &mut e.flip2);
@@ -215,7 +239,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             }
             len_row(ui, if k == Shaft { "Height" } else { "Thickness" }, &mut e.h, u);
             ro(ui, "Perimeter", fmt_len(poly_perimeter(&e.pts), u));
-            ro(ui, "Area", fmt_area(doc.area(e), u));
+            ro(ui, "Area", doc.area_text(doc.area(e)));
             if k != Shaft {
                 ro(ui, "Volume", fmt_vol(doc.volume(e), u));
             }
@@ -304,9 +328,9 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             sect(ui, "Constraints");
             level_row(ui, "Level", doc, &mut e.level);
             sect(ui, "Dimensions");
-            let poly = doc.room_poly(e);
-            ro(ui, "Area", poly.as_ref().map(|p| fmt_area(poly_area(p).abs(), u)).unwrap_or_else(|| "Not Enclosed".into()));
-            ro(ui, "Perimeter", poly.as_ref().map(|p| fmt_len(poly_perimeter(p), u)).unwrap_or_else(|| "-".into()));
+            let size = doc.room_size(e);
+            ro(ui, "Area", size.map(|s| doc.area_text(s.0)).unwrap_or_else(|| "Not Enclosed".into()));
+            ro(ui, "Perimeter", size.map(|s| fmt_len(s.1, u)).unwrap_or_else(|| "-".into()));
             ro(ui, "Volume", fmt_vol(doc.volume(e), u));
             sect(ui, "Identity Data");
             text_row(ui, "Number", &mut e.mark);
@@ -352,7 +376,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
         }
         Region | Mask | Cloud => {
             sect(ui, "Dimensions");
-            ro(ui, "Area", fmt_area(poly_area(&e.pts).abs(), u));
+            ro(ui, "Area", doc.area_text(poly_area(&e.pts).abs()));
         }
         _ => {
             sect(ui, "Constraints");
@@ -374,7 +398,34 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
     }
     if !k.is_anno() {
         sect(ui, "Phasing");
+        phase_row(ui, "Phase Created", &doc.phases, &mut e.phase, "None");
+        phase_row(ui, "Phase Demolished", &doc.phases, &mut e.gone, "None");
         check_row(ui, "Demolished", &mut e.demolished);
+    }
+    // words that came with a file for this element (finishes, materials and the like):
+    // shown under the names the file's schedules give those values
+    if !e.params.is_empty() {
+        let mut names: std::collections::BTreeMap<i64, &str> = crate::orig::FAMILY_VALUES.into_iter().collect();
+        let named: Vec<(i64, &str)> = doc
+            .views
+            .iter()
+            .filter(|v| v.sched_kind == Some(k))
+            .flat_map(|v| v.sched_cols.iter())
+            .filter(|c| !c.head.is_empty())
+            .filter_map(|c| c.what.strip_prefix('#').and_then(|n| n.parse::<i64>().ok()).map(|n| (n, c.head.as_str())))
+            .collect();
+        for (id, name) in named {
+            // (sizes and ratings keep their own plain names: a heading like "Type" under a
+            // title says too little on its own)
+            names.entry(id).or_insert(name);
+        }
+        let rows: Vec<(&str, &str)> = e.params.iter().filter_map(|(id, text)| names.get(id).map(|n| (*n, text.as_str()))).collect();
+        if !rows.is_empty() {
+            sect(ui, "From the File");
+            for (name, text) in rows {
+                ro(ui, name, text.to_string());
+            }
+        }
     }
     sect(ui, "Other");
     check_row(ui, "Pinned", &mut e.pinned);
@@ -884,7 +935,7 @@ impl App {
                     }
                 }
                 let v = self.av();
-                let title = format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.group().trim_end_matches('s'), v.name);
+                let title = format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
                 let left = ui.min_rect().right() + 20.0;
                 let c = ui.max_rect().center();
                 let x = c.x.max(left + 120.0);
@@ -902,7 +953,7 @@ impl App {
                     ui.menu_button(RichText::new("File").color(Color32::WHITE).strong(), |ui| {
                         mi(ui, &mut run, "New (millimetres)", "new");
                         mi(ui, &mut run, "New (feet and inches)", "new_imperial");
-                        mi(ui, &mut run, "Open... (Atrium projects; the original's projects, templates, families)", "open");
+                        mi(ui, &mut run, "Open... (BIMCraft projects; the original's projects, templates, families)", "open");
                         mi(ui, &mut run, "Open the sample house", "open_sample");
                         ui.separator();
                         mi(ui, &mut run, "Save", "save");
@@ -1245,7 +1296,7 @@ impl App {
             } else {
                 let v0 = self.av();
                 let mut v = v0.clone();
-                ui.label(RichText::new(format!("  {}", v.kind.group().trim_end_matches('s'))).strong());
+                ui.label(RichText::new(format!("  {}", v.kind.one())).strong());
                 ui.separator();
                 egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
                     if !matches!(v.kind, ViewKind::Schedule | ViewKind::Sheet) {
@@ -1280,6 +1331,23 @@ impl App {
                         ro(ui, "Views on Sheet", format!("{}", v.placed.len()));
                     } else {
                         text_row(ui, "View Name", &mut v.name);
+                    }
+                    if !matches!(v.kind, ViewKind::Sheet | ViewKind::Drafting | ViewKind::Legend) && !self.doc.phases.is_empty() {
+                        sect(ui, "Phasing");
+                        phase_row(ui, "Phase", &self.doc.phases, &mut v.phase, "Show All");
+                        // the phase filter: which of new, existing, demolished and temporary
+                        // things the view shows, and which it draws differently
+                        if !self.doc.phase_filters.is_empty() {
+                            ui.label("Phase Filter");
+                            let name = v.phase_filter.as_ref().map(|f| f.0.clone()).unwrap_or_else(|| "None".to_string());
+                            egui::ComboBox::from_id_salt("phase filter").width(120.0).selected_text(name).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut v.phase_filter, None, "None");
+                                for f in &self.doc.phase_filters {
+                                    ui.selectable_value(&mut v.phase_filter, Some(f.clone()), f.0.as_str());
+                                }
+                            });
+                            ui.end_row();
+                        }
                     }
                     match v.kind {
                         ViewKind::Plan | ViewKind::Ceiling => {
@@ -1739,7 +1807,7 @@ impl App {
                 let placed: Vec<Id> = self.doc.view(sheet).map(|v| v.placed.iter().map(|p| p.view).collect()).unwrap_or_default();
                 ui.label("Click a view to put it on this sheet:");
                 egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                    let list: Vec<(Id, String)> = self.doc.views.iter().filter(|v| v.kind != ViewKind::Sheet).map(|v| (v.id, format!("{}: {}", v.kind.group().trim_end_matches('s'), v.name))).collect();
+                    let list: Vec<(Id, String)> = self.doc.views.iter().filter(|v| v.kind != ViewKind::Sheet).map(|v| (v.id, format!("{}: {}", v.kind.one(), v.name))).collect();
                     for (id, name) in list {
                         let already = placed.contains(&id);
                         if ui.add_enabled(!already, egui::Button::new(if already { format!("{}  (already on this sheet)", name) } else { name })).clicked() {
@@ -1813,10 +1881,19 @@ impl App {
                 });
             }
             Dlg::About => {
-                ui.label(RichText::new("Atrium").heading());
+                // (the icon's picture is made once and kept by the window)
+                let key = egui::Id::new("about icon");
+                let kept: Option<egui::TextureHandle> = ui.ctx().data(|m| m.get_temp(key));
+                let icon = kept.unwrap_or_else(|| {
+                    let t = ui.ctx().load_texture("about icon", egui::ColorImage::from_rgba_unmultiplied([192, 192], &crate::icon::draw(192)), egui::TextureOptions::LINEAR);
+                    ui.ctx().data_mut(|m| m.insert_temp(key, t.clone()));
+                    t
+                });
+                ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
+                ui.label(RichText::new("BIMCraft").heading());
                 ui.label("A building design program made for you with Craft Anything.");
                 ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions,\ntags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
-                ui.label(RichText::new("Projects are saved in Atrium's own file format. The original program's projects, templates and\nfamilies can be opened (levels, grids, straight walls, wall and stair types); they cannot be saved.").color(GREY_TEXT));
+                ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and\nfamilies can be opened (levels, grids, straight walls, wall and stair types); they cannot be saved.").color(GREY_TEXT));
             }
             Dlg::Original => {
                 ui.label(RichText::new(self.orig_title.clone()).strong());

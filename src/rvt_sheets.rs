@@ -117,11 +117,63 @@ pub struct RvtSchedule {
     pub name: String,
     /// the category of the things it lists
     pub category: i64,
-    /// its columns in order: the heading, the number of the value shown, and whether the
-    /// column is kept out of sight
-    pub cols: Vec<(String, i64, bool)>,
-    /// the columns its rows are sorted by, the most important first (places in `cols`)
-    pub sort: Vec<usize>,
+    /// its columns in order
+    pub cols: Vec<RvtScheduleCol>,
+    /// the columns its rows are sorted by, the most important first
+    pub sort: Vec<RvtScheduleSort>,
+    pub filters: Vec<RvtScheduleFilter>,
+    /// one row for every element; when off, elements that agree in all the sorted columns
+    /// share a row
+    pub itemized: bool,
+    /// a last row for the whole schedule: its title ("" for none) and whether it counts
+    pub grand_total: Option<(String, bool)>,
+    /// how many rows the body of the table had when the original last showed it (headings
+    /// and the empty row under them included)
+    pub shown_rows: usize,
+    /// the phase of work the schedule shows (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
+    /// the heading rows the original last showed: column and words of each filled cell
+    pub head_rows: Vec<Vec<(usize, String)>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RvtScheduleCol {
+    pub heading: String,
+    /// the number of the value shown
+    pub value: i64,
+    /// kept out of sight (still used for sorting and filters)
+    pub hidden: bool,
+    /// its numbers are added up in total rows and in shared rows
+    pub totals: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RvtScheduleSort {
+    /// the column's place in `cols`
+    pub col: usize,
+    /// what marks a new group: 2 a heading row, 4 a total row, 16 an empty row between
+    /// groups, 32 and 64 the group's name and count in the total row
+    pub grouping: i64,
+    pub downwards: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RvtScheduleFilter {
+    /// the column's place in `cols`, when it could be told
+    pub col: Option<usize>,
+    /// how the value is compared: 2 equal, 3 not equal, 8 contains, 9 does not contain,
+    /// 10 begins with, 13 does not end with (others in between by their order)
+    pub how: i64,
+    pub value: RvtFilterValue,
+}
+
+#[derive(Debug, Clone)]
+pub enum RvtFilterValue {
+    Words(String),
+    Whole(i64),
+    Number(f64),
+    Element(i64),
+    Unknown,
 }
 
 #[derive(Default)]
@@ -452,32 +504,110 @@ impl Sheets {
             }
             let Some(schema) = e.link("m_pSchema").and_then(|i| objs.get(i)).filter(|o| o.class == c.schema).or_else(|| objs.iter().find(|o| o.class == c.schema)) else { return };
             let (Some(name), Some(category)) = (e.text("m_viewName"), schema.int("m_categoryId")) else { return };
-            let cols: Vec<(String, i64, bool)> = schema
-                .links
+            let fields: Vec<&Obj> = schema.links.iter().filter(|(n, _)| n == "m_pFields").filter_map(|(_, i)| objs.get(*i)).collect();
+            let cols: Vec<RvtScheduleCol> = fields
                 .iter()
-                .filter(|(n, _)| n == "m_pFields")
-                .filter_map(|(_, i)| objs.get(*i))
-                .map(|f| (f.text("m_columnHeading").unwrap_or("").to_string(), f.int("m_paramElemId").unwrap_or(-1), f.flag("m_hidden")))
+                .map(|f| RvtScheduleCol {
+                    heading: f.text("m_columnHeading").unwrap_or("").to_string(),
+                    value: f.int("m_paramElemId").unwrap_or(-1),
+                    hidden: f.flag("m_hidden"),
+                    totals: f.int("m_displayType").unwrap_or(0) != 0,
+                })
                 .collect();
-            // each column has a number of its own; the sorting names columns by that number
+            // each column has a number of its own; sorting and filters name columns by that number
             let numbers: Vec<i64> = match schema.get("m_fieldIds") {
                 Some(Val::Rows(rows)) => rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).collect(),
                 _ => vec![],
             };
+            let column_of = |o: &Obj| -> Option<usize> {
+                let number = o.get("m_fieldId").and_then(|v| match v {
+                    Val::Int(i) => Some(*i),
+                    Val::Rows(rows) => rows.first().and_then(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })),
+                    _ => None,
+                })?;
+                if numbers.len() != cols.len() {
+                    return None;
+                }
+                numbers.iter().position(|x| *x == number)
+            };
             let mut sort = vec![];
-            if numbers.len() == cols.len() {
-                for by in schema.links.iter().filter(|(n, _)| n == "m_sortFieldArr").filter_map(|(_, i)| objs.get(*i)) {
-                    let number = by.get("m_fieldId").and_then(|v| match v {
-                        Val::Int(i) => Some(*i),
-                        Val::Rows(rows) => rows.first().and_then(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })),
-                        _ => None,
-                    });
-                    if let Some(at) = number.and_then(|n| numbers.iter().position(|x| *x == n)) {
-                        sort.push(at);
-                    }
+            for by in schema.links.iter().filter(|(n, _)| n == "m_sortFieldArr").filter_map(|(_, i)| objs.get(*i)) {
+                if let Some(at) = column_of(by) {
+                    sort.push(RvtScheduleSort { col: at, grouping: by.int("m_groupingFlags").unwrap_or(0), downwards: by.int("m_sortOrder").unwrap_or(0) != 0 });
                 }
             }
-            self.found_lists.insert(rec.id, RvtSchedule { id: rec.id, name: name.to_string(), category, cols, sort });
+            // filters: a column, a way of comparing and a value (words, a whole number, a
+            // number or an element)
+            let mut filters = vec![];
+            for by in schema.links.iter().filter(|(n, _)| n == "m_filterArr").filter_map(|(_, i)| objs.get(*i)) {
+                let value = match (by.part("m_value", "m_storageType"), by.part("m_value", "m_str"), by.part("m_value", "m_int"), by.part("m_value", "m_dbl"), by.part("m_value", "m_elemId")) {
+                    (Some(Val::Int(3)), Some(Val::Text(t)), ..) => RvtFilterValue::Words(t.clone()),
+                    (Some(Val::Int(1)), _, Some(Val::Int(i)), ..) => RvtFilterValue::Whole(*i),
+                    (Some(Val::Int(2)), _, _, Some(Val::Num(x)), _) => RvtFilterValue::Number(*x),
+                    (Some(Val::Int(4)), _, _, _, Some(Val::Int(id))) => RvtFilterValue::Element(*id),
+                    _ => RvtFilterValue::Unknown,
+                };
+                filters.push(RvtScheduleFilter { col: column_of(by), how: by.int("m_filterType").unwrap_or(-1), value });
+            }
+            let grand_total = match (schema.flag("m_showGrandTotal"), schema.flag("m_showGrandTotalTitle"), schema.flag("m_showGrandTotalCount")) {
+                (false, ..) => None,
+                (true, title, count) => Some((if title { schema.text("m_grandTotalTitle").unwrap_or("").to_string() } else { String::new() }, count)),
+            };
+            let itemized = schema.flag("m_bInstanceSchedule");
+            // the table the original last showed: how many rows its body had (headings and
+            // the empty row under them included)
+            // the phase is among the view's own settings: setting -1012102, an element's number
+            let phase_id = objs
+                .iter()
+                .filter_map(|o| match o.get("m_paramSet") {
+                    Some(Val::Rows(rows)) => rows.iter().find_map(|row| {
+                        let id = row.iter().find(|(k, _)| k == "m_paramId").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                        let value = row.iter().find(|(k, _)| k == "m_value").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                        if id == Some(-1012102) { value } else { None }
+                    }),
+                    _ => None,
+                })
+                .next()
+                .unwrap_or(-1);
+            let shown_rows = objs.iter().filter(|o| o.links.iter().any(|(n, _)| n == "m_tableCells") && o.int("m_index") == Some(1)).map(|sec| sec.links.iter().filter(|(n, _)| n == "m_rows").count()).next().unwrap_or(0);
+            // the heading rows the original last showed (down to the first empty row): titles
+            // above groups of columns are only kept here
+            let head_rows: Vec<Vec<(usize, String)>> = objs
+                .iter()
+                .filter(|o| o.links.iter().any(|(n, _)| n == "m_tableCells") && o.int("m_index") == Some(1))
+                .take(1)
+                .flat_map(|sec| sec.links.iter().filter(|(n, _)| n == "m_tableCells").filter_map(|(_, i)| objs.get(*i)))
+                .map(|row| row.links.iter().filter(|(n, _)| n == "m_arrCells").filter_map(|(_, i)| objs.get(*i)).filter_map(|o| Some((o.int("m_column")?.max(0) as usize, o.text("m_text").filter(|t| !t.is_empty())?.to_string()))).collect::<Vec<_>>())
+                .take_while(|cells| !cells.is_empty())
+                .take(6)
+                .collect();
+            if std::env::var("BIMCRAFT_STUDY_SCHED").is_ok() && category != -2006070 {
+                let flags: Vec<String> = schema.vals.iter().filter_map(|(k, v)| if let Val::Flag(b) = v { Some(format!("{}={}", k.trim_start_matches("m_"), *b as u8)) } else { None }).collect();
+                println!("SCHED {:?} cat {} room-filter {:?} flags {}", name, category, schema.int("m_roomScheduleFilter"), flags.join(" "));
+                for (n, i) in schema.links.iter().filter(|(n, _)| n == "m_sortFieldArr" || n == "m_filterArr") {
+                    if let Some(o) = objs.get(*i) {
+                        println!("   {} {:?}", n, o.vals.iter().filter(|(_, v)| !matches!(v, Val::Other)).collect::<Vec<_>>());
+                    }
+                }
+                println!("   field numbers {:?} headings {:?}", numbers, cols.iter().zip(fields.iter()).map(|(c, f)| (c.heading.as_str(), c.value, c.hidden, f.int("m_displayType"))).collect::<Vec<_>>());
+                for sec in objs.iter().filter(|o| o.links.iter().any(|(n, _)| n == "m_tableCells")) {
+                    let rows = sec.links.iter().filter(|(n, _)| n == "m_rows").count();
+                    let texts: Vec<String> = sec
+                        .links
+                        .iter()
+                        .filter(|(n, _)| n == "m_tableCells")
+                        .filter_map(|(_, i)| objs.get(*i))
+                        .enumerate()
+                        .map(|(r, row)| {
+                            let cells: Vec<String> = row.links.iter().filter(|(n, _)| n == "m_arrCells").filter_map(|(_, i)| objs.get(*i)).filter_map(|o| o.text("m_text").filter(|t| !t.is_empty()).map(|t| format!("{}:{}", o.int("m_column").unwrap_or(0), t))).collect();
+                            format!("r{}[{}]", r, cells.join("|"))
+                        })
+                        .take(400)
+                        .collect();
+                    println!("   section {:?}: {} rows, {} columns; words {}", sec.int("m_index"), rows, sec.links.iter().filter(|(n, _)| n == "m_cols").count(), if sec.int("m_index") == Some(1) { texts.join(" ") } else { String::new() });
+                }
+            }
+            self.found_lists.insert(rec.id, RvtSchedule { id: rec.id, name: name.to_string(), category, cols, sort, filters, itemized, grand_total, shown_rows, phase_id, head_rows });
             return;
         }
         if e.int("m_id") != Some(rec.id) || !e.own(true) {
@@ -671,6 +801,19 @@ mod tests {
         assert_eq!(plain_text(b"{\\rtf1 \\{a\\}").0, "{a}");
     }
 
+    /// For study (BIMCRAFT_STUDY_SCHED=1): prints how the sample's schedules are set up.
+    #[test]
+    fn study_schedules() {
+        let arch = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt");
+        if !arch.exists() || std::env::var("BIMCRAFT_STUDY_SCHED").is_err() {
+            return;
+        }
+        let mut s = Sheets::new();
+        crate::rvt::scan_records(arch, &mut |l, r| s.take(l, r)).unwrap();
+        s.finish();
+        println!("{} schedules", s.lists.len());
+    }
+
     #[test]
     fn sample_sheets_hold_views_and_notes() {
         let hvac = Path::new(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample HVAC.rvt");
@@ -683,7 +826,7 @@ mod tests {
         assert!(s.placed.len() > 10, "{} placed views", s.placed.len());
         assert!(s.notes.len() > 5, "{} notes", s.notes.len());
         let cover = f.sheets.iter().find(|x| x.number == "M000").expect("cover sheet");
-        if std::env::var("ATRIUM_SHOW").is_ok() {
+        if std::env::var("BIMCRAFT_SHOW").is_ok() {
             for p in s.placed.iter().filter(|p| p.sheet_id == cover.id) {
                 let v = f.views.iter().find(|v| v.id == p.view_id);
                 println!("placed {:?} at {:?} label {:?}", v.map(|v| (&v.name, &v.kind, v.scale, v.origin, v.right, v.up, v.toward)), p.at, p.label);

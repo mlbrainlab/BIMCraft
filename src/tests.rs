@@ -55,7 +55,7 @@ fn original_files_open_as_projects() {
         // the template's own drawings come across: a plan for each level at 1:100
         assert!(d.views.iter().filter(|v| v.kind == ViewKind::Plan).count() >= 2 && d.views.iter().any(|v| v.kind == ViewKind::Plan && v.name == "Level 1" && v.scale == 100.0), "{:?}", d.views.iter().map(|v| (v.kind, v.name.clone(), v.scale)).collect::<Vec<_>>());
         assert!(!lines.is_empty());
-        // a project made this way saves and reopens as an Atrium project
+        // a project made this way saves and reopens as a BIMCraft project
         let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert!(back == d);
     }
@@ -119,7 +119,7 @@ fn original_files_open_as_projects() {
         let t_read = t0.elapsed().as_secs_f64();
         let (d, lines) = crate::orig::to_doc_with(&f, "Architectural", &extras);
         let count = |k: Kind| d.elems.iter().filter(|e| e.kind == k).count();
-        if std::env::var("ATRIUM_SHOW").is_ok() {
+        if std::env::var("BIMCRAFT_SHOW").is_ok() {
             let shaped = d.elems.iter().filter(|e| e.shape.is_some()).count();
             let kept: usize = d.shapes.0.values().map(|s| s.faces.len()).sum();
             let placed: usize = d.elems.iter().filter_map(|e| e.shape.as_ref()).filter_map(|u| d.shapes.0.get(&u.def)).map(|s| s.faces.len()).sum();
@@ -136,7 +136,7 @@ fn original_files_open_as_projects() {
             }
         }
         assert!(count(Kind::Floor) > 100 && count(Kind::Ceiling) > 20 && count(Kind::Roof) > 5, "{} floors, {} ceilings, {} roofs", count(Kind::Floor), count(Kind::Ceiling), count(Kind::Roof));
-        assert!(count(Kind::Room) > 100 && d.elems.iter().any(|e| e.kind == Kind::Room && e.text == "Live/Work Unit"));
+        assert!(count(Kind::Room) > 40 && count(Kind::Room) < 70 && d.elems.iter().any(|e| e.kind == Kind::Room && e.text == "Live/Work Unit"));
         assert!(count(Kind::Door) > 100 && count(Kind::Window) > 100, "{} doors, {} windows", count(Kind::Door), count(Kind::Window));
         assert!(count(Kind::Furniture) > 300 && count(Kind::Plumbing) > 50 && count(Kind::Light) > 100);
         // every door and window sits inside the length of a wall of the project
@@ -147,8 +147,9 @@ fn original_files_open_as_projects() {
         }
         // true shapes: most doors, windows, furniture and roofs carry one, and it stands where
         // the element stands (a door's or window's width runs along its wall, upright)
+        // (the furniture of design alternatives, some hundred pieces, is not part of the building)
         let shaped = |k: Kind| d.elems.iter().filter(|e| e.kind == k && e.shape.is_some()).count();
-        assert!(shaped(Kind::Door) > 100 && shaped(Kind::Window) > 100 && shaped(Kind::Furniture) > 1000 && shaped(Kind::Roof) > 10 && shaped(Kind::Floor) > 100, "{} doors, {} windows, {} furniture, {} roofs, {} floors with a shape", shaped(Kind::Door), shaped(Kind::Window), shaped(Kind::Furniture), shaped(Kind::Roof), shaped(Kind::Floor));
+        assert!(shaped(Kind::Door) > 100 && shaped(Kind::Window) > 100 && shaped(Kind::Furniture) > 800 && shaped(Kind::Roof) > 10 && shaped(Kind::Floor) > 100, "{} doors, {} windows, {} furniture, {} roofs, {} floors with a shape", shaped(Kind::Door), shaped(Kind::Window), shaped(Kind::Furniture), shaped(Kind::Roof), shaped(Kind::Floor));
         // stairs, railings, wall trims, curtain panels and mullions come in by their true shapes
         let named = |k: Kind, ty: &str| d.elems.iter().filter(|e| e.kind == k && e.ty == ty && e.shape.is_some()).count();
         let got = [named(Kind::Stair, "Stair Run"), named(Kind::Stair, "Stair Landing"), named(Kind::Railing, "Railing"), named(Kind::Generic, "Curtain Panel"), named(Kind::Generic, "Curtain Wall Mullion"), named(Kind::Generic, "Wall Sweep")];
@@ -172,28 +173,158 @@ fn original_files_open_as_projects() {
         let lists: Vec<&View> = d.views.iter().filter(|v| v.kind == ViewKind::Schedule && !v.sched_cols.is_empty()).collect();
         for v in &lists {
             let (head, rows) = d.schedule(v);
-            println!("schedule {:?}: {} rows, columns {:?}, first row {:?}", v.name, rows.len(), head, rows.first());
-            assert!(head.len() == v.sched_cols.len() && rows.iter().all(|r| r.len() == head.len()));
+            println!("blank columns of {:?} ({:?}): {:?}", v.name, v.sched_kind, v.sched_cols.iter().filter(|c| c.what.is_empty() && !c.hidden).map(|c| c.head.as_str()).collect::<Vec<_>>());
+            println!("schedule {:?}: {} rows, fold {} sort {:?} group {:?} filters {:?} total {:?}; rows {:?}", v.name, rows.len(), v.sched_fold, v.sched_sort, v.sched_group, v.sched_filters, v.sched_total, rows.iter().take(6).map(|r| r.join("|")).collect::<Vec<_>>());
+            // (for study: every row of the schedule named in BIMCRAFT_ROWS)
+            if std::env::var("BIMCRAFT_ROWS").map(|n| n == v.name).unwrap_or(false) {
+                for r in &rows {
+                    println!("ROW {}", r.join("|"));
+                }
+            }
+            assert!(head.len() == v.sched_cols.iter().filter(|c| !c.hidden).count() && rows.iter().all(|r| r.len() == head.len()));
         }
         assert!(lists.len() >= 15, "{} schedules", lists.len());
         let doors = lists.iter().find(|v| v.name == "Door Schedule").expect("the door schedule");
         let (head, rows) = d.schedule(doors);
         assert!(head.iter().any(|h| h == "Mark") && head.iter().any(|h| h == "Width") && head.iter().any(|h| h == "Height"), "{:?}", head);
-        assert_eq!(rows.len(), count(Kind::Door));
-        let width = head.iter().position(|h| h == "Width").unwrap();
-        assert!(rows.iter().all(|r| !r[width].is_empty()));
-        // (the family's name, which Atrium shows as a door's comment, is not the original's comment)
-        let comments = head.iter().position(|h| h == "Comments").unwrap();
-        assert!(rows.iter().all(|r| r[comments].is_empty()));
-        let lights = lists.iter().find(|v| v.name == "Lighting Fixture Schedule (Iron Bridge Accounting)").expect("a lighting schedule");
-        let (head, rows) = d.schedule(lights);
-        let (ty, family) = (head.iter().position(|h| h == "Type").unwrap(), head.iter().position(|h| h == "Family").unwrap());
-        assert!(rows.iter().any(|r| !r[family].is_empty() && !r[ty].is_empty() && !r[ty].contains(" : ")), "{:?}", rows.first());
+        // every door has a row (its filter on marks takes none away here), with its size;
+        // the comment column is blank (the family's name BIMCraft shows there is not the original's comment)
+        let (mark, width, comments) = (head.iter().position(|h| h == "Mark").unwrap(), head.iter().position(|h| h == "Width").unwrap(), head.iter().position(|h| h == "Comments").unwrap());
+        // (the schedule shows the phase "New Construction": doors of the later shop fit-out are not in it)
+        assert_eq!(d.phases, ["Legends", "Existing", "New Construction", "Retail Space 108"]);
+        assert_eq!(d.phases[doors.phase as usize - 1], "New Construction");
+        let by_phase = |n: u8, k: Option<ViewKind>| d.views.iter().filter(|v| v.phase == n && k.map(|k| v.kind == k).unwrap_or(true)).count();
+        println!("views by phase 0..4: {:?}; plans: {:?}; elements by phase: {:?}", (0..5).map(|n| by_phase(n, None)).collect::<Vec<_>>(), (0..5).map(|n| by_phase(n, Some(ViewKind::Plan))).collect::<Vec<_>>(), (0..5u8).map(|n| d.elems.iter().filter(|e| e.phase == n).count()).collect::<Vec<_>>());
+        // the original's own tables: 141 doors in that phase ("WV_Door Schedule" ends in
+        // "Grand total: 141"), of which this schedule's filter takes away the nine openings
+        // whose marks end in "OPN", leaving 132 rows (136 stored rows less three of headings and one left empty)
+        assert_eq!(d.elems.iter().filter(|e| e.kind == Kind::Door && doors.in_phase(e)).count(), 141);
+        assert_eq!(rows.len(), 132);
+        // the titles above groups of columns: "Door" over mark and size, "Frame" over its columns
+        assert!(doors.sched_heads.len() == 2 && doors.sched_heads[0][0] == "Door" && doors.sched_heads[0][7] == "Frame" && doors.sched_heads[1][1] == "Size", "{:?}", doors.sched_heads);
+        let by_type = lists.iter().find(|v| v.name == "WV_Door Schedule").expect("the door schedule by type");
+        assert_eq!(d.schedule(by_type).1.last().unwrap()[0], "Grand total: 141");
+        assert!(doors.sched_filters.len() == 1 && rows.iter().all(|r| !r[width].is_empty() && r[comments].is_empty() && !r[mark].ends_with("OPN")));
+        // sorted by mark, numbers as numbers
+        assert!(rows.windows(2).all(|w| crate::model::natural_cmp(&w[0][mark], &w[1][mark]) != std::cmp::Ordering::Greater));
+        // a schedule that does not list every wall: a heading row for each family of walls,
+        // one row for each type with how many there are
+        let walls = lists.iter().find(|v| v.name == "WV_Wall Schedule").expect("the wall schedule");
+        let (head, rows) = d.schedule(walls);
+        assert_eq!(head, vec!["Type", "Count", "Width"]);
+        assert!(walls.sched_fold && rows[0] == vec!["Basic Wall", "", ""] && rows.iter().any(|r| r[0] == "Curtain Wall" && r[1].is_empty()), "{:?}", &rows[..3]);
+        let counted: usize = rows.iter().filter_map(|r| r[1].parse::<usize>().ok()).sum();
+        // (walls of the later shop fit-out are not part of this schedule's phase)
+        assert_eq!(counted, d.elems.iter().filter(|e| matches!(e.kind, Kind::Wall | Kind::CurtainWall) && walls.in_phase(e)).count());
+        assert!(counted < count(Kind::Wall) + count(Kind::CurtainWall));
+        // an empty row stands between the two families, and no type has two rows
+        let at = rows.iter().position(|r| r[0] == "Curtain Wall").unwrap();
+        assert!(rows[at - 1].iter().all(|c| c.is_empty()));
+        let mut types: Vec<&String> = rows[1..at - 1].iter().map(|r| &r[0]).collect();
+        let n = types.len();
+        types.sort();
+        types.dedup();
+        assert_eq!(types.len(), n);
+        // a filter on the level, and a schedule that ends in a grand total with its count
         let rooms = lists.iter().find(|v| v.name == "Room Schedule").expect("the room schedule");
         let (head, rows) = d.schedule(rooms);
-        assert!(head.iter().any(|h| h == "Name") && rows.len() == count(Kind::Room) && rows.iter().any(|r| r.iter().any(|c| c.ends_with("SF"))), "{:?} {:?}", head, rows.first());
+        let level = head.iter().position(|h| h == "Level").unwrap();
+        assert!(!rows.is_empty() && rows.iter().all(|r| r[level] == "L5"), "{:?}", rows.first());
+        // the original's own table of this schedule has eight rooms: areas of area plans and
+        // rooms of design alternatives are not among them
+        assert_eq!(rows.len(), 8, "{rows:?}");
+        // their areas, from the outlines the file keeps, are the areas in the original's own table
+        let area = head.iter().position(|h| h == "Area").unwrap();
+        let mut got: Vec<i64> = rows.iter().map(|r| r[area].trim_end_matches(" SF").replace(',', "").parse::<f64>().map(|a| a.round() as i64).unwrap_or(-1)).collect();
+        got.sort();
+        assert_eq!(got, [204, 304, 593, 804, 812, 915, 1105, 2234], "{rows:?}");
+        // ... and written the way the file's units say: whole square feet ("2234 SF")
+        assert!(rows.iter().any(|r| r[area] == "2234 SF") && rows.iter().all(|r| !r[area].contains('.')), "{rows:?}");
+        // ... with each room's height as the original last showed it: 12' - 10" indoors,
+        // 25' - 0" for the three roof gardens
+        let tall = head.iter().position(|h| h == "Unbounded Height").expect("the height column");
+        assert_eq!(rows.iter().filter(|r| r[tall] == "12' - 10\"").count(), 5, "{rows:?}");
+        assert_eq!(rows.iter().filter(|r| r[tall] == "25' - 0\"").count(), 3, "{rows:?}");
+        assert!(rows.iter().find(|r| r[area] == "2234 SF").map(|r| r[tall] == "12' - 10\"").unwrap_or(false));
+        // lists of views group the views by their kind, written "family: type" as the
+        // original last showed them, with sheet, scale, detail and discipline filled in
+        let views = lists.iter().find(|v| v.name == "WV_View List").expect("the list of views");
+        let (vhead, vrows) = d.schedule(views);
+        for group in ["3D View: 3D Coordination", "Area Plan: Gross Building", "Ceiling Plan: Ceiling Plan", "Drafting View: Detail", "Elevation: Building Elevation", "Elevation: Interior Elevation", "Floor Plan: Enlarged Plan", "Floor Plan: Site Plan", "Section: Wall Section"] {
+            assert!(vrows.iter().any(|r| r[0] == group && r[1..].iter().all(|c| c.is_empty())), "no group {group}");
+        }
+        let col = |n: &str| vhead.iter().position(|h| h.starts_with(n)).unwrap_or_else(|| panic!("no column {n}"));
+        let stairs: Vec<&Vec<String>> = vrows.iter().filter(|r| r[col("View Name")].starts_with("Cutaway - Stair")).collect();
+        assert_eq!(stairs.len(), 3);
+        assert!(stairs.iter().all(|r| r[col("Sheet Number")] == "A902" && r[col("Scale Value")] == "48" && r[col("Detail Level")] == "Fine" && r[col("Discipline")] == "Architectural" && r[col("Phase Filter")] == "Show Complete"), "{stairs:?}");
+        // things that were taken down come in with the phase they went in; a view shows them
+        // only where its phase filter says so, and then drawn differently
+        let gone: Vec<&Element> = d.elems.iter().filter(|e| e.gone != 0).collect();
+        println!("taken down: {} (by phase {:?}); phase filters {:?}", gone.len(), (1..5u8).map(|n| gone.iter().filter(|e| e.gone == n).count()).collect::<Vec<_>>(), d.phase_filters);
+        assert!(!gone.is_empty() && gone.iter().all(|e| e.gone >= e.phase));
+        assert_eq!(d.phase_filters.iter().find(|f| f.0 == "Show Previous + Demo").map(|f| f.1), Some([0, 2, 2, 0]));
+        assert_eq!(d.phase_filters.iter().find(|f| f.0 == "Show Complete").map(|f| f.1), Some([1, 1, 0, 0]));
+        let old = d.views.iter().find(|v| v.name == "Existing North").expect("the elevation of what stood before");
+        assert_eq!(old.phase_filter.as_ref().map(|f| f.0.as_str()), Some("Show Previous + Demo"));
+        let shown_gone = gone.iter().filter(|e| old.in_phase(e)).count();
+        println!("of those, {} show in {:?} (phase {})", shown_gone, old.name, d.phases[old.phase as usize - 1]);
+        assert!(shown_gone > 0 && gone.iter().filter(|e| old.in_phase(e)).all(|e| old.phase_look(e) == 2));
+        let north = d.views.iter().find(|v| v.name == "North" && v.kind == ViewKind::Elevation).expect("the north elevation");
+        assert_eq!(north.phase_filter.as_ref().map(|f| f.0.as_str()), Some("Show Complete"));
+        assert!(gone.iter().all(|e| !north.in_phase(e) || e.gone > north.phase));
+        // sizes and ratings come from the families' own tables of values
+        let value = |e: &Element, id: i64| e.params.iter().find(|p| p.0 == id).map(|p| p.1.clone()).unwrap_or_default();
+        let tally = |k: Kind, id: i64| {
+            let mut t: std::collections::BTreeMap<String, usize> = Default::default();
+            for e in d.elems.iter().filter(|e| e.kind == k) {
+                *t.entry(value(e, id)).or_default() += 1;
+            }
+            t
+        };
+        for (k, id) in [(Kind::Door, -1001302), (Kind::Door, -1001206), (Kind::Light, -1150103), (Kind::Light, -1010109), (Kind::Window, -1010103)] {
+            println!("family values {k:?} {id}: {:?}", tally(k, id));
+        }
+        assert!(d.elems.iter().all(|e| e.params.iter().all(|p| !p.1.starts_with('\u{1}'))));
+        let (dhead, drows) = d.schedule(doors);
+        let thick = dhead.iter().position(|h| h == "Thickness").expect("the thickness column");
+        assert!(drows.iter().filter(|r| r[thick] == "0' - 1 3/4\"").count() > 80, "{:?}", tally(Kind::Door, -1001302));
+        // ... with the width and height the family states, not the hole's (the original last
+        // showed 6' - 0" x 7' - 10", 6' - 0" x 8' - 8" twice, and 3' - 0" x 8' - 0" among others)
+        let (wide, high) = (dhead.iter().position(|h| h == "Width").unwrap(), dhead.iter().position(|h| h == "Height").unwrap());
+        let mut sizes: std::collections::BTreeMap<String, usize> = Default::default();
+        for r in &drows {
+            *sizes.entry(format!("{} x {}", r[wide], r[high])).or_default() += 1;
+        }
+        println!("door sizes {sizes:?}");
+        assert!(sizes.get("6' - 0\" x 7' - 10\"") == Some(&1) && sizes.get("6' - 0\" x 8' - 8\"") == Some(&2), "{sizes:?}");
+        let rating = dhead.iter().position(|h| h.starts_with("Fire Rating")).expect("the rating column");
+        assert!(drows.iter().any(|r| r[rating] == "90 MIN") && drows.iter().any(|r| r[rating] == "NR"), "{:?}", tally(Kind::Door, -1001206));
+        // (1076.39 in the file is 100 W, 1614.59 is 150 W)
+        let watts = tally(Kind::Light, -1150103);
+        assert!(watts.keys().any(|w| w.ends_with(" W")) && watts.keys().all(|w| w.is_empty() || w.ends_with(" W")), "{watts:?}");
+        let panes = lists.iter().find(|v| v.name == "Window Schedule").expect("the window schedule");
+        let (whead, wrows) = d.schedule(panes);
+        let top = whead.iter().position(|h| h == "Head Height").expect("the head height column");
+        println!("head heights {:?}", wrows.iter().take(8).map(|r| r[top].as_str()).collect::<Vec<_>>());
+        assert!(wrows.iter().all(|r| !r[top].is_empty()));
+        // the other list keeps plans at 1 : 96 only
+        let eighth = lists.iter().find(|v| v.name.starts_with("WV_View List (Ungrouped")).expect("the list of plans");
+        let (ehead, erows) = d.schedule(eighth);
+        let scale = ehead.iter().position(|h| h.starts_with("Scale Value")).unwrap();
+        assert!(erows.len() > 40 && erows.iter().all(|r| r[0].contains("Plan") && r[scale] == "96"), "{} rows", erows.len());
+        let finishes = lists.iter().find(|v| v.name == "Room Finish Schedule").expect("the room finish schedule");
+        let (_, rows) = d.schedule(finishes);
+        assert_eq!(rows.last().unwrap()[0], format!("Grand total: {}", d.elems.iter().filter(|e| e.kind == Kind::Room && finishes.in_phase(e)).count()));
+        // the counts per level are the ones in the original's own table of this schedule
+        for words in ["Parking: 6", "L1 - Block 35: 5", "L1 - Block 37: 5", "L1 - Block 43: 2", "L2: 7", "L3: 8", "L4: 10", "L5: 8"] {
+            assert!(rows.iter().any(|r| r[0] == words), "no row {words:?} among {:?}", rows.iter().map(|r| r[0].clone()).filter(|c| c.contains(": ")).collect::<Vec<_>>());
+        }
+        // (its rooms stand in groups by level: a heading row, the rooms, a row with the level's name and count)
+        assert!(rows[0][1].is_empty() && rows.iter().any(|r| r[0] == format!("{}: {}", rows[0][0], rows.iter().skip(1).take_while(|x| !x[1].is_empty()).count())), "{:?}", &rows[..3]);
         let levels = lists.iter().find(|v| v.sched_of == "levels").expect("a level schedule");
         assert_eq!(d.schedule(levels).1.len(), d.levels.len());
+        // doors and windows carry their own type names
+        assert!(d.elems.iter().filter(|e| e.kind == Kind::Door).all(|e| e.ty != "Single Door 900 x 2100"));
         // panels are see-through, and the curtain walls they stand in draw none of their own
         let bare = d.elems.iter().filter(|e| e.kind == Kind::CurtainWall && e.bare).count();
         assert!(bare >= 5, "{bare} curtain walls with panels of their own");
@@ -229,7 +360,7 @@ fn original_files_open_as_projects() {
         let id = chair.id;
         let after = moved.shape_faces(moved.get(id).unwrap()).unwrap()[0].0[0];
         assert!((after[0] - before[0] - 10.0).abs() < 1e-6 && (after[1] - before[1]).abs() < 1e-6);
-        // a project with shapes saves and reopens as an Atrium project
+        // a project with shapes saves and reopens as a BIMCraft project
         let back: Doc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
         assert!(back.shapes.0.len() == d.shapes.0.len() && back.elems.iter().filter(|e| e.shape.is_some()).count() == d.elems.iter().filter(|e| e.shape.is_some()).count());
         // a 36 x 84 inch door: the hole in the wall is 40 x 88 inches

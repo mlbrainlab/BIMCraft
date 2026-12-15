@@ -30,6 +30,8 @@ pub struct Mep {
     pub notes: Vec<String>,
     found: Vec<(i64, RvtRun)>,
     found_pieces: Vec<(i64, Vec<RvtRun>)>,
+    /// runs and fittings that belong to a design option: element, option
+    options: std::collections::HashMap<i64, i64>,
     instance: u16,
     node: u16,
     segment: u16,
@@ -88,6 +90,9 @@ impl Mep {
         if !e.own(false) {
             return;
         }
+        if let Some(o) = e.int("m_designOptionId").filter(|o| *o > 0) {
+            self.options.insert(rec.id, o);
+        }
         // the run's centre line: a straight line given by a point, a direction and two distances along it
         let curve: Option<&Obj> = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i));
         let Some(curve) = curve.filter(|c| c.class == self.line) else {
@@ -132,6 +137,9 @@ impl Mep {
         let Some(e) = objs.first() else { return };
         if e.int("m_id") != Some(rec.id) || !e.own(false) || e.int("m_ownerDBViewId").unwrap_or(-1) > 0 {
             return;
+        }
+        if let Some(o) = e.int("m_designOptionId").filter(|o| *o > 0) {
+            self.options.insert(rec.id, o);
         }
         let sane = |v: &[f64]| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e6);
         let points: Vec<(i64, [f64; 3])> = objs.iter().filter(|o| o.class == self.node).filter_map(|o| Some((o.int("m_id")?, o.nums("m_location", 3).filter(|v| sane(v)).map(|v| [v[0], v[1], v[2]])?))).collect();
@@ -195,8 +203,20 @@ impl Mep {
         self.runs.append(&mut added);
     }
 
+    /// Ends the reading and leaves out what belongs to design options other than the main
+    /// ones. Gives how many were left out.
+    pub fn finish_with(&mut self, main_options: &[i64]) -> usize {
+        let side: std::collections::HashSet<i64> = self.options.iter().filter(|(_, o)| !main_options.contains(o)).map(|(id, _)| *id).collect();
+        let before = self.found.len() + self.found_pieces.len();
+        self.found.retain(|f| !side.contains(&f.0));
+        self.found_pieces.retain(|f| !side.contains(&f.0));
+        let out = before - self.found.len() - self.found_pieces.len();
+        self.finish();
+        out
+    }
+
     pub fn finish(&mut self) {
-        self.runs = self.found.drain(..).map(|f| f.1).collect();
+        self.runs =self.found.drain(..).map(|f| f.1).collect();
         self.join_pieces();
         if self.curved > 0 {
             self.notes.push(format!("{} flexible or curved ducts and pipes were left out: only straight runs are read.", self.curved));
@@ -226,7 +246,7 @@ mod tests {
             // elbows, tees and the ways through units come as short pieces
             let pieces = ducts.iter().filter(|d| d.fitting).count();
             assert!(pieces > 300, "{} fitting pieces", pieces);
-            if std::env::var("ATRIUM_SHOW").is_ok() {
+            if std::env::var("BIMCRAFT_SHOW").is_ok() {
                 println!("ducts {} of which fitting pieces {}; pipes {} of which pieces {}", ducts.len(), pieces, m.runs.iter().filter(|r| r.kind == "pipe").count(), m.runs.iter().filter(|r| r.kind == "pipe" && r.fitting).count());
             }
         }

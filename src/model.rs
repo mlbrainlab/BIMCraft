@@ -83,7 +83,7 @@ pub const ALL_KINDS: &[Kind] = &[
 impl Element {
     /// The colour of what a duct or pipe carries, when its Comments name a system.
     /// Supply, return and exhaust air follow the original's sample drawings; the rest are
-    /// Atrium's own choice.
+    /// BIMCraft's own choice.
     pub fn system_color(&self) -> Option<[u8; 3]> {
         if !matches!(self.kind, Kind::Duct | Kind::Pipe) {
             return None;
@@ -242,6 +242,28 @@ pub struct Element {
     /// shown as its comment).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub family: String,
+    /// A room's own outline as it came with a file (empty: found from the walls around it).
+    /// It counts for as long as the room's point lies inside it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<P2>,
+    /// Islands inside that outline (columns and the like): not part of the room's area.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<Vec<P2>>,
+    /// Words that came with a file for this element or its type, each under the number the
+    /// file gives that kind of value (finishes, materials, fire ratings, type marks ...).
+    /// Schedules from the file show them in the columns that name those numbers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<(i64, String)>,
+    /// The phase of work the element was made in (place in the project's list, from 1; 0 none).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub phase: u8,
+    /// The phase of work the element was taken down in (0: it stands).
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub gone: u8,
+    /// How much wider and higher the hole of a door or window is than the size its family
+    /// states (the frame around it): `w` and `h` are the hole's.
+    #[serde(default, skip_serializing_if = "no_frame")]
+    pub frame: [f64; 2],
     pub pinned: bool,
     pub structural: bool,
     pub room_bounding: bool,
@@ -262,7 +284,7 @@ pub struct Element {
 impl Default for Element {
     fn default() -> Self {
         Element {
-            id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0,
+            id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0, phase: 0, gone: 0, frame: [0.0; 2], outline: vec![], holes: vec![], params: vec![],
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), family: String::new(), pinned: false, structural: false, room_bounding: true,
             demolished: false, align: 0, linked: false, shape: None, bare: false,
@@ -305,6 +327,13 @@ pub enum ViewKind {
     Sheet,
 }
 impl ViewKind {
+    /// The name of one drawing of a group ("Floor Plan", "Schedule").
+    pub fn one(self) -> &'static str {
+        match self {
+            ViewKind::Schedule => "Schedule",
+            k => k.group().trim_end_matches('s'),
+        }
+    }
     pub fn group(self) -> &'static str {
         match self {
             ViewKind::Plan => "Floor Plans",
@@ -363,12 +392,12 @@ pub struct View {
     pub paper: Option<(f64, f64)>,
     /// The box a drawing is cut to (two opposite corners in the drawing itself).
     pub crop: Option<(P2, P2)>,
-    /// A sheet whose title block came with the file: Atrium does not draw its own.
+    /// A sheet whose title block came with the file: BIMCraft does not draw its own.
     pub bare: bool,
     /// A schedule that lists the sheets.
     pub sheet_list: bool,
     pub pitch: f64,
-    /// The columns of a schedule that came with a file; Atrium's own columns when empty.
+    /// The columns of a schedule that came with a file; BIMCraft's own columns when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sched_cols: Vec<SchedCol>,
     /// What such a schedule lists when it is not elements of one kind: "sheets", "levels",
@@ -378,22 +407,136 @@ pub struct View {
     /// The columns its rows are sorted by, the most important first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sched_sort: Vec<usize>,
+    /// For each sorted column, what marks a new group (added up): 1 sorted downwards,
+    /// 2 a heading row, 4 a total row, 16 an empty row between groups, 32 the group's
+    /// name and 64 its count in the total row.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sched_group: Vec<u8>,
+    /// Elements that agree in all the sorted columns share a row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sched_fold: bool,
+    /// A last row for the whole schedule: its title ("" for none) and whether it counts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sched_total: Option<(String, bool)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sched_filters: Vec<SchedFilter>,
+    /// Rows of titles above the column headings ("Door" over mark and size, "Frame" over
+    /// its columns): one string for each shown column, empty where there is no title.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sched_heads: Vec<Vec<String>>,
+    /// The phase filter the view uses: its name and how things of each standing show (new,
+    /// existing, demolished, temporary: 0 not at all, 1 as they are, 2 drawn differently).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase_filter: Option<(String, [u8; 4])>,
+    /// Words that came with a view from a file (its kind, discipline, title on a sheet), each
+    /// under the number the file gives that kind of value; lists of views show them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(i64, String)>,
+    /// The phase of work the view shows (place in the project's list, from 1; 0 shows all):
+    /// elements made in a later phase are not part of it.
+    #[serde(skip_serializing_if = "is_zero_u8")]
+    pub phase: u8,
+}
+fn is_zero_u8(n: &u8) -> bool {
+    *n == 0
+}
+fn no_frame(f: &[f64; 2]) -> bool {
+    *f == [0.0; 2]
+}
+fn is_zero_f64(n: &f64) -> bool {
+    *n == 0.0
+}
+impl View {
+    /// How an element stands in the phase of work this view shows: 0 new (made in it), 1
+    /// existing (made earlier), 2 demolished (made earlier, taken down in it), 3 temporary
+    /// (made and taken down in it); nothing when it is not there at all (made later, or
+    /// taken down earlier).
+    pub fn phase_status(&self, e: &Element) -> Option<usize> {
+        if self.phase == 0 {
+            // (a view without a phase shows the finished project)
+            return if e.gone != 0 { None } else { Some(0) };
+        }
+        if e.kind == Kind::Room {
+            // (a room belongs to one phase only: the next phase has rooms of its own)
+            return if e.phase == 0 || e.phase == self.phase { Some(0) } else { None };
+        }
+        if e.phase > self.phase || (e.gone != 0 && e.gone < self.phase) {
+            None
+        } else if e.gone == self.phase {
+            Some(if e.phase == self.phase { 3 } else { 2 })
+        } else if e.phase == 0 || e.phase == self.phase {
+            Some(0)
+        } else {
+            Some(1)
+        }
+    }
+    /// How this view shows things of each standing (new, existing, demolished, temporary):
+    /// 0 not at all, 1 as they are, 2 drawn differently. Without a phase filter everything
+    /// shows as it is.
+    pub fn phase_shows(&self) -> [u8; 4] {
+        self.phase_filter.as_ref().map(|f| f.1).unwrap_or([1, 1, 1, 1])
+    }
+    /// True when an element belongs to what this view shows by its phase of work.
+    pub fn in_phase(&self, e: &Element) -> bool {
+        self.phase_status(e).map(|s| self.phase_shows()[s] != 0).unwrap_or(false)
+    }
+    /// The different look an element gets in this view because of its standing: 1 existing
+    /// (grey), 2 demolished (dashed), 3 temporary (dashed, blue); 0 for none.
+    pub fn phase_look(&self, e: &Element) -> u8 {
+        match self.phase_status(e) {
+            Some(s) if s > 0 && self.phase_shows()[s] == 2 => s as u8,
+            _ => 0,
+        }
+    }
+}
+/// A filter of a schedule that came with a file: only rows whose words in a column
+/// compare this way are listed.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct SchedFilter {
+    pub col: usize,
+    /// "equal", "not equal", "contains", "not contains", "begins", "not begins", "ends", "not ends"
+    pub how: String,
+    pub text: String,
+}
+impl SchedFilter {
+    /// (capitals do not count: estimated)
+    pub fn passes(&self, words: &str) -> bool {
+        let (w, t) = (words.to_lowercase(), self.text.to_lowercase());
+        match self.how.as_str() {
+            "equal" => w == t,
+            "not equal" => w != t,
+            "contains" => w.contains(&t),
+            "not contains" => !w.contains(&t),
+            "begins" => w.starts_with(&t),
+            "not begins" => !w.starts_with(&t),
+            "ends" => w.ends_with(&t),
+            "not ends" => !w.ends_with(&t),
+            _ => true,
+        }
+    }
 }
 /// A column of a schedule that came with a file: its heading, and which value it shows
-/// (empty when Atrium does not keep that value: the column stays blank).
+/// (empty when BIMCraft does not keep that value: the column stays blank).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SchedCol {
     pub head: String,
     pub what: String,
+    /// Kept out of sight (still used for sorting and filters).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// Its numbers are added up in total rows and in shared rows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub total: bool,
 }
 impl Default for View {
     fn default() -> Self {
         View {
-            id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0,
+            id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, phase: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
-            sched_cols: vec![], sched_of: String::new(), sched_sort: vec![],
+            sched_cols: vec![], sched_of: String::new(), sched_sort: vec![], sched_group: vec![], sched_fold: false, sched_total: None, sched_filters: vec![], sched_heads: vec![], words: vec![], phase_filter: None,
         }
     }
 }
@@ -493,6 +636,19 @@ pub struct Doc {
     /// Pictures placed in drawings and on sheets.
     #[serde(default)]
     pub pictures: Vec<Picture>,
+    /// The project's phases of work, earliest first ("Existing", "New Construction" ...).
+    /// Elements and views name one by its place in this list, counted from 1; 0 is "none":
+    /// such an element shows in every view, and such a view shows every element.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<String>,
+    /// The phase filters views can use: name, and how new, existing, demolished and
+    /// temporary things show (0 not at all, 1 as they are, 2 drawn differently).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phase_filters: Vec<(String, [u8; 4])>,
+    /// The step areas are rounded to when written, in the unit shown (1 for whole square
+    /// feet or metres, 0.01 for two decimals; 0: two decimals). It comes with a file.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub area_step: f64,
     /// True shapes brought in from original files, by number; elements point at them.
     #[serde(default)]
     pub shapes: ShapeStore,
@@ -723,7 +879,7 @@ fn default_types() -> Vec<ElemType> {
 impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
-            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![],
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0,
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             snaps: Snaps::for_units(units),
             pictures: vec![],
@@ -939,6 +1095,11 @@ impl Doc {
     }
 
     // ---------- derived numbers ----------
+    /// The top of a door or window above the level its wall stands on.
+    pub fn head_height(&self, e: &Element) -> f64 {
+        let level = e.host.and_then(|h| self.get(h)).map(|h| h.level).unwrap_or(e.level);
+        self.z_range(e).1 - self.elev(level)
+    }
     pub fn z_range(&self, e: &Element) -> (f64, f64) {
         let base = self.elev(e.level) + e.off;
         // a stair or railing brought in with its true shape is as high as that shape
@@ -1028,7 +1189,7 @@ impl Doc {
             }
             Floor | Ceiling | Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
             Roof => poly_area(&e.pts).abs() / e.slope.cos().max(0.2),
-            Room => self.room_poly(e).map(|p| poly_area(&p).abs()).unwrap_or(0.0),
+            Room => self.room_size(e).map(|s| s.0).unwrap_or(0.0),
             _ => 0.0,
         }
     }
@@ -1157,8 +1318,34 @@ impl Doc {
         }
         faces
     }
+    /// An area in words, rounded the way the project says (two decimals when it says nothing).
+    pub fn area_text(&self, sqft: f64) -> String {
+        if self.area_step > 0.0 {
+            fmt_area_step(sqft, self.units, self.area_step)
+        } else {
+            fmt_area(sqft, self.units)
+        }
+    }
+
+    /// A room's area and the length of its boundary (None: not enclosed). A room that came
+    /// with its own outline has its islands taken off the area and added to the boundary.
+    pub fn room_size(&self, room: &Element) -> Option<(f64, f64)> {
+        let p = self.room_poly(room)?;
+        let (mut area, mut around) = (poly_area(&p).abs(), poly_perimeter(&p));
+        if room.outline.len() >= 3 && p == room.outline {
+            for h in &room.holes {
+                area -= poly_area(h).abs();
+                around += poly_perimeter(h);
+            }
+        }
+        Some((area.max(0.0), around))
+    }
+
     pub fn room_poly(&self, room: &Element) -> Option<Vec<P2>> {
         let p = *room.pts.first()?;
+        if room.outline.len() >= 3 && pt_in_poly(p, &room.outline) {
+            return Some(room.outline.clone());
+        }
         self.level_faces(room.level).into_iter().filter(|f| pt_in_poly(p, f)).min_by(|a, b| poly_area(a).abs().partial_cmp(&poly_area(b).abs()).unwrap())
     }
 
@@ -1168,7 +1355,7 @@ impl Doc {
         match h.kind {
             Kind::Room => {
                 let area = self.area(h);
-                let a = if area > 0.0 { fmt_area(area, self.units) } else { "Not Enclosed".into() };
+                let a = if area > 0.0 { self.area_text(area) } else { "Not Enclosed".into() };
                 format!("{}\n{}\n{}", h.text, h.mark, a)
             }
             Kind::Door | Kind::Window => h.mark.clone(),
@@ -1195,41 +1382,50 @@ impl Doc {
     }
 
     // ---------- schedules ----------
-    /// A schedule that came with a file: its own columns, filled with the values Atrium
+    /// A schedule that came with a file: its own columns, filled with the values BIMCraft
     /// keeps (the other columns stay blank), one row for each thing it lists.
     fn schedule_by_columns(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
         let u = self.units;
-        let head: Vec<String> = v.sched_cols.iter().map(|c| c.head.clone()).collect();
-        let row = |value: &dyn Fn(&str) -> String| -> Vec<String> { v.sched_cols.iter().map(|c| value(c.what.as_str())).collect() };
-        let mut rows: Vec<Vec<String>> = match v.sched_of.as_str() {
+        // every cell: its words, and its number when it is one that can be added up
+        type Cell = (String, Option<f64>);
+        let one = |w: &str| if w == "count" { Some(1.0) } else { None };
+        let row = |words: &dyn Fn(&str) -> String, number: &dyn Fn(&str) -> Option<f64>| -> Vec<Cell> { v.sched_cols.iter().map(|c| (words(c.what.as_str()), number(c.what.as_str()))).collect() };
+        let mut rows: Vec<Vec<Cell>> = match v.sched_of.as_str() {
             "sheets" => self.views.iter().filter(|s| s.kind == ViewKind::Sheet).map(|s| row(&|w| match w {
                 "number" => s.sheet_no.clone(),
                 "name" => s.name.clone(),
                 "count" => "1".into(),
                 _ => String::new(),
-            })).collect(),
+            }, &one)).collect(),
             "levels" => self.levels.iter().map(|l| row(&|w| match w {
                 "name" => l.name.clone(),
                 "elevation" => fmt_len(l.elev, u),
                 "count" => "1".into(),
                 _ => String::new(),
-            })).collect(),
+            }, &|w| if w == "elevation" { Some(l.elev) } else { one(w) })).collect(),
             "grids" => self.grids.iter().map(|g| row(&|w| match w {
                 "name" => g.name.clone(),
                 "length" => fmt_len(g.a.dist(g.b), u),
                 "count" => "1".into(),
                 _ => String::new(),
-            })).collect(),
-            "views" => self.views.iter().filter(|x| !matches!(x.kind, ViewKind::Sheet | ViewKind::Schedule)).map(|x| row(&|w| match w {
+            }, &|w| if w == "length" { Some(g.a.dist(g.b)) } else { one(w) })).collect(),
+            "views" => self.views.iter().filter(|x| !matches!(x.kind, ViewKind::Sheet | ViewKind::Schedule | ViewKind::Legend)).map(|x| row(&|w| match w {
                 "name" => x.name.clone(),
+                // (the sheet a view sits on, its scale as "1 : n" has it, its phase and detail)
+                "sheet number" => self.views.iter().find(|s| s.kind == ViewKind::Sheet && s.placed.iter().any(|p| p.view == x.id)).map(|s| s.sheet_no.clone()).unwrap_or_default(),
+                "sheet name" => self.views.iter().find(|s| s.kind == ViewKind::Sheet && s.placed.iter().any(|p| p.view == x.id)).map(|s| s.name.clone()).unwrap_or_default(),
+                "scale" => if (x.scale - x.scale.round()).abs() < 1e-6 { format!("{}", x.scale.round() as i64) } else { format!("{:.2}", x.scale) },
+                "phase" => if x.phase == 0 { String::new() } else { self.phases.get(x.phase as usize - 1).cloned().unwrap_or_default() },
+                "detail" => ["Coarse", "Medium", "Fine"].get(x.detail as usize).unwrap_or(&"").to_string(),
+                w if w.starts_with('#') => w[1..].parse::<i64>().ok().and_then(|n| x.words.iter().find(|p| p.0 == n)).map(|p| p.1.clone()).unwrap_or_default(),
                 "level" => if matches!(x.kind, ViewKind::Plan | ViewKind::Ceiling) { self.level_name(x.level) } else { String::new() },
                 "count" => "1".into(),
                 _ => String::new(),
-            })).collect(),
+            }, &one)).collect(),
             _ => {
-                let Some(k) = v.sched_kind else { return (head, vec![]) };
+                let Some(k) = v.sched_kind else { return (v.sched_cols.iter().filter(|c| !c.hidden).map(|c| c.head.clone()).collect(), vec![]) };
                 // (the original lists curtain walls among the walls)
-                self.elems.iter().filter(|e| e.kind == k || (k == Kind::Wall && e.kind == Kind::CurtainWall)).map(|e| row(&|w| match w {
+                self.elems.iter().filter(|e| (e.kind == k || (k == Kind::Wall && e.kind == Kind::CurtainWall)) && v.in_phase(e)).map(|e| row(&|w| match w {
                     "count" => "1".into(),
                     // (a door or window keeps its family apart; other placed families are
                     // named "family : type")
@@ -1237,11 +1433,20 @@ impl Doc {
                         Some((_, t)) if e.family.is_empty() && matches!(e.kind.geo(), Geo::Point) => t.to_string(),
                         _ => e.ty.clone(),
                     },
+                    // (the original's two families of walls)
+                    "family" if e.kind == Kind::Wall => "Basic Wall".to_string(),
+                    "family" if e.kind == Kind::CurtainWall => "Curtain Wall".to_string(),
                     "family" => match e.ty.split_once(" : ") {
                         Some((f, _)) if e.family.is_empty() && matches!(e.kind.geo(), Geo::Point) => f.to_string(),
                         _ => e.family.clone(),
                     },
-                    "family and type" => if e.family.is_empty() { e.ty.clone() } else { format!("{} : {}", e.family, e.ty) },
+                    // (written the original's way: "family: type")
+                    "family and type" => match e.kind {
+                        Kind::Wall => format!("Basic Wall: {}", e.ty),
+                        Kind::CurtainWall => format!("Curtain Wall: {}", e.ty),
+                        _ if !e.family.is_empty() => format!("{}: {}", e.family, e.ty),
+                        _ => e.ty.replacen(" : ", ": ", 1),
+                    },
                     "comments" if !e.family.is_empty() && e.comments == e.family => String::new(),
                     "level" => match e.host.and_then(|h| self.get(h)) {
                         Some(h) => self.level_name(h.level),
@@ -1249,38 +1454,176 @@ impl Doc {
                     },
                     "mark" => e.mark.clone(),
                     "comments" => e.comments.clone(),
-                    "width" => fmt_len(e.w, u),
+                    "width" => fmt_len(e.w - e.frame[0], u),
                     "height" => match e.kind {
-                        Kind::Door | Kind::Window => fmt_len(e.h, u),
+                        Kind::Door | Kind::Window => fmt_len(e.h - e.frame[1], u),
                         _ => {
                             let (z0, z1) = self.z_range(e);
                             fmt_len(z1 - z0, u)
                         }
                     },
+                    "head height" => fmt_len(self.head_height(e), u),
                     "length" => fmt_len(self.length(e), u),
                     "number" if e.kind == Kind::Room => e.mark.clone(),
                     "name" if e.kind == Kind::Room => e.text.clone(),
-                    "area" if e.kind == Kind::Room => self.room_poly(e).map(|p| fmt_area(poly_area(&p).abs(), u)).unwrap_or("Not Enclosed".into()),
-                    "perimeter" if e.kind == Kind::Room => self.room_poly(e).map(|p| fmt_len(poly_perimeter(&p), u)).unwrap_or_default(),
-                    "area" => fmt_area(self.area(e), u),
+                    "area" if e.kind == Kind::Room => self.room_size(e).map(|s| self.area_text(s.0)).unwrap_or("Not Enclosed".into()),
+                    "perimeter" if e.kind == Kind::Room => self.room_size(e).map(|s| fmt_len(s.1, u)).unwrap_or_default(),
+                    "area" => self.area_text(self.area(e)),
                     "perimeter" if e.kind.geo() == Geo::Poly => fmt_len(poly_perimeter(&e.pts), u),
+                    // a value kept under its number as it came with a file ("#-1001210")
+                    w if w.starts_with('#') => w[1..].parse::<i64>().ok().and_then(|id| e.params.iter().find(|p| p.0 == id)).map(|p| p.1.clone()).unwrap_or_default(),
                     _ => String::new(),
+                }, &|w| match w {
+                    "width" => Some(e.w - e.frame[0]),
+                    "height" => match e.kind {
+                        Kind::Door | Kind::Window => Some(e.h - e.frame[1]),
+                        _ => {
+                            let (z0, z1) = self.z_range(e);
+                            Some(z1 - z0)
+                        }
+                    },
+                    "head height" => Some(self.head_height(e)),
+                    "length" => Some(self.length(e)),
+                    "area" if e.kind == Kind::Room => self.room_size(e).map(|s| s.0),
+                    "perimeter" if e.kind == Kind::Room => self.room_size(e).map(|s| s.1),
+                    "area" => Some(self.area(e)),
+                    "perimeter" if e.kind.geo() == Geo::Poly => Some(poly_perimeter(&e.pts)),
+                    _ => one(w),
                 })).collect()
             }
         };
-        // sorted the way the schedule names (numbers inside words count as numbers), or by
-        // all columns from the left when it names none
-        let by: Vec<usize> = if v.sched_sort.is_empty() { (0..head.len()).collect() } else { v.sched_sort.clone() };
+        let cols = &v.sched_cols;
+        let shown: Vec<usize> = (0..cols.len()).filter(|i| !cols[*i].hidden).collect();
+        let head: Vec<String> = shown.iter().map(|i| cols[*i].head.clone()).collect();
+        // the schedule's filters, on the columns BIMCraft has values for
+        rows.retain(|r| v.sched_filters.iter().all(|f| r.get(f.col).map(|c| f.passes(&c.0)).unwrap_or(true)));
+        // sorted the way the schedule names (numbers as numbers, also inside words), or by
+        // all columns from the left when it names none and lists every element
+        let by: Vec<(usize, bool)> = if v.sched_sort.is_empty() && !v.sched_fold {
+            (0..cols.len()).map(|c| (c, false)).collect()
+        } else {
+            v.sched_sort.iter().enumerate().map(|(i, c)| (*c, v.sched_group.get(i).map(|g| g & 1 != 0).unwrap_or(false))).collect()
+        };
+        let order = |a: &Cell, b: &Cell| match (a.1, b.1) {
+            (Some(x), Some(y)) if (x - y).abs() > 1e-9 => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+            _ => natural_cmp(&a.0, &b.0),
+        };
         rows.sort_by(|a, b| {
-            for c in &by {
-                let o = natural_cmp(a.get(*c).map(|s| s.as_str()).unwrap_or(""), b.get(*c).map(|s| s.as_str()).unwrap_or(""));
+            for (c, downwards) in &by {
+                let (Some(x), Some(y)) = (a.get(*c), b.get(*c)) else { continue };
+                let o = order(x, y);
                 if o != std::cmp::Ordering::Equal {
-                    return o;
+                    return if *downwards { o.reverse() } else { o };
                 }
             }
             std::cmp::Ordering::Equal
         });
-        (head, rows)
+        let number_words = |c: usize, x: f64| match cols[c].what.as_str() {
+            "count" => format!("{}", x.round() as i64),
+            "area" => self.area_text(x),
+            _ => fmt_len(x, u),
+        };
+        // the same in all the sorted columns?
+        let same = |a: &Vec<Cell>, b: &Vec<Cell>, upto: usize| v.sched_sort.iter().take(upto).all(|c| a.get(*c).map(|x| &x.0) == b.get(*c).map(|x| &x.0));
+        // a schedule that does not list every element: elements that agree in all the sorted
+        // columns share a row; counts and columns that are totalled add up, other cells show
+        // their common words or that they vary
+        let mut lines: Vec<(Vec<Cell>, f64)> = vec![];
+        for r in rows {
+            match lines.last_mut() {
+                Some((kept, n)) if v.sched_fold && same(kept, &r, v.sched_sort.len()) => {
+                    *n += 1.0;
+                    for (c, cell) in r.into_iter().enumerate() {
+                        let adds = cols[c].what == "count" || cols[c].total;
+                        match (kept[c].1, cell.1) {
+                            (Some(a), Some(b)) if adds => kept[c] = (number_words(c, a + b), Some(a + b)),
+                            _ if kept[c].0 != cell.0 => kept[c] = ("<varies>".to_string(), None),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => lines.push((r, 1.0)),
+            }
+        }
+        // a row of totals over some lines: words in the first cell, sums under the totalled columns
+        let totals = |words: String, of: &[(Vec<Cell>, f64)]| -> Vec<String> {
+            let mut out: Vec<String> = shown
+                .iter()
+                .map(|c| {
+                    let sum: Vec<f64> = of.iter().filter_map(|l| l.0[*c].1).collect();
+                    if cols[*c].total && !sum.is_empty() {
+                        number_words(*c, sum.iter().sum())
+                    } else {
+                        String::new()
+                    }
+                })
+                .collect();
+            if !words.is_empty() && !out.is_empty() {
+                out[0] = words;
+            }
+            out
+        };
+        let group = |level: usize| v.sched_group.get(level).copied().unwrap_or(0);
+        let mut out: Vec<Vec<String>> = vec![];
+        // where the group at each level of sorting began
+        let mut began: Vec<usize> = vec![0; v.sched_sort.len()];
+        let close = |level: usize, from: usize, to: usize, out: &mut Vec<Vec<String>>| {
+            let g = group(level);
+            if g & 4 == 0 {
+                return;
+            }
+            let of = &lines[from..to];
+            let (name, count) = (of[0].0[v.sched_sort[level]].0.clone(), of.iter().map(|l| l.1).sum::<f64>());
+            let words = match (g & 32 != 0, g & 64 != 0) {
+                (true, true) => format!("{}: {}", name, count as i64),
+                (true, false) => name,
+                (false, true) => format!("{}", count as i64),
+                _ => String::new(),
+            };
+            out.push(totals(words, of));
+        };
+        for i in 0..lines.len() {
+            // the first level of sorting at which this line starts a new group
+            let changed = if i == 0 { Some(0) } else { (0..v.sched_sort.len()).find(|l| !same(&lines[i - 1].0, &lines[i].0, l + 1)) };
+            if let Some(ch) = changed.filter(|_| !v.sched_sort.is_empty()) {
+                if i > 0 {
+                    for level in (ch..v.sched_sort.len()).rev() {
+                        close(level, began[level], i, &mut out);
+                    }
+                    // an empty row between two groups that stand side by side
+                    if group(ch) & 16 != 0 {
+                        out.push(vec![String::new(); shown.len()]);
+                    }
+                }
+                for level in ch..v.sched_sort.len() {
+                    began[level] = i;
+                    if group(level) & 2 != 0 {
+                        let mut heading = vec![String::new(); shown.len()];
+                        if let Some(first) = heading.first_mut() {
+                            *first = lines[i].0[v.sched_sort[level]].0.clone();
+                        }
+                        out.push(heading);
+                    }
+                }
+            }
+            out.push(shown.iter().map(|c| lines[i].0[*c].0.clone()).collect());
+        }
+        if !lines.is_empty() {
+            for level in (0..v.sched_sort.len()).rev() {
+                close(level, began[level], lines.len(), &mut out);
+            }
+        }
+        if let Some((title, counts)) = &v.sched_total {
+            let count = lines.iter().map(|l| l.1).sum::<f64>() as i64;
+            let words = match (title.is_empty(), *counts) {
+                (false, true) => format!("{}: {}", title, count),
+                (false, false) => title.clone(),
+                (true, true) => format!("{}", count),
+                _ => String::new(),
+            };
+            out.push(totals(words, &lines));
+        }
+        (head, out)
     }
 
     pub fn schedule(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
@@ -1305,7 +1648,7 @@ impl Doc {
                 ent.1 += self.area(e);
                 ent.2 += 1;
             }
-            let rows = map.into_iter().map(|((m, c), (vol, ar, n))| vec![m, c, format!("{}", n), fmt_area(ar, u), fmt_vol(vol, u)]).collect();
+            let rows = map.into_iter().map(|((m, c), (vol, ar, n))| vec![m, c, format!("{}", n), self.area_text(ar), fmt_vol(vol, u)]).collect();
             return (["Material", "Category", "Count", "Area", "Volume"].iter().map(|s| s.to_string()).collect(), rows);
         }
         let Some(k) = v.sched_kind else { return (vec![], vec![]) };
@@ -1316,7 +1659,7 @@ impl Doc {
                 vec!["Type", "Level", "Length", "Height", "Width", "Area", "Volume"],
                 items.iter().map(|e| {
                     let (z0, z1) = self.z_range(e);
-                    vec![e.ty.clone(), lv(e), fmt_len(self.length(e), u), fmt_len(z1 - z0, u), fmt_len(e.w, u), fmt_area(self.area(e), u), fmt_vol(self.volume(e), u)]
+                    vec![e.ty.clone(), lv(e), fmt_len(self.length(e), u), fmt_len(z1 - z0, u), fmt_len(e.w, u), self.area_text(self.area(e)), fmt_vol(self.volume(e), u)]
                 }).collect(),
             ),
             Kind::Door | Kind::Window => (
@@ -1329,14 +1672,14 @@ impl Doc {
             Kind::Room => (
                 vec!["Number", "Name", "Level", "Area", "Perimeter", "Volume"],
                 items.iter().map(|e| {
-                    let poly = self.room_poly(e);
-                    let (a, p) = poly.map(|p| (fmt_area(poly_area(&p).abs(), u), fmt_len(poly_perimeter(&p), u))).unwrap_or(("Not Enclosed".into(), "-".into()));
+                    let size = self.room_size(e);
+                    let (a, p) = size.map(|s| (self.area_text(s.0), fmt_len(s.1, u))).unwrap_or(("Not Enclosed".into(), "-".into()));
                     vec![e.mark.clone(), e.text.clone(), lv(e), a, p, fmt_vol(self.volume(e), u)]
                 }).collect(),
             ),
             Kind::Floor | Kind::Roof | Kind::Ceiling | Kind::Topo => (
                 vec!["Type", "Level", "Area", "Thickness", "Perimeter", "Volume"],
-                items.iter().map(|e| vec![e.ty.clone(), lv(e), fmt_area(self.area(e), u), fmt_len(e.h, u), fmt_len(poly_perimeter(&e.pts), u), fmt_vol(self.volume(e), u)]).collect(),
+                items.iter().map(|e| vec![e.ty.clone(), lv(e), self.area_text(self.area(e)), fmt_len(e.h, u), fmt_len(poly_perimeter(&e.pts), u), fmt_vol(self.volume(e), u)]).collect(),
             ),
             Kind::Stair => (
                 vec!["Type", "Level", "Risers", "Riser Height", "Tread Depth", "Width"],

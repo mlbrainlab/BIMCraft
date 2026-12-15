@@ -1011,6 +1011,36 @@ impl<'a> Layout<'a> {
         (objs, whole, numbered)
     }
 
+    /// The element's own fields and the first few objects it points at, in the order they
+    /// are written (the element's lists of typed-in values come first). None unless the
+    /// element's own fields all read; reading stops quietly at the first object that does not.
+    pub fn own_and_first(&self, rec: &Record, more: usize) -> Option<Vec<Obj>> {
+        let class = self.by_index(rec.class)?;
+        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+        let mut vals = vec![];
+        self.read(class, &mut r, &mut vals, 0)?;
+        let mut queue: std::collections::VecDeque<u16> = Default::default();
+        let mut seen: std::collections::HashSet<u32> = Default::default();
+        for (n, c, _) in r.refs.drain(..) {
+            if n == u32::MAX || seen.insert(n) {
+                queue.push_back(c);
+            }
+        }
+        let mut objs = vec![Obj { class: rec.class, vals, links: vec![] }];
+        while objs.len() <= more {
+            let Some(index) = queue.pop_front() else { break };
+            let Some(class) = self.by_index(index) else { break };
+            let mut vals = vec![];
+            if self.read(class, &mut r, &mut vals, 0).is_none() {
+                break;
+            }
+            // (what these point at comes after the whole first row of objects)
+            r.refs.clear();
+            objs.push(Obj { class: index, vals, links: vec![] });
+        }
+        Some(objs)
+    }
+
     /// The element's own fields only (not what it points at). None unless all of them read.
     pub fn own_fields(&self, rec: &Record) -> Option<Obj> {
         let class = self.by_index(rec.class)?;
@@ -1111,9 +1141,19 @@ struct Wanted {
     plane: u16,
     wall: u16,
     arc_wall: u16,
+    arc: u16,
+    cyl: u16,
     line: u16,
     wall_types: [u16; 5],
     stair_type: u16,
+    option_set: u16,
+    phase: u16,
+    all_phases: u16,
+    units: u16,
+    view_types: [u16; 2],
+    phase_filter: u16,
+    elev: u16,
+    elev_arrow: u16,
     views: [(u16, &'static str); 8],
 }
 
@@ -1126,9 +1166,19 @@ impl Wanted {
             plane: l.number("Plane"),
             wall: l.number("SWall"),
             arc_wall: l.number("ArcWall"),
+            arc: l.number("GArc"),
+            cyl: l.number("CylSurf"),
             line: l.number("GLine"),
             wall_types: [l.number("BasicWallType"), l.number("WallAttributes"), l.number("CurtainWallType"), l.number("NewCurtainWallType"), l.number("StackedWallType")],
             stair_type: l.number("StairsType"),
+            option_set: l.number("DesignOptionSet"),
+            phase: l.number("ProjectPhase"),
+            all_phases: l.number("AllProjectPhases"),
+            units: l.number("UnitsElem"),
+            view_types: [l.number("DBViewType"), l.number("DBViewTypeAreaPlan")],
+            phase_filter: l.number("PhaseFilterElem"),
+            elev: l.number("InteriorElev"),
+            elev_arrow: l.number("InteriorElevArrow"),
             views: [
                 (l.number("DBViewPlan"), "plan"),
                 (l.number("DBViewSection"), "section or elevation"),
@@ -1157,11 +1207,40 @@ struct Found {
     curved_grids: usize,
     /// true when the file itself is a family: then everything in it is part of that family
     in_family: bool,
-    curved_walls: usize,
+    /// curved walls brought in as runs of straight pieces
+    curved_ids: Vec<i64>,
     /// records of a wanted class that did not read to their exact end
     unread: usize,
     /// walls that read to their end but have no straight level line or no side faces
     odd_walls: usize,
+    /// each set of design options and the option that is its main one
+    main_options: Vec<(i64, i64)>,
+    /// walls that belong to a design option: wall, option
+    wall_options: std::collections::HashMap<i64, i64>,
+    /// the project's phases of work: their numbers in order, and their names
+    phase_order: Vec<i64>,
+    phase_names: Vec<(i64, String)>,
+    /// how the project writes each kind of measure: measure, unit, the step it rounds to
+    rounding: Vec<(String, String, f64)>,
+    /// the kinds of view: family (the number the file gives it, 0 for area plans) and name
+    view_types: Vec<(i64, (i64, String))>,
+    /// the phase filters: name, and how new, existing, demolished and temporary things show
+    phase_filters: Vec<(i64, (String, Vec<i64>))>,
+    /// elevation markers: the kind of view they make and their arrows; and each arrow's view
+    elev_marks: Vec<(i64, (i64, Vec<i64>))>,
+    elev_arrows: Vec<(i64, i64)>,
+}
+
+/// The short name inside one of the file's long names for a measure or unit:
+/// "autodesk.spec.aec:area-2.0.0" gives "area".
+fn short_name(v: Option<&Val>) -> String {
+    let text = match v {
+        Some(Val::Rows(r)) if r.len() == 1 => r[0].iter().find_map(|(_, v)| if let Val::Text(t) = v { Some(t.as_str()) } else { None }).unwrap_or(""),
+        Some(Val::Text(t)) => t.as_str(),
+        _ => "",
+    };
+    let tail = text.rsplit(':').next().unwrap_or("");
+    tail.split('-').next().unwrap_or("").to_string()
 }
 
 /// A later copy of the same element replaces the earlier one.
@@ -1179,10 +1258,116 @@ impl Found {
             return;
         }
         if let Some((_, kind)) = w.views.iter().find(|v| v.0 == c) {
-            // views need only their own fields
-            match layout.own_fields(rec) {
-                Some(e) if e.int("m_id") == Some(rec.id) => self.view(&e, kind),
+            // views need their own fields and, for the phase they show, their typed-in
+            // values (setting -1012102 holds the phase's number)
+            match layout.own_and_first(rec, 5) {
+                Some(objs) if objs[0].int("m_id") == Some(rec.id) => {
+                    // (whole-number settings and settings that name another element)
+                    let mut sets: Vec<(i64, i64)> = vec![];
+                    for o in &objs[1..] {
+                        if let Some(Val::Rows(rows)) = o.get("m_paramSet") {
+                            for row in rows {
+                                let int = |n: &str| row.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                                if let (Some(id), Some(value)) = (int("m_paramId"), int("m_value")) {
+                                    sets.push((id, value));
+                                }
+                            }
+                        }
+                    }
+                    self.view(&objs[0], kind, &sets);
+                }
                 _ => self.unread += 1,
+            }
+            return;
+        }
+        if c == w.option_set {
+            // a set of design options names the one that counts as part of the building
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id)) {
+                keep(&mut self.main_options, rec.id, e.int("m_mainDesignOption").unwrap_or(-1));
+            }
+            return;
+        }
+        if c == w.units {
+            // the project's units: for each kind of measure the unit it is written in and
+            // the step it is rounded to (families carry units of their own: not these)
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId") == Some(-1)) {
+                if let Some(Val::Rows(pairs)) = e.part("m_units", "m_formatOptionsMap") {
+                    let get = |row: &'_ [(String, Val)], n: &str| -> Option<Val> { row.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()) };
+                    self.rounding = pairs
+                        .iter()
+                        .filter_map(|p| {
+                            let measure = short_name(get(p, "first").as_ref());
+                            let Some(Val::Rows(second)) = get(p, "second") else { return None };
+                            let how = second.first()?;
+                            let unit = short_name(get(how, "m_unitTypeId").as_ref());
+                            let Some(Val::Num(step)) = get(how, "m_accuracy") else { return None };
+                            Some((measure, unit, step)).filter(|x| !x.0.is_empty() && x.2.is_finite() && x.2 > 0.0)
+                        })
+                        .collect();
+                }
+            }
+            return;
+        }
+        if c == w.elev || c == w.elev_arrow {
+            // an elevation view gets its kind from the marker whose arrow made it
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.own(self.in_family)) {
+                if c == w.elev_arrow {
+                    if let Some(view) = e.int("m_dbViewId") {
+                        keep(&mut self.elev_arrows, rec.id, view);
+                    }
+                } else if let (Some(kind), Some(Val::Rows(rows))) = (e.int("m_symbolId"), e.get("m_arrowIds")) {
+                    let arrows = rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).filter(|i| *i > 0).collect();
+                    keep(&mut self.elev_marks, rec.id, (kind, arrows));
+                }
+            }
+            return;
+        }
+        if c == w.phase_filter {
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId") == Some(-1)) {
+                // how things of each standing show, kept right after the name and one yes/no
+                // byte: a count of seven, then seven whole numbers for none, past, existing,
+                // demolished, new, temporary and future (0 not shown, 1 as they are, 2 drawn
+                // differently); new, existing, demolished and temporary are kept
+                let name = e.text("m_name").unwrap_or("").to_string();
+                let key: Vec<u8> = name.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                let mut shows = vec![];
+                if let Some(at) = (!key.is_empty()).then(|| rec.data.windows(key.len()).position(|w| w == key.as_slice())).flatten() {
+                    let from = at + key.len() + 1;
+                    let word = |i: usize| rec.data.get(from + i * 4..from + i * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as i64);
+                    if word(0) == Some(7) {
+                        let all: Vec<i64> = (1..=7).filter_map(word).collect();
+                        if all.len() == 7 && all.iter().all(|x| (0..=2).contains(x)) {
+                            shows = vec![all[4], all[2], all[3], all[5]];
+                        }
+                    }
+                }
+                keep(&mut self.phase_filters, rec.id, (name, shows));
+            }
+            return;
+        }
+        if w.view_types.contains(&c) {
+            // a kind of view: its name, and which family of views it belongs to
+            let (objs, _) = layout.graph(rec);
+            if let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && (self.in_family || e.int("m_famId") == Some(-1))) {
+                if let Some(name) = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")).filter(|n| !n.is_empty()) {
+                    let family = if c == w.view_types[1] { 0 } else { e.int("m_systemFamilyIdx").unwrap_or(-1) };
+                    keep(&mut self.view_types, rec.id, (family, name.to_string()));
+                }
+            }
+            return;
+        }
+        if c == w.phase || c == w.all_phases {
+            // the phases of work: each one's name, and one record with their order
+            // (families loaded into the file carry phases of their own: those are not the project's)
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId") == Some(-1)) {
+                if c == w.phase {
+                    keep(&mut self.phase_names, rec.id, e.text("m_name").unwrap_or("").to_string());
+                } else if let Some(Val::Rows(rows)) = e.get("m_phaseIds") {
+                    self.phase_order = rows.iter().filter_map(|r| r.iter().find_map(|(k, v)| match v {
+                        Val::Int(i) if k == "m_id" => Some(*i),
+                        _ => None,
+                    })).collect();
+                }
             }
             return;
         }
@@ -1214,12 +1399,21 @@ impl Found {
                         }
                     }
                 }
-                keep(&mut self.wall_types, rec.id, RvtWallType { name: name.to_string(), width: layers.iter().sum(), layers });
+                keep(&mut self.wall_types, rec.id, RvtWallType { texts: crate::rvt_parts::texts(e, &objs), name: name.to_string(), width: layers.iter().sum(), layers });
             }
             return;
         }
         if !e.own(self.in_family) {
             return;
+        }
+        if c == w.wall || c == w.arc_wall {
+            // (a wall that was taken down is kept with the phase it went in: views decide
+            // whether it shows;) one inside a design option is kept until the end, when the
+            // main options are known
+            match e.int("m_designOptionId").filter(|o| *o > 0) {
+                Some(o) => self.wall_options.insert(rec.id, o),
+                None => self.wall_options.remove(&rec.id),
+            };
         }
         if c == w.level || c == w.grid {
             let Some(name) = e.text("m_text").filter(|n| !n.is_empty()) else { return };
@@ -1260,7 +1454,46 @@ impl Found {
             return;
         }
         if c == w.arc_wall {
-            self.curved_walls += 1;
+            // a curved wall: its line is an arc lying level; its bottom and top are the reach of
+            // its upright round side faces. It comes in as a run of short straight pieces.
+            let arc = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)).filter(|o| o.class == w.arc);
+            let read = arc.and_then(|a| Some((a.nums("m_endParams", 2)?, a.nums("m_center", 3)?, a.nums("m_xVec", 3)?, a.nums("m_yVec", 3)?, a.num("m_radius")?)));
+            let Some((ends, centre, x, y, radius)) = read else {
+                self.odd_walls += 1;
+                return;
+            };
+            let span = ends[1] - ends[0];
+            if x[2].abs() > 1e-9 || y[2].abs() > 1e-9 || !(radius > 1e-6) || !(span > 1e-6) || span > std::f64::consts::TAU + 1e-6 || centre.iter().chain([radius].iter()).any(|v| v.abs() > 1e7) {
+                self.odd_walls += 1;
+                return;
+            }
+            let (mut low, mut high) = (f64::MAX, f64::MIN);
+            for s in objs.iter().filter(|o| o.class == w.cyl) {
+                let (Some(env), Some(c0), Some(z)) = (s.nums("m_Envelope", 4), s.nums("m_center", 3), s.nums("m_zVec", 3)) else { continue };
+                if z[2].abs() > 1.0 - 1e-9 && env.iter().chain(c0.iter()).all(|v| v.abs() < 1e7) {
+                    for v in [env[1], env[3]] {
+                        low = low.min(c0[2] + z[2] * v);
+                        high = high.max(c0[2] + z[2] * v);
+                    }
+                }
+            }
+            if !(high > low) {
+                self.odd_walls += 1;
+                return;
+            }
+            let pieces = ((span / CURVED_WALL_STEP).ceil() as usize).clamp(1, 48);
+            let at = |i: usize| {
+                let t = ends[0] + span * i as f64 / pieces as f64;
+                [centre[0] + radius * (x[0] * t.cos() + y[0] * t.sin()), centre[1] + radius * (x[1] * t.cos() + y[1] * t.sin())]
+            };
+            self.walls.retain(|x| x.0 != rec.id);
+            for i in 0..pieces {
+                let wall = RvtWall { texts: crate::rvt_parts::texts(e, &objs), phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), from: at(i), to: at(i + 1), base_level: String::new(), top_level: String::new(), base: low, height: high - low, type_name: String::new(), flipped: e.flag("m_isFlipped") };
+                self.walls.push((rec.id, wall, e.int("m_assocLevelId").unwrap_or(-1), e.int("m_upToLevelId").unwrap_or(-1), e.int("m_WallAttributesId").unwrap_or(-1)));
+            }
+            if !self.curved_ids.contains(&rec.id) {
+                self.curved_ids.push(rec.id);
+            }
             return;
         }
         // a straight wall: its line is the curve its driver points at
@@ -1293,6 +1526,8 @@ impl Found {
             return;
         }
         let wall = RvtWall {
+            texts: crate::rvt_parts::texts(e, &objs),
+            phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1),
             from: [o[0] + d[0] * ends[0], o[1] + d[1] * ends[0]],
             to: [o[0] + d[0] * ends[1], o[1] + d[1] * ends[1]],
             base_level: String::new(),
@@ -1308,8 +1543,17 @@ impl Found {
             None => self.walls.push(item),
         }
     }
+}
 
-    pub fn view(&mut self, e: &Obj, kind: &str) {
+/// A curved wall comes in as straight pieces of at most this much of a turn each
+/// (BIMCraft's own choice: 7.5 degrees keeps the pieces within a hair of the true curve).
+const CURVED_WALL_STEP: f64 = std::f64::consts::PI / 24.0;
+
+impl Found {
+
+    pub fn view(&mut self, e: &Obj, kind: &str, sets: &[(i64, i64)]) {
+        let set = |n: i64| sets.iter().find(|s| s.0 == n).map(|s| s.1);
+        let phase_id = set(-1012102).unwrap_or(-1);
         if !e.own(self.in_family) {
             return;
         }
@@ -1332,7 +1576,7 @@ impl Found {
             _ => 0.0,
         };
         let v3 = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e7)).map(|v| [v[0], v[1], v[2]]);
-        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir") });
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string() });
     }
 }
 
@@ -1343,6 +1587,12 @@ impl Found {
 /// A straight wall. All lengths are in feet, as the file stores them.
 #[derive(Clone, Debug, Default)]
 pub struct RvtWall {
+    /// words kept with the wall, each under the number of its kind of value
+    pub texts: Vec<(i64, String)>,
+    /// the phase of work the wall was taken down in (the phase's own number in the file), -1 when it stands
+    pub gone_id: i64,
+    /// the phase of work the wall was made in (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
     /// the two ends of the wall's line on plan (x, y)
     pub from: [f64; 2],
     pub to: [f64; 2],
@@ -1361,6 +1611,8 @@ pub struct RvtWall {
 /// Curtain walls and stacked walls have no layers of their own: their width is 0.
 #[derive(Clone, Debug, Default)]
 pub struct RvtWallType {
+    /// words kept with the type, each under the number of its kind of value
+    pub texts: Vec<(i64, String)>,
     pub name: String,
     pub width: f64,
     pub layers: Vec<f64>,
@@ -1395,6 +1647,20 @@ pub struct RvtView {
     pub right: Option<[f64; 3]>,
     pub up: Option<[f64; 3]>,
     pub toward: Option<[f64; 3]>,
+    /// the phase of work the view shows (the phase's own number in the file), -1 for none
+    pub phase_id: i64,
+    /// the phase filter the view uses (its own number in the file), -1 for none
+    pub phase_filter_id: i64,
+    /// 1 coarse, 2 medium, 3 fine; 0 when the view has none
+    pub detail: i64,
+    /// 1 architectural, 2 structural, 4 mechanical, 8 electrical, 16 plumbing, 4095 coordination
+    pub discipline: i64,
+    /// the kind of view (its own number in the file), -1 for none
+    pub type_id: i64,
+    /// the view template the view follows, -1 for none
+    pub template_id: i64,
+    /// the title the view goes by on a sheet ("" when it uses its name)
+    pub title: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1443,6 +1709,21 @@ pub struct RvtFile {
     pub blocks: (usize, usize),
     /// plain-words notes on what could not be read
     pub notes: Vec<String>,
+    /// the main option of each set of design options: things in any other option are
+    /// alternatives and not part of the building
+    pub main_options: Vec<i64>,
+    /// how many walls were left out as parts of such alternatives
+    pub side_walls: usize,
+    /// the project's phases of work, earliest first: number and name
+    pub phases: Vec<(i64, String)>,
+    /// the kinds of view: number, family ("Floor Plan", "Section") and name
+    pub view_types: Vec<(i64, String, String)>,
+    /// the phase filters: number, name, and how new, existing, demolished and temporary
+    /// things show (0 as they are, 1 drawn differently, 2 not at all)
+    pub phase_filters: Vec<(i64, String, Vec<i64>)>,
+    /// how the project writes each kind of measure: the measure ("area", "length"), the
+    /// unit ("squareFeet") and the step it rounds to (1 for whole units, 0.01 for two decimals)
+    pub rounding: Vec<(String, String, f64)>,
 }
 
 pub fn utf16_text(b: &[u8]) -> String {
@@ -1690,9 +1971,16 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     }
     let level_name = |id: i64| found.levels.iter().find(|l| l.0 == id).map(|l| l.1.clone()).unwrap_or_default();
     let type_name = |id: i64| found.wall_types.iter().find(|t| t.0 == id).map(|t| t.1.name.clone()).unwrap_or_default();
+    f.main_options = found.main_options.iter().map(|m| m.1).collect();
+    f.rounding = std::mem::take(&mut found.rounding);
+    f.phases = found.phase_order.iter().filter_map(|id| found.phase_names.iter().find(|p| p.0 == *id).map(|p| (*id, p.1.clone()))).collect();
+    let side = |id: &i64| found.wall_options.get(id).map(|o| !f.main_options.contains(o)).unwrap_or(false);
+    f.side_walls = found.walls.iter().filter(|x| side(&x.0)).map(|x| x.0).collect::<std::collections::BTreeSet<i64>>().len();
+    found.curved_ids.retain(|id| !side(id));
     f.walls = found
         .walls
         .iter()
+        .filter(|x| !side(&x.0))
         .map(|(_, w, base, top, kind)| RvtWall { base_level: level_name(*base), top_level: level_name(*top), type_name: type_name(*kind), ..w.clone() })
         .collect();
     found.levels.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
@@ -1701,10 +1989,42 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
     f.wall_types = found.wall_types.into_iter().map(|t| t.1).collect();
     f.stair_types = found.stair_types.into_iter().map(|t| t.1).collect();
+    // (the families of views, as the original's lists of views name them)
+    f.view_types = found
+        .view_types
+        .into_iter()
+        .map(|(id, (family, name))| {
+            let family = match family {
+                0 => "Area Plan",
+                102 => "3D View",
+                103 => "Walkthrough",
+                104 => "Rendering",
+                105 => "Schedule",
+                107 => "Sheet",
+                108 => "Drafting View",
+                109 => "Floor Plan",
+                111 => "Ceiling Plan",
+                112 => "Section",
+                113 => "Detail View",
+                114 => "Elevation",
+                117 => "Legend",
+                120 => "Structural Plan",
+                _ => "",
+            };
+            (id, family.to_string(), name)
+        })
+        .collect();
+    f.phase_filters = found.phase_filters.into_iter().map(|(id, (name, shows))| (id, name, shows)).collect();
     f.views = found.views.into_iter().map(|v| v.1).collect();
+    for v in f.views.iter_mut().filter(|v| v.type_id <= 0) {
+        let arrow = found.elev_arrows.iter().find(|a| a.1 == v.id).map(|a| a.0);
+        if let Some(mark) = arrow.and_then(|a| found.elev_marks.iter().find(|m| m.1 .1.contains(&a))) {
+            v.type_id = mark.1 .0;
+        }
+    }
     f.sheets = found.sheets.into_iter().map(|s| s.1).collect();
-    if found.curved_walls > 0 {
-        f.notes.push(format!("{} curved walls were left out: only straight walls are read.", found.curved_walls));
+    if !found.curved_ids.is_empty() {
+        f.notes.push(format!("{} curved walls came in as runs of short straight pieces.", found.curved_ids.len()));
     }
     if found.curved_grids > 0 {
         f.notes.push(format!("{} curved grids were left out: only straight grids are read.", found.curved_grids));
@@ -1715,7 +2035,7 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     if found.unread > 0 {
         f.notes.push(format!("{} levels, grids, walls, types or views were left out because their records did not read cleanly.", found.unread));
     }
-    f.notes.push("Read: levels, straight grids, straight walls (line, bottom, height, type, levels), wall types, stair types, views and sheets. Not read: doors, windows, floors, roofs, ceilings, stairs, rooms, wall openings and profiles, materials and parameters.".into());
+    f.notes.push("Read: levels, straight grids, walls (line or arc, bottom, height, type, levels; curved ones as short straight pieces), wall types, stair types, views and sheets. Not read: doors, windows, floors, roofs, ceilings, stairs, rooms, wall openings and profiles, materials and parameters.".into());
     Ok(f)
 }
 
@@ -1771,7 +2091,7 @@ mod tests {
             for b in &mut copy[mid..mid + 4000] {
                 *b = b.wrapping_mul(31).wrapping_add(7);
             }
-            let p = dir.join(format!("atrium_rvt_test_{k}.rte"));
+            let p = dir.join(format!("bimcraft_rvt_test_{k}.rte"));
             if std::fs::write(&p, &copy).is_ok() {
                 let _ = read(&p);
                 let _ = std::fs::remove_file(&p);
@@ -1823,6 +2143,12 @@ mod tests {
         }
         let f = read(path).unwrap();
         assert_eq!(f.kind, "project");
+        // the project's units: areas are written in whole square feet (as its schedules show)
+        println!("rounding: {:?}", f.rounding.iter().filter(|r| ["area", "length", "volume", "angle"].contains(&r.0.as_str()) || r.0.to_lowercase().contains("watt") || r.0.to_lowercase().contains("power")).collect::<Vec<_>>());
+        println!("phase filters: {:?}", f.phase_filters);
+        println!("kinds of view: {:?}", f.view_types);
+        let area = f.rounding.iter().find(|r| r.0 == "area").expect("the rounding of areas");
+        assert_eq!((area.1.as_str(), area.2), ("squareFeet", 1.0));
         assert_eq!(f.blocks.0, f.blocks.1);
         // level names are unique and heights rise with the list
         let mut names: Vec<&str> = f.levels.iter().map(|l| l.0.as_str()).collect();
@@ -1842,6 +2168,9 @@ mod tests {
         // walls: every one has a type and a base level, and those tied to a top level end
         // within a storey of it
         assert!(f.walls.len() > 1000);
+        // 32 of the sample's 33 curved walls come in as runs of short straight pieces (one has
+        // no upright round sides to give its height)
+        assert!(f.notes.iter().any(|n| n.starts_with("32 curved walls came in")), "{:?}", f.notes);
         assert!(f.walls.iter().all(|w| !w.type_name.is_empty() && w.height > 0.0));
         let tied: Vec<_> = f.walls.iter().filter(|w| !w.top_level.is_empty() && !w.base_level.is_empty()).collect();
         assert!(tied.len() > 500);

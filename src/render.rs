@@ -2,7 +2,7 @@
 use crate::geom::*;
 use crate::model::*;
 use crate::units::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub enum Shape {
@@ -489,6 +489,10 @@ struct Ctx<'a> {
     pm: f64,
 }
 const BLACK: [u8; 3] = [0, 0, 0];
+/// The grey of existing things and the blue of temporary ones where a phase filter draws
+/// them differently (estimated).
+const PHASE_GREY: [u8; 3] = [127, 127, 127];
+const PHASE_BLUE: [u8; 3] = [0, 0, 255];
 /// The grey of parts shown from linked files.
 const LINKED: [u8; 3] = [165, 165, 165];
 impl<'a> Ctx<'a> {
@@ -523,7 +527,7 @@ fn visible(v: &View, hide: &Hide, e: &Element) -> bool {
     if !hide.isolate.is_empty() && !hide.isolate.contains(&e.id) {
         return false;
     }
-    if hide.temp_hide.contains(&e.id) {
+    if hide.temp_hide.contains(&e.id) || !v.in_phase(e) {
         return false;
     }
     hide.reveal || (!v.hidden_kinds.contains(&e.kind) && !v.hidden_elems.contains(&e.id))
@@ -640,6 +644,37 @@ pub fn view_prims(doc: &Doc, v: &View, hide: &Hide) -> Vec<Prim> {
         if matches!(v.kind, ViewKind::Plan | ViewKind::Ceiling | ViewKind::Elevation | ViewKind::Section | ViewKind::ThreeD) {
             let all = std::mem::take(&mut c.out);
             c.out = clip_prims(all, lo, hi);
+        }
+    }
+    // things a phase filter draws differently: existing ones thin and grey, demolished ones
+    // dashed, temporary ones dashed and blue
+    if v.phase != 0 && v.phase_shows().contains(&2) {
+        let looks: HashMap<Id, u8> = doc.elems.iter().filter_map(|e| Some((e.id, v.phase_look(e))).filter(|l| l.1 != 0)).collect();
+        if !looks.is_empty() {
+            for p in &mut c.out {
+                match looks.get(&p.id) {
+                    Some(1) => {
+                        p.color = PHASE_GREY;
+                        p.pen = p.pen.min(1);
+                        if let Some(f) = &mut p.fill {
+                            // (fills fade toward white)
+                            *f = [f[0] / 2 + 128, f[1] / 2 + 128, f[2] / 2 + 128, f[3]];
+                        }
+                    }
+                    Some(2) => {
+                        p.dash = true;
+                        p.pen = p.pen.min(1);
+                        p.fill = None;
+                    }
+                    Some(3) => {
+                        p.dash = true;
+                        p.color = PHASE_BLUE;
+                        p.pen = p.pen.min(1);
+                        p.fill = None;
+                    }
+                    _ => {}
+                }
+            }
         }
     }
     annotations(&mut c, hide);

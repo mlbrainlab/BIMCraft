@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds Atrium on Ubuntu (or another Debian-based Linux).
+# Builds BIMCraft on Ubuntu (or another Debian-based Linux).
 # Run from this folder:  sh build-ubuntu.sh
 # Needs Rust (https://rustup.rs). Asks for your password once to install the system packages.
 set -e
@@ -17,5 +17,5 @@ fi
 cargo build --release
 
 mkdir -p dist
-cp target/release/atrium dist/atrium
-echo "Done: $(pwd)/dist/atrium   (start it with ./dist/atrium)"
+cp target/release/bimcraft dist/bimcraft
+echo "Done: $(pwd)/dist/bimcraft   (start it with ./dist/bimcraft)"

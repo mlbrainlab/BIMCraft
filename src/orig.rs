@@ -1,4 +1,4 @@
-//! Turns what the reader (`rvt.rs`) found in one of the original program's files into an Atrium
+//! Turns what the reader (`rvt.rs`) found in one of the original program's files into a BIMCraft
 //! project, or into types added to the open project (for family files).
 
 use crate::geom::*;
@@ -6,12 +6,22 @@ use crate::model::*;
 use crate::rvt::{RvtFamily, RvtFile};
 use crate::rvt_mep::RvtRun;
 use crate::rvt_parts::Parts;
-use crate::rvt_sheets::{RvtInstance, RvtLink, Sheets};
+use crate::rvt_sheets::{RvtFilterValue, RvtInstance, RvtLink, Sheets};
 use crate::units::*;
 
 /// Millimetres or feet and inches? Judged from the scales of the file's own views
 /// (1:100, 1:50 ... against 1:96, 1:48 ...), then from its wall type widths.
 pub fn guess_units(f: &RvtFile) -> UnitSys {
+    // the file says which unit lengths are written in, when its units were read
+    if let Some(length) = f.rounding.iter().find(|r| r.0 == "length") {
+        let unit = length.1.to_lowercase();
+        if unit.contains("feet") || unit.contains("inch") {
+            return UnitSys::Imperial;
+        }
+        if unit.contains("meter") {
+            return UnitSys::Metric;
+        }
+    }
     let (mut metric, mut imperial) = (0, 0);
     for v in f.views.iter().filter(|v| !v.template && v.scale >= 1.0) {
         let s = v.scale.round() as i64;
@@ -58,7 +68,7 @@ pub struct Extras {
 fn read_linked(path: &std::path::Path) -> Option<(RvtFile, Parts)> {
     let mut parts = Parts::new();
     let f = crate::rvt::read_with(path, &mut |l, r| parts.take(l, r)).ok()?;
-    parts.finish();
+    parts.finish_with(&f.main_options);
     Some((f, parts))
 }
 
@@ -74,14 +84,21 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
         sheets.take(l, r);
         parts.take(l, r);
     })?;
-    mep.finish();
+    // things inside design options other than the main ones are alternatives, not part of
+    // the building: they are left out, as the original leaves them out of its views
+    let side = mep.finish_with(&f.main_options) + parts.finish_with(&f.main_options) + f.side_walls;
+    if side > 0 {
+        mep.notes.push(format!("{side} things that belong to design alternatives other than the main ones were left out."));
+    }
+    if parts.areas > 0 {
+        mep.notes.push(format!("{} areas of area plans and heating and cooling spaces were left out: BIMCraft has rooms only.", parts.areas));
+    }
     sheets.finish();
-    parts.finish();
     // a second look at the file, beside the reading of linked files: the true shapes of the
     // types that are placed, and of floors and roofs
     // (also: stairs, railings and wall trims, which are known by their shapes only, the
     // records those show inside themselves, and placed things that keep a shape of their own)
-    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).collect();
+    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.rooms.iter().map(|r| r.id)).collect();
     let styles = parts.styles.clone();
     let placed_ids: std::collections::HashSet<i64> = parts.instance_ids.iter().cloned().collect();
     let own = path.to_path_buf();
@@ -361,9 +378,20 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     let units = guess_units(f);
     let mut d = Doc::with_levels(units, &f.levels);
     d.info.name = name.to_string();
+    d.phases = f.phases.iter().take(255).map(|p| p.1.clone()).collect();
+    // areas are rounded the way the file says, when it writes them in the unit BIMCraft shows
+    let shown = if units == UnitSys::Imperial { "squareFeet" } else { "squareMeters" };
+    if let Some(area) = f.rounding.iter().find(|r| r.0 == "area" && r.1 == shown) {
+        d.area_step = area.2;
+    }
+    let phase_no = |id: i64| -> u8 { f.phases.iter().position(|p| p.0 == id).map(|i| (i + 1).min(255) as u8).unwrap_or(0) };
+    // the phase filters, and the one a view of the file uses
+    let as_filter = |p: &(i64, String, Vec<i64>)| -> Option<(String, [u8; 4])> { if p.2.len() == 4 { Some((p.1.clone(), [p.2[0] as u8, p.2[1] as u8, p.2[2] as u8, p.2[3] as u8])) } else { None } };
+    d.phase_filters = f.phase_filters.iter().filter_map(as_filter).collect();
+    let filter_of = |id: i64| -> Option<(String, [u8; 4])> { f.phase_filters.iter().find(|p| p.0 == id).and_then(as_filter) };
     let mut lines = vec![];
 
-    // types from the file go in front of Atrium's own, so they are the ones offered first
+    // types from the file go in front of BIMCraft's own, so they are the ones offered first
     let mut front: Vec<ElemType> = vec![];
     for t in &f.wall_types {
         let curtain = t.width <= 1e-6;
@@ -420,6 +448,18 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 e.d = 0.0;
             }
         }
+        // the words that came with the wall, then those of its type, and what its top is tied to
+        e.params = w.texts.clone();
+        if let Some(t) = f.wall_types.iter().find(|t| t.name == w.type_name) {
+            for x in &t.texts {
+                if !e.params.iter().any(|p| p.0 == x.0) {
+                    e.params.push(x.clone());
+                }
+            }
+        }
+        e.params.push((-1001103, if w.top_level.is_empty() { "Unconnected".to_string() } else { format!("Up to level: {}", w.top_level) }));
+        e.phase = phase_no(w.phase_id);
+        e.gone = phase_no(w.gone_id);
         d.elems.push(e);
         walls += 1;
     }
@@ -523,12 +563,18 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
 
     // floors, ceilings, roofs, rooms, doors, windows and other placed families of the file
     // itself, then the floors and roofs of the linked files
-    let got = add_parts(&mut d, f, &x.parts, None, &x.shapes);
+    // (of the values families give, those a schedule of the file shows are kept, and always
+    // thickness, fire rating, wattage, model and description)
+    let mut wanted: std::collections::BTreeSet<i64> = s.lists.iter().flat_map(|l| l.cols.iter().map(|c| c.value)).collect();
+    wanted.extend(FAMILY_VALUES.iter().map(|v| v.0));
+    let got = add_parts(&mut d, f, &x.parts, None, &x.shapes, &wanted);
     let mut n_linked_slabs = 0;
     for ((link, lf), found) in x.linked.iter().zip(&x.linked_parts) {
-        let c = add_parts(&mut d, lf, found, Some(link), &Default::default());
+        let c = add_parts(&mut d, lf, found, Some(link), &Default::default(), &Default::default());
         n_linked_slabs += c.floors + c.roofs;
     }
+    // numbers that came with elements are written out now that their measures are known
+    write_out_values(&mut d, &x.parts.defs);
 
     // the project's own details
     let detail = |id: i64| s.project.iter().find(|p| p.0 == id).map(|p| p.1.clone()).filter(|t| !t.is_empty());
@@ -559,7 +605,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             v.detail = detail;
         }
     }
-    // file view number -> (Atrium view, the point of that drawing where the file's view has its zero)
+    // file view number -> (BIMCraft view, the point of that drawing where the file's view has its zero)
     let mut made: Vec<(i64, Id, Option<P2>)> = vec![];
     let mut fresh: Vec<View> = vec![];
     let (mut any_plan, mut any_3d, mut any_elev) = (false, false, false);
@@ -585,7 +631,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 if len < 1e-6 {
                     continue;
                 }
-                // Atrium looks along the opposite of the file's "toward the eye" direction
+                // BIMCraft looks along the opposite of the file's "toward the eye" direction
                 let fwd = [-t[0] / len, -t[1] / len, -t[2] / len];
                 let pitch = (-fwd[2]).clamp(-1.0, 1.0).asin();
                 let yaw = if fwd[0].abs() + fwd[1].abs() < 1e-9 { 0.0 } else { fwd[1].atan2(fwd[0]) };
@@ -610,6 +656,44 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             }
             _ => continue,
         };
+        // what the file says about the drawing itself: how much detail it shows, and the
+        // words lists of views show (its kind as "family: type", discipline, title on a
+        // sheet, view template and phase filter)
+        if let Some(view) = fresh.last_mut() {
+            if (1..=3).contains(&v.detail) {
+                view.detail = (v.detail - 1) as u8;
+            }
+            if let Some(t) = f.view_types.iter().find(|t| t.0 == v.type_id) {
+                view.words.push((-1139998, format!("{}: {}", t.1, t.2)));
+            }
+            let discipline = match v.discipline {
+                1 => "Architectural",
+                2 => "Structural",
+                4 => "Mechanical",
+                8 => "Electrical",
+                16 => "Plumbing",
+                4095 => "Coordination",
+                _ => "",
+            };
+            if !discipline.is_empty() {
+                view.words.push((-1005163, discipline.to_string()));
+            }
+            if !v.title.is_empty() {
+                view.words.push((-1005114, v.title.clone()));
+            }
+            let template = f.views.iter().find(|t| t.template && t.id == v.template_id).map(|t| t.name.clone()).unwrap_or_else(|| "<None>".to_string());
+            view.words.push((-1005199, template));
+            if let Some(p) = f.phase_filters.iter().find(|p| p.0 == v.phase_filter_id) {
+                view.words.push((-1012103, p.1.clone()));
+            }
+        }
+        // the phase of work the drawing shows (a drafting view or legend shows none)
+        if kind != ViewKind::Drafting {
+            if let Some(view) = fresh.last_mut() {
+                view.phase = phase_no(v.phase_id);
+                view.phase_filter = filter_of(v.phase_filter_id);
+            }
+        }
         made.push((v.id, id, origin.filter(|_| straight).map(|o| project(proj, o))));
         // the box the drawing is cropped to
         if let Some(c) = s.crops.iter().find(|c| c.view_id == v.id).filter(|_| straight && kind != ViewKind::Drafting) {
@@ -646,8 +730,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         }
     }
     // the other schedules come in with their own name and columns when they list something
-    // Atrium keeps; the rows are filled from the project (the file does not keep them)
-    let (mut n_schedules, mut n_schedules_out) = (0, 0);
+    // BIMCraft keeps; the rows are filled from the project (the file does not keep them)
+    let (mut n_schedules, mut n_schedules_out, mut n_filters_out) = (0, 0, 0);
+    // which kinds of thing came with words under which numbers
+    let has_words: std::collections::HashSet<(Kind, i64)> = d.elems.iter().flat_map(|e| e.params.iter().map(move |p| (e.kind, p.0))).collect();
+    let view_words: std::collections::HashSet<i64> = d.views.iter().flat_map(|v| v.words.iter().map(|p| p.0)).collect();
     for sch in &s.lists {
         if lists.iter().any(|l| l.0 == sch.id) || sch.category == REVISIONS || sch.name.starts_with('<') {
             continue;
@@ -655,7 +742,6 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         if !f.views.iter().any(|v| v.id == sch.id && v.kind == "schedule") {
             continue;
         }
-        let cols: Vec<SchedCol> = sch.cols.iter().filter(|c| !c.2).map(|c| SchedCol { head: c.0.clone(), what: schedule_value(c.1).to_string() }).collect();
         let (kind, of) = match schedule_lists(sch.category) {
             Some(Listed::Kind(k)) => (Some(k), ""),
             Some(Listed::Other(of)) => (None, of),
@@ -664,15 +750,105 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 continue;
             }
         };
-        if cols.is_empty() {
+        // a column shows a value only where BIMCraft keeps it for the things listed; the
+        // others stay blank
+        let mut cols: Vec<SchedCol> = sch
+            .cols
+            .iter()
+            .map(|c| {
+                // (first the values BIMCraft keeps itself, then the words that came with the
+                // file under the column's own number)
+                let what = Some(schedule_value(c.value))
+                    .filter(|w| !w.is_empty() && schedule_keeps(kind, of, w))
+                    .map(|w| w.to_string())
+                    .or_else(|| kind.filter(|k| has_words.contains(&(*k, c.value))).map(|_| format!("#{}", c.value)))
+                    .or_else(|| Some(format!("#{}", c.value)).filter(|_| kind.is_none() && of == "views" && view_words.contains(&c.value)))
+                    .unwrap_or_default();
+                SchedCol { head: c.heading.clone(), what, hidden: c.hidden, total: c.totals }
+            })
+            .collect();
+        if cols.iter().all(|c| c.hidden) {
             n_schedules_out += 1;
             continue;
         }
-        // sorting names columns by their place among all columns: counted again without the hidden ones
-        let shown: Vec<usize> = sch.cols.iter().enumerate().filter(|(_, c)| !c.2).map(|(i, _)| i).collect();
-        let sort: Vec<usize> = sch.sort.iter().filter_map(|at| shown.iter().position(|i| i == at)).collect();
+        let mut sort: Vec<usize> = sch.sort.iter().map(|by| by.col).collect();
+        // a column without values cannot start groups: no heading or total rows for it
+        let mut group: Vec<u8> = sch.sort.iter().map(|by| if cols[by.col].what.is_empty() { 0 } else { (by.grouping & (2 | 4 | 16 | 32 | 64)) as u8 } | by.downwards as u8).collect();
+        // rows are shared by elements that agree in the sorted columns; where one of those
+        // is a value BIMCraft does not keep, the type stands in for it (estimated), so that
+        // different types do not fall into one row
+        if !sch.itemized && sort.iter().any(|c| cols[*c].what.is_empty()) && schedule_keeps(kind, of, "family and type") {
+            cols.push(SchedCol { head: String::new(), what: "family and type".to_string(), hidden: true, total: false });
+            sort.push(cols.len() - 1);
+            group.push(0);
+        }
+        // filters are kept where BIMCraft has the column's values and the way of comparing is
+        // one for words; a filter on a level names the level by its number in the file
+        let mut filters = vec![];
+        for by in &sch.filters {
+            let how = match by.how {
+                2 => "equal",
+                3 => "not equal",
+                8 => "contains",
+                9 => "not contains",
+                10 => "begins",
+                11 => "not begins",
+                12 => "ends",
+                13 => "not ends",
+                _ => "",
+            };
+            // (only on words BIMCraft has as the file had them)
+            let col = by.col.filter(|c| matches!(cols[*c].what.as_str(), "mark" | "type" | "family" | "family and type" | "level" | "name" | "number" | "scale" | "sheet number" | "sheet name" | "phase" | "detail") || cols[*c].what.starts_with('#'));
+            let text = match (&by.value, col.map(|c| cols[c].what.as_str())) {
+                (RvtFilterValue::Words(t), Some(_)) => Some(t.clone()),
+                // (a scale is compared as the whole number it is written as)
+                (RvtFilterValue::Whole(n), Some("scale")) => Some(n.to_string()),
+                (RvtFilterValue::Element(id), Some("level")) => f.level_ids.iter().position(|l| l == id).and_then(|i| f.levels.get(i)).map(|l| l.0.clone()),
+                _ => None,
+            };
+            match (col, text) {
+                (Some(col), Some(text)) if !how.is_empty() => filters.push(SchedFilter { col, how: how.to_string(), text }),
+                _ => n_filters_out += 1,
+            }
+        }
+        // titles above groups of columns: the heading rows the original last showed, less
+        // the columns' own headings (those rows count the shown columns only)
+        let heads: Vec<Vec<String>> = {
+            let shown: Vec<&SchedCol> = cols.iter().filter(|c| !c.hidden).collect();
+            sch.head_rows
+                .iter()
+                .map(|row| {
+                    let mut line = vec![String::new(); shown.len()];
+                    for (c, text) in row {
+                        if shown.get(*c).map(|col| col.head != *text).unwrap_or(false) {
+                            line[*c] = text.clone();
+                        }
+                    }
+                    line
+                })
+                .filter(|line| line.iter().any(|t| !t.is_empty()))
+                .collect()
+        };
         let id = d.new_id();
-        d.views.push(View { id, kind: ViewKind::Schedule, name: sch.name.clone(), scale: 1.0, sched_kind: kind, sched_of: of.to_string(), sched_cols: cols, sched_sort: sort, ..Default::default() });
+        d.views.push(View {
+            id,
+            kind: ViewKind::Schedule,
+            name: sch.name.clone(),
+            scale: 1.0,
+            sched_kind: kind,
+            sched_of: of.to_string(),
+            sched_cols: cols,
+            sched_sort: sort,
+            sched_group: group,
+            sched_fold: !sch.itemized,
+            sched_total: sch.grand_total.clone(),
+            sched_filters: filters,
+            sched_heads: heads,
+            phase: f.phases.iter().position(|p| p.0 == sch.phase_id).map(|i| (i + 1).min(255) as u8).unwrap_or(0),
+            // (a schedule is a view too: its phase filter is kept with it the same way)
+            phase_filter: f.views.iter().find(|v| v.id == sch.id).and_then(|v| filter_of(v.phase_filter_id)),
+            ..Default::default()
+        });
         lists.push((sch.id, id));
         n_schedules += 1;
     }
@@ -796,8 +972,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
     if n_schedules + n_schedules_out > 0 {
         lines.push(format!(
-            "Schedules: {} came in with their own names and columns; their rows are filled from what Atrium keeps (columns for values it does not keep stay blank, and the original's filters, grouping and totals are not applied). {} schedules of things Atrium does not list apart (areas, planting, parking and the like) were left out.",
-            n_schedules, n_schedules_out
+            "Schedules: {} came in with their own names, columns, sorting, group headings, totals and shared rows; their rows are filled from what BIMCraft keeps (columns for values it does not keep stay blank). {} of their filters could not be applied (they compare values BIMCraft does not keep), so those schedules list more than the original's. {} schedules of things BIMCraft does not list apart (areas, planting, parking and the like) were left out.",
+            n_schedules, n_filters_out, n_schedules_out
         ));
     }
     lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
@@ -880,6 +1056,8 @@ pub struct PartCounts {
     pub ceilings: usize,
     pub roofs: usize,
     pub rooms: usize,
+    /// rooms that came with their own outline
+    pub room_outlines: usize,
     pub doors: usize,
     pub windows: usize,
     pub others: usize,
@@ -900,7 +1078,7 @@ const LARGE_FILE: u64 = 96 << 20;
 const PANELS: i64 = -2000170;
 const MULLIONS: i64 = -2000171;
 
-/// The Atrium kind that stands for a category of the original (by its category number).
+/// The BIMCraft kind that stands for a category of the original (by its category number).
 /// Doors and windows are handled apart; fittings come in as short runs; None is left out.
 /// The category of the revision lists inside title blocks.
 const REVISIONS: i64 = -2006070;
@@ -911,7 +1089,7 @@ enum Listed {
     Other(&'static str),
 }
 
-/// What a schedule of a category lists in Atrium; none when Atrium keeps no such things
+/// What a schedule of a category lists in BIMCraft; none when BIMCraft keeps no such things
 /// apart (areas, planting, parking and the like).
 fn schedule_lists(cat: i64) -> Option<Listed> {
     Some(match cat {
@@ -937,8 +1115,24 @@ fn schedule_lists(cat: i64) -> Option<Listed> {
     })
 }
 
-/// Which of the values Atrium keeps a schedule column shows, by the number the file gives
-/// the value; empty for values Atrium does not keep. (The numbers were read off the columns
+/// Whether BIMCraft keeps a value, the way the file had it, for the things a schedule lists.
+fn schedule_keeps(kind: Option<Kind>, of: &str, what: &str) -> bool {
+    match (kind, of) {
+        (None, "sheets") => matches!(what, "number" | "name" | "count"),
+        (None, "levels") => matches!(what, "name" | "elevation" | "count"),
+        (None, "grids") => matches!(what, "name" | "length" | "count"),
+        (None, _) => matches!(what, "name" | "level" | "count" | "scale" | "sheet number" | "sheet name" | "phase" | "detail"),
+        (Some(Kind::Room), _) => matches!(what, "number" | "name" | "level" | "area" | "perimeter" | "count"),
+        (Some(Kind::Door | Kind::Window), _) => matches!(what, "head height" | "mark" |"width" | "height" | "type" | "family" | "family and type" | "level" | "count"),
+        (Some(Kind::Wall), _) => matches!(what, "type" | "family" | "family and type" | "width" | "height" | "length" | "area" | "level" | "count"),
+        // (floors, roofs and ceilings come in under BIMCraft's own type names)
+        (Some(Kind::Floor | Kind::Roof | Kind::Ceiling), _) => matches!(what, "level" | "area" | "perimeter" | "count"),
+        (Some(_), _) => matches!(what, "mark" | "type" | "family" | "family and type" | "level" | "count"),
+    }
+}
+
+/// Which of the values BIMCraft keeps a schedule column shows, by the number the file gives
+/// the value; empty for values BIMCraft does not keep. (The numbers were read off the columns
 /// of the Architectural sample's schedules, which still carry the original's own headings:
 /// Count, Type, Family, Family and Type, Level, Mark, Comments, Width, Height, Length, Name, Number, Area,
 /// Perimeter, Elevation.)
@@ -959,6 +1153,14 @@ fn schedule_value(param: i64) -> &'static str {
         -1006902 => "area",
         -1006917 => "perimeter",
         -1007102 => "elevation",
+        // (of a door or window: its top above its level)
+        -1001362 => "head height",
+        // (of views: the scale's number, the sheet a view is on, its phase and detail level)
+        -1005150 => "scale",
+        -1005206 => "sheet number",
+        -1005207 => "sheet name",
+        -1012102 => "phase",
+        -1011002 => "detail",
         _ => "",
     }
 }
@@ -986,9 +1188,188 @@ fn kind_of_category(cat: i64) -> Option<Kind> {
 /// Adds what `rvt_parts` found: floors, ceilings, roofs, rooms, doors and windows in the
 /// walls they belong to, and other placed families as boxes of their real size. For a
 /// linked file (`link` given) only floors and roofs are added, in grey.
-pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>) -> PartCounts {
+/// The outline of the bottom of a room's shape: the sides of its bottom faces that belong
+/// to one face only, joined end to end; of several rings the largest (the others are
+/// islands inside the room, such as columns).
+fn room_outline(s: &crate::rvt_shapes::RvtShape) -> (Vec<P2>, Vec<Vec<P2>>) {
+    let low = s.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2]).fold(f32::MAX, f32::min);
+    let key = |p: &[f32; 3]| ((p[0] as f64 * 200.0).round() as i64, (p[1] as f64 * 200.0).round() as i64);
+    let mut sides: std::collections::HashMap<((i64, i64), (i64, i64)), (usize, [f32; 3], [f32; 3])> = Default::default();
+    for f in s.faces.iter().filter(|f| f.pts.len() >= 3 && f.pts.iter().all(|p| (p[2] - low).abs() < 0.02)) {
+        for i in 0..f.pts.len() {
+            let (a, b) = (f.pts[i], f.pts[(i + 1) % f.pts.len()]);
+            let (ka, kb) = (key(&a), key(&b));
+            if ka == kb {
+                continue;
+            }
+            let k = if ka < kb { (ka, kb) } else { (kb, ka) };
+            sides.entry(k).or_insert((0, a, b)).0 += 1;
+        }
+    }
+    let mut open: Vec<([f32; 3], [f32; 3])> = sides.into_values().filter(|x| x.0 == 1).map(|x| (x.1, x.2)).collect();
+    let mut rings: Vec<Vec<P2>> = vec![];
+    while let Some((a, b)) = open.pop() {
+        let mut ring = vec![a, b];
+        let mut closed = false;
+        for _ in 0..10_000 {
+            let last = key(ring.last().unwrap());
+            if last == key(&ring[0]) {
+                ring.pop();
+                closed = true;
+                break;
+            }
+            let Some(i) = open.iter().position(|(p, q)| key(p) == last || key(q) == last) else { break };
+            let (p, q) = open.swap_remove(i);
+            ring.push(if key(&p) == last { q } else { p });
+        }
+        let pts: Vec<P2> = ring.iter().map(|p| p2(p[0] as f64, p[1] as f64)).collect();
+        if closed && pts.len() >= 3 {
+            rings.push(pts);
+        }
+    }
+    // the largest ring is the room's outline; rings inside it are islands
+    rings.sort_by(|a, b| poly_area(b).abs().partial_cmp(&poly_area(a).abs()).unwrap_or(std::cmp::Ordering::Equal));
+    let mut rings = rings.into_iter();
+    let Some(outer) = rings.next() else { return (vec![], vec![]) };
+    let holes = rings.filter(|h| pt_in_poly(h[0], &outer)).collect();
+    (outer, holes)
+}
+
+/// Sizes and ratings of families that are always kept, with the names the properties panel
+/// gives them where no schedule of the file names them.
+pub const FAMILY_VALUES: [(i64, &str); 5] = [(-1001302, "Thickness"), (-1001206, "Fire Rating"), (-1150103, "Wattage"), (-1010109, "Model"), (-1010103, "Description")];
+
+/// What a typed-in number measures, by the number the original gives the value itself
+/// (only values whose headings were seen in the sample's schedules): "length", "power",
+/// "yes/no"; empty when not known.
+fn known_measure(param: i64) -> &'static str {
+    match param {
+        // head height and sill height of windows and doors, thickness of a door
+        -1001362 | -1001360 | -1001302 => "length",
+        // a wall's base offset (heading seen), and its top offset and height of its own
+        // (the two numbers next to it, estimated)
+        -1001108 | -1001109 | -1001105 => "length",
+        // wattage of a light
+        -1150103 => "power",
+        // a level is a building story, is structural
+        -1007111 | -1007112 => "yes/no",
+        _ => "",
+    }
+}
+
+/// What a number measures: by the project's own definition of the value, or the table above.
+fn measure_of(id: i64, defs: &std::collections::BTreeMap<i64, (String, String)>) -> &'static str {
+    let Some((_, long)) = defs.get(&id) else { return known_measure(id) };
+    let tail = long.rsplit(':').next().unwrap_or("");
+    match tail.split('-').next().unwrap_or("") {
+        "length" => "length",
+        "area" => "area",
+        "volume" => "volume",
+        "number" => "number",
+        "spec.bool" => "yes/no",
+        "spec.int64" | "spec.int" => "whole",
+        "wattage" => "power",
+        _ => "",
+    }
+}
+
+/// Writes out the numbers and whole numbers that came with elements (kept marked until
+/// here): each the way its kind of measure is written; a number whose measure is not known
+/// is dropped rather than shown in the wrong unit.
+fn write_out_values(d: &mut Doc, defs: &std::collections::BTreeMap<i64, (String, String)>) {
+    let units = d.units;
+    let area_step = d.area_step;
+    let study = std::env::var("BIMCRAFT_STUDY_VALUES").is_ok();
+    let mut seen: std::collections::BTreeMap<(String, i64, char), (usize, String)> = Default::default();
+    for e in &mut d.elems {
+        if !e.params.iter().any(|p| p.1.starts_with('\u{1}')) {
+            continue;
+        }
+        let kind = e.kind;
+        let mut out = Vec::with_capacity(e.params.len());
+        for (id, raw) in e.params.drain(..) {
+            let Some(rest) = raw.strip_prefix('\u{1}') else {
+                out.push((id, raw));
+                continue;
+            };
+            let (mark, value) = rest.split_at(1);
+            if study {
+                let s = seen.entry((format!("{:?}", kind), id, mark.chars().next().unwrap_or('?'))).or_insert((0, value.to_string()));
+                s.0 += 1;
+            }
+            // what it measures: the project's own definition, or the table above
+            let measure = measure_of(id, defs);
+            let words = match (mark, measure) {
+                ("n", "length") => value.parse::<f64>().ok().map(|x| fmt_len(x, units)),
+                ("n", "area") => value.parse::<f64>().ok().map(|x| if area_step > 0.0 { fmt_area_step(x, units, area_step) } else { fmt_area(x, units) }),
+                ("n", "volume") => value.parse::<f64>().ok().map(|x| fmt_vol(x, units)),
+                ("n", "number") => value.parse::<f64>().ok().map(|x| format!("{}", (x * 1000.0).round() / 1000.0)),
+                // (the file keeps power in its own units: one watt is 10.7639 of them)
+                ("n", "power") => value.parse::<f64>().ok().map(|x| format!("{} W", (x / 10.763910416709722).round())),
+                ("i", "yes/no") => value.parse::<i64>().ok().map(|x| if x != 0 { "Yes".to_string() } else { "No".to_string() }),
+                ("i", "whole") => Some(value.to_string()),
+                _ => None,
+            };
+            if let Some(w) = words {
+                if !out.iter().any(|p: &(i64, String)| p.0 == id) {
+                    out.push((id, w));
+                }
+            }
+        }
+        e.params = out;
+    }
+    if study {
+        for ((kind, id, mark), (n, sample)) in &seen {
+            println!("VALUE {kind} {id} {mark} x{n} e.g. {sample} {:?}", defs.get(id));
+        }
+    }
+}
+
+/// Brings in what `rvt_parts` found. `wanted`: the numbers of the family values worth keeping
+/// (sizes, ratings ...): a family has dozens that only steer its own shape.
+pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, wanted: &std::collections::BTreeSet<i64>) -> PartCounts {
     let mut defs: std::collections::BTreeMap<u64, ShapeDef> = Default::default();
     let mut n = PartCounts::default();
+    // the phase of work a thing was made in: its place in the project's list, from 1
+    // (a linked file's phases are its own and are not carried over)
+    // the words that came with a placed thing, then those of its type
+    let words = |i: &crate::rvt_parts::RvtInst| -> Vec<(i64, String)> {
+        let mut v = i.texts.clone();
+        // (a value of its family comes as words, or marked as a number or a whole number
+        // when its measure is known; one without words or a known measure is left out)
+        let of_family = |v: &mut Vec<(i64, String)>, values: &[crate::rvt_parts::RvtValue]| {
+            for x in values.iter().filter(|x| wanted.contains(&x.id)) {
+                if v.iter().any(|p| p.0 == x.id) {
+                    continue;
+                }
+                if !x.words.is_empty() {
+                    v.push((x.id, x.words.clone()));
+                    continue;
+                }
+                match measure_of(x.id, &parts.defs) {
+                    "" => {}
+                    "yes/no" | "whole" => v.push((x.id, format!("\u{1}i{}", x.whole))),
+                    _ => v.push((x.id, format!("\u{1}n{}", x.number))),
+                }
+            }
+        };
+        of_family(&mut v, &i.values);
+        if let Some(s) = parts.symbols.get(&i.symbol_id) {
+            for t in &s.texts {
+                if !v.iter().any(|x| x.0 == t.0) {
+                    v.push(t.clone());
+                }
+            }
+            of_family(&mut v, &s.values);
+        }
+        v
+    };
+    let phase = |id: i64| -> u8 {
+        if link.is_some() {
+            return 0;
+        }
+        f.phases.iter().position(|p| p.0 == id).map(|i| (i + 1).min(255) as u8).unwrap_or(0)
+    };
     if d.levels.is_empty() {
         return n;
     }
@@ -1045,6 +1426,8 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.comments = l.name.clone();
         }
         n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None, false) as usize;
+        e.phase = phase(s.phase_id);
+        e.gone = phase(s.gone_id);
         d.elems.push(e);
         match kind {
             Kind::Floor => n.floors += 1,
@@ -1068,6 +1451,24 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         }
         if !r.number.is_empty() {
             e.mark = r.number.clone();
+        }
+        e.params = r.texts.clone();
+        // the room's height and limits, written out under the numbers schedules name them by
+        e.params.push((-1006920, fmt_len(r.height, d.units)));
+        if let Some(i) = f.level_ids.iter().position(|l| *l == r.upper_level_id) {
+            e.params.push((-1006922, f.levels[i].0.clone()));
+        }
+        e.params.push((-1006924, fmt_len(r.upper_offset, d.units)));
+        e.params.push((-1006925, fmt_len(r.lower_offset, d.units)));
+        e.phase = phase(r.phase_id);
+        // the room's own shape is kept in the file: the outline of its bottom is its boundary
+        if link.is_none() {
+            if let Some(s) = shapes.get(&r.id) {
+                (e.outline, e.holes) = room_outline(s);
+                if e.outline.len() >= 3 {
+                    n.room_outlines += 1;
+                }
+            }
         }
         d.elems.push(e);
         n.rooms += 1;
@@ -1135,6 +1536,13 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.pts = vec![p2(t, 0.0)];
             e.w = w;
             e.h = h;
+            // the size its family states (the placed one's own first, then its type's): the
+            // hole in the wall is usually larger by the frame around it
+            let stated = |id: i64, hole: f64| -> f64 {
+                let of = |v: &[crate::rvt_parts::RvtValue]| v.iter().find(|x| x.id == id).map(|x| x.number).filter(|x| *x > 0.3);
+                of(&i.values).or_else(|| known.and_then(|s| of(&s.values))).map(|x| hole - x).filter(|x| x.abs() > 1e-6 && x.abs() < 1.5).unwrap_or(0.0)
+            };
+            e.frame = [stated(-1001301, w), stated(-1001300, h)];
             let above = zb - d.elev(wall_level);
             if kind == Kind::Door {
                 e.off = above;
@@ -1142,12 +1550,22 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 e.off = 0.0;
                 e.d = above;
             }
-            if !i.mark.is_empty() {
-                e.mark = i.mark.clone();
-            }
+            // (the mark is the one the file gives; a door without one has none, as in the original)
+            e.mark = i.mark.clone();
             e.comments = family.to_string();
             e.family = family.to_string();
+            // its own type, by the name the file gives it (the family's name where the
+            // type's own could not be read)
+            if let Some(name) = known.map(|s| s.name.as_str()).filter(|n| !n.is_empty()).or(Some(family).filter(|n| !n.is_empty())) {
+                if d.find_type(kind, name).is_none() && !new_types.iter().any(|t| t.kind == kind && t.name == name) {
+                    new_types.push(ElemType { kind, name: name.to_string(), w, h, d: e.d, material: String::new() });
+                }
+                e.ty = name.to_string();
+            }
             n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), false) as usize;
+            e.params = words(i);
+            e.phase = phase(i.phase_id);
+            e.gone = phase(i.gone_id);
             d.elems.push(e);
             if kind == Kind::Door {
                 n.doors += 1;
@@ -1244,6 +1662,9 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 n.mullions += 1;
             }
         }
+        e.params = words(i);
+        e.phase = phase(i.phase_id);
+        e.gone = phase(i.gone_id);
         d.elems.push(e);
         n.others += 1;
     }
@@ -1318,6 +1739,8 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             "railing" => n.railings += 1,
             _ => n.trims += 1,
         }
+        e.phase = phase(o.phase_id);
+        e.gone = phase(o.gone_id);
         d.elems.push(e);
     }
     d.types.append(&mut new_types);
