@@ -125,6 +125,10 @@ pub struct RvtSchedule {
     /// one row for every element; when off, elements that agree in all the sorted columns
     /// share a row
     pub itemized: bool,
+    /// the area scheme whose areas it lists, -1 for none
+    pub scheme_id: i64,
+    /// a row for each material of each element rather than for the element itself
+    pub by_material: bool,
     /// a last row for the whole schedule: its title ("" for none) and whether it counts
     pub grand_total: Option<(String, bool)>,
     /// how many rows the body of the table had when the original last showed it (headings
@@ -167,6 +171,16 @@ pub struct RvtScheduleFilter {
     pub value: RvtFilterValue,
 }
 
+/// A boundary line of an area plan. It runs along the middle of its wall; `shifts` says how
+/// far to its right each stretch of it counts (from, to as parts of its length, then feet).
+#[derive(Debug, Clone)]
+pub struct RvtAreaLine {
+    pub scheme_id: i64,
+    pub level_id: i64,
+    pub pts: Vec<[f64; 2]>,
+    pub shifts: Vec<[f64; 3]>,
+}
+
 #[derive(Debug, Clone)]
 pub enum RvtFilterValue {
     Words(String),
@@ -184,6 +198,9 @@ pub struct Sheets {
     pub placed: Vec<RvtPlaced>,
     pub notes: Vec<RvtNote>,
     pub lines: Vec<RvtLine>,
+    /// the boundary lines of area plans
+    pub area_lines: Vec<RvtAreaLine>,
+    found_area_lines: BTreeMap<i64, RvtAreaLine>,
     pub pictures: Vec<RvtPicture>,
     /// stored pictures: id, name and the picture file's bytes (a TIFF file)
     pub pixels: Vec<(i64, String, Vec<u8>)>,
@@ -607,7 +624,7 @@ impl Sheets {
                     println!("   section {:?}: {} rows, {} columns; words {}", sec.int("m_index"), rows, sec.links.iter().filter(|(n, _)| n == "m_cols").count(), if sec.int("m_index") == Some(1) { texts.join(" ") } else { String::new() });
                 }
             }
-            self.found_lists.insert(rec.id, RvtSchedule { id: rec.id, name: name.to_string(), category, cols, sort, filters, itemized, grand_total, shown_rows, phase_id, head_rows });
+            self.found_lists.insert(rec.id, RvtSchedule { id: rec.id, name: name.to_string(), category, cols, sort, filters, itemized, by_material: schema.flag("m_bMaterialSchedule"), scheme_id: schema.int("m_areaSchemeId").unwrap_or(-1), grand_total, shown_rows, phase_id, head_rows });
             return;
         }
         if e.int("m_id") != Some(rec.id) || !e.own(true) {
@@ -651,7 +668,8 @@ impl Sheets {
             };
             self.found_notes.insert(rec.id, RvtNote { view_id, family_id, at, along, box_height: size("m_height"), box_width: size("m_lineWidth").max(size("m_maxWidth")), points, text, align, flags: e.int("m_flags").unwrap_or(0), label: k == c.label });
         } else if k == c.curve {
-            if view_id <= 0 {
+            let scheme = e.int("m_areaSchemeId").filter(|s| *s > 0 && family_id == -1);
+            if view_id <= 0 && scheme.is_none() {
                 return;
             }
             let Some(curve) = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)) else { return };
@@ -659,7 +677,7 @@ impl Sheets {
                 Some(Val::Int(i)) => *i,
                 _ => -1,
             };
-            if self.invisible.is_some() && self.invisible == Some(style) {
+            if scheme.is_none() && self.invisible.is_some() && self.invisible == Some(style) {
                 // a line in the style that is never drawn
                 self.found_lines.insert(rec.id, None);
                 return;
@@ -679,7 +697,24 @@ impl Sheets {
             } else {
                 return;
             }
-            if pts.iter().all(|p| sane(p, 100_000.0)) {
+            if let Some(scheme) = scheme {
+                if pts.iter().all(|p| sane(p, 100_000.0)) {
+                    let mut shifts = vec![];
+                    for o in &objs {
+                        if let Some(Val::Rows(rows)) = o.get("m_schemeSegments") {
+                            for row in rows.iter().take(100) {
+                                let num = |n: &str| row.iter().find_map(|(k, v)| if let (true, Val::Num(x)) = (k == n, v) { Some(*x) } else { None });
+                                if let (Some(a), Some(b), Some(by)) = (num("m_startParam"), num("m_endParam"), num("m_offset")) {
+                                    if b > a && by.abs() < 10.0 {
+                                        shifts.push([a, b, by]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    self.found_area_lines.insert(rec.id, RvtAreaLine { scheme_id: scheme, level_id: e.int("m_assocLevelId").unwrap_or(-1), pts, shifts });
+                }
+            } else if pts.iter().all(|p| sane(p, 100_000.0)) {
                 self.found_lines.insert(rec.id, Some(RvtLine { view_id, family_id, pts }));
             }
         } else if k == c.picture {
@@ -744,6 +779,7 @@ impl Sheets {
         self.placed = std::mem::take(&mut self.found_placed).into_values().collect();
         self.notes = std::mem::take(&mut self.found_notes).into_values().collect();
         self.lines = std::mem::take(&mut self.found_lines).into_values().flatten().collect();
+        self.area_lines = std::mem::take(&mut self.found_area_lines).into_values().collect();
         self.schedules = std::mem::take(&mut self.found_schedules).into_values().collect();
         self.lists = std::mem::take(&mut self.found_lists).into_values().collect();
         self.crops = std::mem::take(&mut self.found_crops).into_values().flatten().collect();

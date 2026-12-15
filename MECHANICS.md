@@ -179,11 +179,11 @@ with split ground levels show whole.
 
 Not read: numbers and yes/no values typed in for elements, the typed-in words of walls,
 floors and roofs,
-areas and spaces, schedules of areas, planting, parking and other things BIMCraft does not list apart, faces ruled between
+schedules of revisions, typed-in lists and seating, the type of an area, faces ruled between
 curves of the "control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
 at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
-curved grids, materials, parameters. Writing these files is not built.
+curved grids. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
 In-Place") and which Architecture buttons carry an arrow were read from the person's
@@ -304,8 +304,8 @@ test `original_files_open_as_projects`.
   plumbing -2001160, mechanical equipment, air terminals, electrical equipment and
   fixtures, sprinklers, sheets -2003100, levels -2000240, grids -2000220, views
   -2000279. Revision lists inside title blocks (-2006070, 72 of the 120) are skipped.
-  On the sample 22 schedules come in and the rest (areas, planting, parking, spaces,
-  panels and the like) are left out and counted in the summary.
+  (Turn 24 added areas, spaces, groups, planting, parking, curtain panels, entourage and
+  lists of every category; what is still left out is counted in the summary.)
 - Estimated (turn 17, replaced in turn 18 by the rules below): rows one per element,
   sorted upwards.
 
@@ -532,6 +532,46 @@ cells are not):
 - Frame type, head, jamb, sill and the glazing columns of the sample's schedules stay
   blank because no door or window has anything typed in there.
 - A light without a stated wattage stays blank (178 of the sample's 471).
+
+### Areas, groups, materials, levels, grids and sheets in schedules (turn 24)
+
+Worked out from the bytes of the original's Architectural sample and compared with the
+tables the original last showed, kept in the same file; checked by the test
+`original_files_open_as_projects`.
+
+- Area boundary lines are lines that name an area scheme and a level. Each is kept as
+  stretches with a start, an end and a shift; the stretch counts where it lies after being
+  moved by the shift to the right of its direction (onto the face of its wall, say).
+- An area has no size of its own in the file: it is what the moved lines close in around
+  its point, less what is closed in apart inside it. Against the original's tables: 14 of 14
+  gross areas listed, 7 within 1 SF and the others up to 7 in 100 off (11,693 against 11,647
+  SF on Level 3; 1,411 against 1,512 SF outdoors); 87 of 87 rentable areas, all within 7 SF.
+- Estimated: ends up to 1.6 ft apart, and more where a line was moved further, are drawn out
+  or joined; an end that meets no line by being drawn out goes straight to the nearest one.
+- Spaces are the heating and cooling twins of rooms and take their size from their own shape.
+- A placed group names its type in its list of cells. Its type holds the name and the type
+  mark. Groups that belong to a view group only drawings and are not listed. A copy in a row
+  of copies belongs to the design alternative its row belongs to: without those of the other
+  alternatives 107 remain, the original's own total, with the same number on every level.
+  "Origin Level Offset" is -1133501 and "Type Mark" -1001405.
+- Levels are sorted by their height, not by their name (the original's tables run Parking,
+  L1, M1, L2 ... R2, and R1, Block 39 - Parapet, R2).
+- Schedules by material give one row for each thing and each material of its type's layers
+  (the sample's "Green Roof Materials": 36 rows, the same). The height of a floor's top is
+  kept in the file as it stands.
+- Levels and grids name a type, and levels a scope box and whether they are a storey. The
+  words "Project Base Point", "Survey Point" and "Default" (story above) are estimated.
+- Sheets name their collection and their date of issue; a sheet can be kept out of lists.
+- A varied twin of a family type has no name or values of its own and names the type that
+  does. This is how planting (117), parking (18 of type P90) and solar panels (29 of 582 SF
+  in all per bay, 2,286 SF in total) list as in the original.
+- A curtain panel's width and height are its own, not those of the box around it. All panels
+  together come to 535 where the original's table last showed 528.
+- A door's "from" room is estimated: the one on the side away from the way it faces,
+  swapped where the file says so. Entourage without a size stands as a box of 18 x 12 inches
+  with its own height (estimated).
+- Not agreeing: "WV_Sheet List" gives 67 sheets where the original's table last showed 48;
+  its parking table also lists 43 spaces in a group "Project" of which the file holds none.
 
 ### Name, icon and project files (turn 23)
 

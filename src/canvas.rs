@@ -525,7 +525,7 @@ impl App {
                         self.push_undo();
                         let name = self.next_grid_name();
                         let id = self.doc.new_id();
-                        self.doc.grids.push(Grid { id, name, a, b });
+                        self.doc.grids.push(Grid { id, name, a, b, words: vec![] });
                     }
                     self.pts.clear();
                 }

@@ -232,3 +232,128 @@ pub fn convex_overlap(a: &[P2], b: &[P2], tol: f64) -> bool {
     }
     true
 }
+
+/// The regions a set of lines closes in, each anticlockwise. Every line has a half width: the
+/// edges of a region are moved inwards by it (a wall is as thick as twice that; 0 for a bare line).
+pub fn enclosed(segs: &[(P2, P2, f64)]) -> Vec<Vec<P2>> {
+    enclosed_within(segs, None)
+}
+
+/// The same; `reach` says how far each line may be drawn out beyond its two ends to meet
+/// another (without it: to the far side of the other line's thickness).
+pub fn enclosed_within(segs: &[(P2, P2, f64)], reach: Option<&[[f64; 2]]>) -> Vec<Vec<P2>> {
+    use std::collections::{HashMap, HashSet};
+    let n = segs.len();
+    let mut cuts: Vec<Vec<P2>> = segs.iter().map(|s| vec![s.0, s.1]).collect();
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b, hi) = segs[i];
+            let (c, d, hj) = segs[j];
+            if let Some((x, t, u)) = line_isect(a, b, c, d) {
+                let (ri, rj) = reach.map(|r| (r[i], r[j])).unwrap_or(([hj + 0.1; 2], [hi + 0.1; 2]));
+                let (li, lj) = (a.dist(b), c.dist(d));
+                if t >= -ri[0] / li && t <= 1.0 + ri[1] / li && u >= -rj[0] / lj && u <= 1.0 + rj[1] / lj {
+                    cuts[i].push(x);
+                    cuts[j].push(x);
+                }
+            }
+        }
+    }
+    if reach.is_some() {
+        // lines that lie on each other are cut at each other's ends
+        for i in 0..n {
+            for j in 0..n {
+                for p in [segs[j].0, segs[j].1] {
+                    if i != j && seg_dist(p, segs[i].0, segs[i].1) < 1e-3 {
+                        cuts[i].push(p);
+                    }
+                }
+            }
+        }
+    }
+    let mut nodes: Vec<P2> = vec![];
+    let mut index: HashMap<(i64, i64), usize> = HashMap::new();
+    let mut adj: Vec<Vec<(usize, f64)>> = vec![];
+    let mut node = |p: P2, nodes: &mut Vec<P2>, adj: &mut Vec<Vec<(usize, f64)>>| -> usize {
+        let key = ((p.x * 500.0).round() as i64, (p.y * 500.0).round() as i64);
+        *index.entry(key).or_insert_with(|| {
+            nodes.push(p);
+            adj.push(vec![]);
+            nodes.len() - 1
+        })
+    };
+    for (i, c) in cuts.iter_mut().enumerate() {
+        let (a, b, hw) = segs[i];
+        let dir = (b - a).norm();
+        c.sort_by(|p, q| (*p - a).dot(dir).partial_cmp(&(*q - a).dot(dir)).unwrap());
+        let ids: Vec<usize> = c.iter().map(|p| node(*p, &mut nodes, &mut adj)).collect();
+        for w in ids.windows(2) {
+            if w[0] != w[1] && !adj[w[0]].iter().any(|x| x.0 == w[1]) {
+                adj[w[0]].push((w[1], hw));
+                adj[w[1]].push((w[0], hw));
+            }
+        }
+    }
+    // drop dangling ends
+    loop {
+        let Some(k) = (0..adj.len()).find(|&k| adj[k].len() == 1) else { break };
+        let o = adj[k][0].0;
+        adj[k].clear();
+        adj[o].retain(|x| x.0 != k);
+    }
+    for k in 0..adj.len() {
+        let c = nodes[k];
+        adj[k].sort_by(|a, b| (nodes[a.0] - c).angle().partial_cmp(&(nodes[b.0] - c).angle()).unwrap());
+    }
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut faces = vec![];
+    for u0 in 0..adj.len() {
+        for k in 0..adj[u0].len() {
+            let v0 = adj[u0][k].0;
+            if seen.contains(&(u0, v0)) {
+                continue;
+            }
+            let (mut u, mut v) = (u0, v0);
+            let mut pts = vec![];
+            let mut hws = vec![];
+            let mut guard = 0;
+            loop {
+                seen.insert((u, v));
+                pts.push(nodes[u]);
+                hws.push(adj[u].iter().find(|x| x.0 == v).map(|x| x.1).unwrap_or(0.0));
+                let Some(idx) = adj[v].iter().position(|x| x.0 == u) else { break };
+                let nx = adj[v][(idx + adj[v].len() - 1) % adj[v].len()].0;
+                u = v;
+                v = nx;
+                guard += 1;
+                if (u == u0 && v == v0) || guard > 5000 {
+                    break;
+                }
+            }
+            if pts.len() >= 3 && poly_area(&pts) > 1e-4 {
+                // move every edge inwards by half its wall's thickness
+                let m = pts.len();
+                let lines: Vec<(P2, P2)> = (0..m)
+                    .map(|i| {
+                        let d = (pts[(i + 1) % m] - pts[i]).norm();
+                        let o = d.perp() * hws[i];
+                        (pts[i] + o, pts[(i + 1) % m] + o)
+                    })
+                    .collect();
+                let inset: Vec<P2> = (0..m)
+                    .map(|i| {
+                        let (a, b) = lines[(i + m - 1) % m];
+                        let (c, d) = lines[i];
+                        line_isect(a, b, c, d).map(|x| x.0).unwrap_or(c)
+                    })
+                    .collect();
+                if poly_area(&inset) > 1e-4 {
+                    faces.push(inset);
+                } else {
+                    faces.push(pts);
+                }
+            }
+        }
+    }
+    faces
+}

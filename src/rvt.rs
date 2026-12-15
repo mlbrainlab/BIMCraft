@@ -1154,6 +1154,10 @@ struct Wanted {
     phase_filter: u16,
     elev: u16,
     elev_arrow: u16,
+    /// the types of levels and of grids, scope boxes, and the collections sheets are sorted into
+    datum_types: [u16; 2],
+    scope_box: u16,
+    collection: u16,
     views: [(u16, &'static str); 8],
 }
 
@@ -1179,6 +1183,9 @@ impl Wanted {
             phase_filter: l.number("PhaseFilterElem"),
             elev: l.number("InteriorElev"),
             elev_arrow: l.number("InteriorElevArrow"),
+            datum_types: [l.number("LevelAttributes"), l.number("GridAttributes")],
+            scope_box: l.number("VolumeOfInterest"),
+            collection: l.number("SheetCollection"),
             views: [
                 (l.number("DBViewPlan"), "plan"),
                 (l.number("DBViewSection"), "section or elevation"),
@@ -1229,6 +1236,13 @@ struct Found {
     /// elevation markers: the kind of view they make and their arrows; and each arrow's view
     elev_marks: Vec<(i64, (i64, Vec<i64>))>,
     elev_arrows: Vec<(i64, i64)>,
+    /// types of levels and grids: name, and for levels what their heights are measured from
+    datum_types: Vec<(i64, (String, i64))>,
+    scope_boxes: Vec<(i64, String)>,
+    collections: Vec<(i64, String)>,
+    /// what levels and grids say about themselves: type, scope box, level above, structural,
+    /// building story (the last three only for levels)
+    datums: Vec<(i64, [i64; 5])>,
 }
 
 /// The short name inside one of the file's long names for a measure or unit:
@@ -1241,6 +1255,15 @@ fn short_name(v: Option<&Val>) -> String {
     };
     let tail = text.rsplit(':').next().unwrap_or("");
     tail.split('-').next().unwrap_or("").to_string()
+}
+
+/// The whole number (or the number of another element) a set of values holds under one number.
+fn whole_value(o: &Obj, n: i64) -> Option<i64> {
+    let Some(Val::Rows(rows)) = o.get("m_paramSet") else { return None };
+    rows.iter().find_map(|row| {
+        let int = |k: &str| row.iter().find(|(x, _)| x == k).and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+        if int("m_paramId") == Some(n) { int("m_value") } else { None }
+    })
 }
 
 /// A later copy of the same element replaces the earlier one.
@@ -1275,6 +1298,13 @@ impl Found {
                         }
                     }
                     self.view(&objs[0], kind, &sets);
+                    // a sheet also keeps typed-in words, further on in its record
+                    if let Some(sheet) = self.sheets.iter_mut().find(|s| s.0 == rec.id) {
+                        let (all, _) = layout.graph(rec);
+                        if let Some(e) = all.first() {
+                            sheet.1.words = crate::rvt_parts::texts(e, &all);
+                        }
+                    }
                 }
                 _ => self.unread += 1,
             }
@@ -1319,6 +1349,21 @@ impl Found {
                     let arrows = rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).filter(|i| *i > 0).collect();
                     keep(&mut self.elev_marks, rec.id, (kind, arrows));
                 }
+            }
+            return;
+        }
+        if c == w.scope_box || c == w.collection || w.datum_types.contains(&c) {
+            let (objs, _) = layout.graph(rec);
+            let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && (self.in_family || e.int("m_famId").unwrap_or(-1) == -1)) else { return };
+            if c == w.collection {
+                keep(&mut self.collections, rec.id, e.text("m_sheetCollectionName").unwrap_or("").to_string());
+            } else if c == w.scope_box {
+                // (its name is kept among its words)
+                if let Some((_, name)) = crate::rvt_parts::texts(e, &objs).into_iter().find(|t| t.0 == -1012205) {
+                    keep(&mut self.scope_boxes, rec.id, name);
+                }
+            } else if let Some(name) = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")) {
+                keep(&mut self.datum_types, rec.id, (name.to_string(), e.int("m_baseElevation").unwrap_or(0)));
             }
             return;
         }
@@ -1391,15 +1436,10 @@ impl Found {
                     keep(&mut self.stair_types, rec.id, RvtStairType { name: name.to_string(), max_riser: r, min_tread: t, min_run_width: wd });
                 }
             } else {
-                let mut layers = vec![];
-                if let Some(Val::Rows(rows)) = e.link("m_pCompoundStructure").and_then(|i| objs.get(i)).and_then(|o| o.get("m_layers")) {
-                    for row in rows {
-                        if let Some((_, Val::Num(wd))) = row.iter().find(|(k, _)| k == "m_layerWidth") {
-                            layers.push(*wd);
-                        }
-                    }
-                }
-                keep(&mut self.wall_types, rec.id, RvtWallType { texts: crate::rvt_parts::texts(e, &objs), name: name.to_string(), width: layers.iter().sum(), layers });
+                let found = crate::rvt_parts::layers_of(e, &objs);
+                let layers: Vec<f64> = found.iter().map(|l| l.0).collect();
+                let materials = found.iter().map(|l| l.1).collect();
+                keep(&mut self.wall_types, rec.id, RvtWallType { texts: crate::rvt_parts::texts(e, &objs), name: name.to_string(), width: layers.iter().sum(), layers, materials });
             }
             return;
         }
@@ -1417,6 +1457,9 @@ impl Found {
         }
         if c == w.level || c == w.grid {
             let Some(name) = e.text("m_text").filter(|n| !n.is_empty()) else { return };
+            let set = |n: i64| objs[1..].iter().filter_map(|o| whole_value(o, n)).next();
+            let facts = [e.int("m_attrId").unwrap_or(-1), set(-1012201).unwrap_or(-1), set(-1007110).unwrap_or(-1), set(-1007112).unwrap_or(0), e.flag("m_isBuildingStory") as i64];
+            keep(&mut self.datums, rec.id, facts);
             let surface = e.link("m_pSurface").and_then(|i| objs.get(i));
             let plane = surface.filter(|o| o.class == w.plane).and_then(flat);
             if c == w.level {
@@ -1559,7 +1602,7 @@ impl Found {
         }
         let (Some(id), Some(name)) = (e.int("m_id"), e.text("m_viewName").filter(|n| !n.is_empty())) else { return };
         if let Some(number) = e.text("m_sheetNumber").filter(|n| !n.is_empty()) {
-            keep(&mut self.sheets, id, RvtSheet { number: number.to_string(), name: name.to_string(), id });
+            keep(&mut self.sheets, id, RvtSheet { number: number.to_string(), name: name.to_string(), id, words: vec![], collection_id: e.int("m_sheetCollectionId").unwrap_or(-1), issued: e.text("m_issueDate").unwrap_or("").to_string(), unlisted: !e.flag("m_bScheduled") });
             return;
         }
         let kind = match (kind, e.int("m_planViewType")) {
@@ -1576,7 +1619,7 @@ impl Found {
             _ => 0.0,
         };
         let v3 = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e7)).map(|v| [v[0], v[1], v[2]]);
-        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string() });
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string(), scope_box_id: set(-1012202).unwrap_or(-1) });
     }
 }
 
@@ -1616,6 +1659,8 @@ pub struct RvtWallType {
     pub name: String,
     pub width: f64,
     pub layers: Vec<f64>,
+    /// the material of each layer, by its number in the file
+    pub materials: Vec<i64>,
 }
 
 /// A stair type's limits.
@@ -1661,6 +1706,8 @@ pub struct RvtView {
     pub template_id: i64,
     /// the title the view goes by on a sheet ("" when it uses its name)
     pub title: String,
+    /// the scope box the view is tied to (its own number in the file), -1 for none
+    pub scope_box_id: i64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1668,6 +1715,13 @@ pub struct RvtSheet {
     pub number: String,
     pub name: String,
     pub id: i64,
+    /// words kept with the sheet, each under the number of its kind of value
+    pub words: Vec<(i64, String)>,
+    /// the collection the sheet belongs to (its own number in the file), -1 for none
+    pub collection_id: i64,
+    pub issued: String,
+    /// true when the sheet is kept out of lists of sheets
+    pub unlisted: bool,
 }
 
 /// What a family file says about itself in its "PartAtom" text.
@@ -1699,6 +1753,13 @@ pub struct RvtFile {
     pub level_ids: Vec<i64>,
     /// name and the two ends of the grid line in feet (x1, y1, x2, y2)
     pub grids: Vec<(String, [f64; 4])>,
+    /// what each level and each grid says about itself in words (type, scope box ...), in the
+    /// same order as `levels` and `grids`, each under the number of its kind of value
+    pub level_words: Vec<Vec<(i64, String)>>,
+    pub grid_words: Vec<Vec<(i64, String)>>,
+    /// scope boxes and collections of sheets: number and name
+    pub scope_boxes: Vec<(i64, String)>,
+    pub collections: Vec<(i64, String)>,
     pub walls: Vec<RvtWall>,
     pub wall_types: Vec<RvtWallType>,
     pub stair_types: Vec<RvtStairType>,
@@ -1987,6 +2048,31 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     f.levels = found.levels.iter().map(|l| (l.1.clone(), l.2)).collect();
     f.level_ids = found.levels.iter().map(|l| l.0).collect();
     f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
+    let about = |id: i64, what: &str| -> Vec<(i64, String)> {
+        let Some((_, [kind, scope, above, structural, story])) = found.datums.iter().find(|x| x.0 == id) else { return vec![] };
+        let mut words = vec![];
+        let kind = found.datum_types.iter().find(|t| t.0 == *kind).map(|t| &t.1);
+        if let Some((name, _)) = kind {
+            words.push((-1002052, format!("{what}: {name}")));
+        }
+        words.push((-1012201, found.scope_boxes.iter().find(|b| b.0 == *scope).map(|b| b.1.clone()).unwrap_or_else(|| "None".to_string())));
+        if what == "Level" {
+            // (heights are measured from one of two points; the level above is the next
+            // building story unless the level names another one)
+            if let Some((_, base)) = kind {
+                words.push((-1007109, if *base == 1 { "Survey Point" } else { "Project Base Point" }.to_string()));
+            }
+            words.push((-1007110, found.levels.iter().find(|l| l.0 == *above).map(|l| l.1.clone()).unwrap_or_else(|| "Default".to_string())));
+            let yes = |n: &i64| if *n != 0 { "Yes" } else { "No" }.to_string();
+            words.push((-1007112, yes(structural)));
+            words.push((-1007111, yes(story)));
+        }
+        words
+    };
+    f.level_words = found.levels.iter().map(|l| about(l.0, "Level")).collect();
+    f.grid_words = found.grids.iter().map(|g| about(g.0, "Grid")).collect();
+    f.scope_boxes = found.scope_boxes.clone();
+    f.collections = found.collections.clone();
     f.wall_types = found.wall_types.into_iter().map(|t| t.1).collect();
     f.stair_types = found.stair_types.into_iter().map(|t| t.1).collect();
     // (the families of views, as the original's lists of views name them)
@@ -2035,7 +2121,7 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     if found.unread > 0 {
         f.notes.push(format!("{} levels, grids, walls, types or views were left out because their records did not read cleanly.", found.unread));
     }
-    f.notes.push("Read: levels, straight grids, walls (line or arc, bottom, height, type, levels; curved ones as short straight pieces), wall types, stair types, views and sheets. Not read: doors, windows, floors, roofs, ceilings, stairs, rooms, wall openings and profiles, materials and parameters.".into());
+    f.notes.push("Read: levels, straight grids, walls (line or arc, bottom, height, type, levels; curved ones as short straight pieces), wall types, stair types, views and sheets. Doors, windows, floors, roofs, ceilings, rooms, areas, groups, placed families and their typed-in values come from a second reading, counted above.".into());
     Ok(f)
 }
 

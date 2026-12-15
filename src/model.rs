@@ -254,6 +254,10 @@ pub struct Element {
     /// Schedules from the file show them in the columns that name those numbers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params: Vec<(i64, String)>,
+    /// The original's category number of a placed family that came with a file (planting,
+    /// parking, casework ...); 0 for none.
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub cat: i64,
     /// The phase of work the element was made in (place in the project's list, from 1; 0 none).
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub phase: u8,
@@ -284,7 +288,7 @@ pub struct Element {
 impl Default for Element {
     fn default() -> Self {
         Element {
-            id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0, phase: 0, gone: 0, frame: [0.0; 2], outline: vec![], holes: vec![], params: vec![],
+            id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0, cat: 0, phase: 0, gone: 0, frame: [0.0; 2], outline: vec![], holes: vec![], params: vec![],
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), family: String::new(), pinned: false, structural: false, room_bounding: true,
             demolished: false, align: 0, linked: false, shape: None, bare: false,
@@ -306,6 +310,10 @@ pub struct Level {
     pub id: Id,
     pub name: String,
     pub elev: f64,
+    /// Words that came with it from a file (its type, scope box ...), each under the number
+    /// the file gives that kind of value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(i64, String)>,
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Grid {
@@ -313,6 +321,9 @@ pub struct Grid {
     pub name: String,
     pub a: P2,
     pub b: P2,
+    /// Words that came with it from a file, as for a level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(i64, String)>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum ViewKind {
@@ -401,9 +412,24 @@ pub struct View {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sched_cols: Vec<SchedCol>,
     /// What such a schedule lists when it is not elements of one kind: "sheets", "levels",
-    /// "grids" or "views".
+    /// "grids", "views", or "category" for the placed families of one category.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub sched_of: String,
+    /// That category, by the original's number (-1: every category).
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub sched_cat: i64,
+    /// The area scheme whose areas a schedule lists.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub sched_scheme: String,
+    /// A row for each material an element is made of, rather than one for the element.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sched_by_material: bool,
+    /// A sheet that is kept out of lists of sheets.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
+    /// A view through a camera: it has no scale to write in lists of views.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_scale: bool,
     /// The columns its rows are sorted by, the most important first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sched_sort: Vec<usize>,
@@ -436,6 +462,9 @@ pub struct View {
     /// elements made in a later phase are not part of it.
     #[serde(skip_serializing_if = "is_zero_u8")]
     pub phase: u8,
+}
+fn is_zero_i64(n: &i64) -> bool {
+    *n == 0
 }
 fn is_zero_u8(n: &u8) -> bool {
     *n == 0
@@ -489,6 +518,65 @@ impl View {
         }
     }
 }
+/// A placed group, for the schedules that list groups.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GroupInfo {
+    pub ty: String,
+    pub level: Id,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(i64, String)>,
+}
+
+/// An area of an area plan, or a space (the heating and cooling twin of a room), that came
+/// with a file: kept for the schedules that list them.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct AreaInfo {
+    /// The area scheme it belongs to; empty for a space.
+    pub scheme: String,
+    pub level: Id,
+    pub number: String,
+    pub name: String,
+    pub area: f64,
+    /// The length of its edge.
+    pub around: f64,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub phase: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(i64, String)>,
+}
+
+/// The original's category number of curtain wall panels.
+pub const PANELS: i64 = -2000170;
+
+/// The name of a category of placed families, by the original's number for it.
+pub fn category_name(cat: i64) -> &'static str {
+    match cat {
+        -2000080 => "Furniture",
+        -2001100 => "Furniture Systems",
+        -2001000 => "Casework",
+        -2001350 => "Specialty Equipment",
+        -2001043 => "Food Service Equipment",
+        -2001370 => "Entourage",
+        -2000100 => "Columns",
+        -2001330 => "Structural Columns",
+        -2000151 => "Generic Models",
+        -2000170 => "Curtain Panels",
+        -2000171 => "Curtain Wall Mullions",
+        -2001160 => "Plumbing Fixtures",
+        -2001120 => "Lighting Fixtures",
+        -2001140 => "Mechanical Equipment",
+        -2008013 => "Air Terminals",
+        -2001040 => "Electrical Equipment",
+        -2001060 => "Electrical Fixtures",
+        -2008099 => "Sprinklers",
+        -2001360 => "Planting",
+        -2001260 => "Site",
+        -2001180 => "Parking",
+        -2000023 => "Doors",
+        -2000014 => "Windows",
+        _ => "",
+    }
+}
 /// A filter of a schedule that came with a file: only rows whose words in a column
 /// compare this way are listed.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
@@ -536,7 +624,7 @@ impl Default for View {
             id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, phase: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
-            sched_cols: vec![], sched_of: String::new(), sched_sort: vec![], sched_group: vec![], sched_fold: false, sched_total: None, sched_filters: vec![], sched_heads: vec![], words: vec![], phase_filter: None,
+            sched_cols: vec![], sched_of: String::new(), sched_cat: 0, sched_scheme: String::new(), sched_by_material: false, unlisted: false, no_scale: false, sched_sort: vec![], sched_group: vec![], sched_fold: false, sched_total: None, sched_filters: vec![], sched_heads: vec![], words: vec![], phase_filter: None,
         }
     }
 }
@@ -649,6 +737,17 @@ pub struct Doc {
     /// feet or metres, 0.01 for two decimals; 0: two decimals). It comes with a file.
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub area_step: f64,
+    /// Areas of area plans and spaces that came with a file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<AreaInfo>,
+    /// Placed groups that came with a file (listed in schedules; what they hold stands in the
+    /// project on its own).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<GroupInfo>,
+    /// The layers of the types that came with a file: kind and name of the type, then the
+    /// material and width of each layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<(Kind, String, Vec<(String, f64)>)>,
     /// True shapes brought in from original files, by number; elements point at them.
     #[serde(default)]
     pub shapes: ShapeStore,
@@ -879,7 +978,7 @@ fn default_types() -> Vec<ElemType> {
 impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
-            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0,
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], layers: vec![],
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             snaps: Snaps::for_units(units),
             pictures: vec![],
@@ -953,7 +1052,7 @@ impl Doc {
     }
     pub fn add_level(&mut self, name: &str, elev: f64, with_views: bool) -> Id {
         let id = self.new_id();
-        self.levels.push(Level { id, name: name.into(), elev });
+        self.levels.push(Level { id, name: name.into(), elev, words: vec![] });
         self.levels.sort_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap());
         if with_views {
             for kind in [ViewKind::Plan, ViewKind::Ceiling] {
@@ -1076,7 +1175,7 @@ impl Doc {
             self.levels.retain(|l| !all.contains(&l.id));
             if self.levels.is_empty() {
                 // never leave the project without a level
-                self.levels.push(Level { id: before[0], name: "Level 1".into(), elev: 0.0 });
+                self.levels.push(Level { id: before[0], name: "Level 1".into(), elev: 0.0, words: vec![] });
             }
         }
         let gone: Vec<Id> = self.views.iter().filter(|v| v.src.map(|s| all.contains(&s)).unwrap_or(false)).map(|v| v.id).collect();
@@ -1190,6 +1289,7 @@ impl Doc {
             Floor | Ceiling | Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
             Roof => poly_area(&e.pts).abs() / e.slope.cos().max(0.2),
             Room => self.room_size(e).map(|s| s.0).unwrap_or(0.0),
+            _ if e.cat == PANELS => ((e.w - e.frame[0]) * (e.h - e.frame[1])).max(0.0),
             _ => 0.0,
         }
     }
@@ -1216,107 +1316,7 @@ impl Doc {
             .filter(|e| e.level == level && e.room_bounding && !e.demolished && matches!(e.kind, Kind::Wall | Kind::CurtainWall | Kind::RoomSep) && e.pts.len() >= 2 && e.pts[0].dist(e.pts[1]) > 1e-6)
             .map(|e| (e.pts[0], e.pts[1], if e.kind == Kind::RoomSep { 0.0 } else { e.w * 0.5 }))
             .collect();
-        let n = segs.len();
-        let mut cuts: Vec<Vec<P2>> = segs.iter().map(|s| vec![s.0, s.1]).collect();
-        for i in 0..n {
-            for j in i + 1..n {
-                let (a, b, hi) = segs[i];
-                let (c, d, hj) = segs[j];
-                if let Some((x, t, u)) = line_isect(a, b, c, d) {
-                    let ei = (hj + 0.1) / a.dist(b);
-                    let ej = (hi + 0.1) / c.dist(d);
-                    if t >= -ei && t <= 1.0 + ei && u >= -ej && u <= 1.0 + ej {
-                        cuts[i].push(x);
-                        cuts[j].push(x);
-                    }
-                }
-            }
-        }
-        let mut nodes: Vec<P2> = vec![];
-        let mut index: HashMap<(i64, i64), usize> = HashMap::new();
-        let mut adj: Vec<Vec<(usize, f64)>> = vec![];
-        let mut node = |p: P2, nodes: &mut Vec<P2>, adj: &mut Vec<Vec<(usize, f64)>>| -> usize {
-            let key = ((p.x * 500.0).round() as i64, (p.y * 500.0).round() as i64);
-            *index.entry(key).or_insert_with(|| {
-                nodes.push(p);
-                adj.push(vec![]);
-                nodes.len() - 1
-            })
-        };
-        for (i, c) in cuts.iter_mut().enumerate() {
-            let (a, b, hw) = segs[i];
-            let dir = (b - a).norm();
-            c.sort_by(|p, q| (*p - a).dot(dir).partial_cmp(&(*q - a).dot(dir)).unwrap());
-            let ids: Vec<usize> = c.iter().map(|p| node(*p, &mut nodes, &mut adj)).collect();
-            for w in ids.windows(2) {
-                if w[0] != w[1] && !adj[w[0]].iter().any(|x| x.0 == w[1]) {
-                    adj[w[0]].push((w[1], hw));
-                    adj[w[1]].push((w[0], hw));
-                }
-            }
-        }
-        // drop dangling ends
-        loop {
-            let Some(k) = (0..adj.len()).find(|&k| adj[k].len() == 1) else { break };
-            let o = adj[k][0].0;
-            adj[k].clear();
-            adj[o].retain(|x| x.0 != k);
-        }
-        for k in 0..adj.len() {
-            let c = nodes[k];
-            adj[k].sort_by(|a, b| (nodes[a.0] - c).angle().partial_cmp(&(nodes[b.0] - c).angle()).unwrap());
-        }
-        let mut seen: HashSet<(usize, usize)> = HashSet::new();
-        let mut faces = vec![];
-        for u0 in 0..adj.len() {
-            for k in 0..adj[u0].len() {
-                let v0 = adj[u0][k].0;
-                if seen.contains(&(u0, v0)) {
-                    continue;
-                }
-                let (mut u, mut v) = (u0, v0);
-                let mut pts = vec![];
-                let mut hws = vec![];
-                let mut guard = 0;
-                loop {
-                    seen.insert((u, v));
-                    pts.push(nodes[u]);
-                    hws.push(adj[u].iter().find(|x| x.0 == v).map(|x| x.1).unwrap_or(0.0));
-                    let Some(idx) = adj[v].iter().position(|x| x.0 == u) else { break };
-                    let nx = adj[v][(idx + adj[v].len() - 1) % adj[v].len()].0;
-                    u = v;
-                    v = nx;
-                    guard += 1;
-                    if (u == u0 && v == v0) || guard > 5000 {
-                        break;
-                    }
-                }
-                if pts.len() >= 3 && poly_area(&pts) > 1e-4 {
-                    // move every edge inwards by half its wall's thickness
-                    let m = pts.len();
-                    let lines: Vec<(P2, P2)> = (0..m)
-                        .map(|i| {
-                            let d = (pts[(i + 1) % m] - pts[i]).norm();
-                            let o = d.perp() * hws[i];
-                            (pts[i] + o, pts[(i + 1) % m] + o)
-                        })
-                        .collect();
-                    let inset: Vec<P2> = (0..m)
-                        .map(|i| {
-                            let (a, b) = lines[(i + m - 1) % m];
-                            let (c, d) = lines[i];
-                            line_isect(a, b, c, d).map(|x| x.0).unwrap_or(c)
-                        })
-                        .collect();
-                    if poly_area(&inset) > 1e-4 {
-                        faces.push(inset);
-                    } else {
-                        faces.push(pts);
-                    }
-                }
-            }
-        }
-        faces
+        enclosed(&segs)
     }
     /// An area in words, rounded the way the project says (two decimals when it says nothing).
     pub fn area_text(&self, sqft: f64) -> String {
@@ -1382,6 +1382,22 @@ impl Doc {
     }
 
     // ---------- schedules ----------
+    /// The materials an element is made of, each once: those of its type's layers, or the
+    /// one its type names.
+    pub fn materials_of(&self, e: &Element) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        if let Some(l) = self.layers.iter().find(|l| l.0 == e.kind && l.1 == e.ty) {
+            for (name, _) in l.2.iter().filter(|x| !x.0.is_empty()) {
+                if !out.contains(name) {
+                    out.push(name.clone());
+                }
+            }
+        } else if let Some(t) = self.find_type(e.kind, &e.ty).filter(|t| !t.material.is_empty()) {
+            out.push(t.material.clone());
+        }
+        out
+    }
+
     /// A schedule that came with a file: its own columns, filled with the values BIMCraft
     /// keeps (the other columns stay blank), one row for each thing it lists.
     fn schedule_by_columns(&self, v: &View) -> (Vec<String>, Vec<Vec<String>>) {
@@ -1389,44 +1405,84 @@ impl Doc {
         // every cell: its words, and its number when it is one that can be added up
         type Cell = (String, Option<f64>);
         let one = |w: &str| if w == "count" { Some(1.0) } else { None };
+        // a value kept under its number as it came with a file ("#-1001210")
+        let kept = |w: &str, words: &[(i64, String)]| w.strip_prefix('#').and_then(|n| n.parse::<i64>().ok()).and_then(|n| words.iter().find(|p| p.0 == n)).map(|p| p.1.clone()).unwrap_or_default();
         let row = |words: &dyn Fn(&str) -> String, number: &dyn Fn(&str) -> Option<f64>| -> Vec<Cell> { v.sched_cols.iter().map(|c| (words(c.what.as_str()), number(c.what.as_str()))).collect() };
         let mut rows: Vec<Vec<Cell>> = match v.sched_of.as_str() {
-            "sheets" => self.views.iter().filter(|s| s.kind == ViewKind::Sheet).map(|s| row(&|w| match w {
+            "sheets" => self.views.iter().filter(|s| s.kind == ViewKind::Sheet && !s.unlisted).map(|s| row(&|w| match w {
                 "number" => s.sheet_no.clone(),
                 "name" => s.name.clone(),
                 "count" => "1".into(),
-                _ => String::new(),
+                _ => kept(w, &s.words),
             }, &one)).collect(),
             "levels" => self.levels.iter().map(|l| row(&|w| match w {
                 "name" => l.name.clone(),
                 "elevation" => fmt_len(l.elev, u),
                 "count" => "1".into(),
-                _ => String::new(),
+                _ => kept(w, &l.words),
             }, &|w| if w == "elevation" { Some(l.elev) } else { one(w) })).collect(),
+            of @ ("areas" | "spaces") => self.areas.iter().filter(|a| if of == "areas" { !a.scheme.is_empty() && (v.sched_scheme.is_empty() || a.scheme == v.sched_scheme) } else { a.scheme.is_empty() && (v.phase == 0 || a.phase == 0 || a.phase == v.phase) }).map(|a| row(&|w| match w {
+                "number" => a.number.clone(),
+                "name" => a.name.clone(),
+                "level" => self.level_name(a.level),
+                "area" => if a.area > 0.0 { self.area_text(a.area) } else { "Not Enclosed".into() },
+                "perimeter" => if a.area > 0.0 { fmt_len(a.around, u) } else { String::new() },
+                "count" => "1".into(),
+                _ => kept(w, &a.words),
+            }, &|w| match w {
+                "area" if a.area > 0.0 => Some(a.area),
+                "perimeter" if a.area > 0.0 => Some(a.around),
+                _ => one(w),
+            })).collect(),
+            "groups" => self.groups.iter().map(|g| row(&|w| match w {
+                "type" => g.ty.clone(),
+                "family" => "Model Group".into(),
+                "family and type" => format!("Model Group: {}", g.ty),
+                "level" => self.level_name(g.level),
+                "count" => "1".into(),
+                _ => kept(w, &g.words),
+            }, &one)).collect(),
             "grids" => self.grids.iter().map(|g| row(&|w| match w {
                 "name" => g.name.clone(),
                 "length" => fmt_len(g.a.dist(g.b), u),
                 "count" => "1".into(),
-                _ => String::new(),
+                _ => kept(w, &g.words),
             }, &|w| if w == "length" { Some(g.a.dist(g.b)) } else { one(w) })).collect(),
             "views" => self.views.iter().filter(|x| !matches!(x.kind, ViewKind::Sheet | ViewKind::Schedule | ViewKind::Legend)).map(|x| row(&|w| match w {
                 "name" => x.name.clone(),
                 // (the sheet a view sits on, its scale as "1 : n" has it, its phase and detail)
                 "sheet number" => self.views.iter().find(|s| s.kind == ViewKind::Sheet && s.placed.iter().any(|p| p.view == x.id)).map(|s| s.sheet_no.clone()).unwrap_or_default(),
                 "sheet name" => self.views.iter().find(|s| s.kind == ViewKind::Sheet && s.placed.iter().any(|p| p.view == x.id)).map(|s| s.name.clone()).unwrap_or_default(),
+                "scale" if x.no_scale => String::new(),
                 "scale" => if (x.scale - x.scale.round()).abs() < 1e-6 { format!("{}", x.scale.round() as i64) } else { format!("{:.2}", x.scale) },
                 "phase" => if x.phase == 0 { String::new() } else { self.phases.get(x.phase as usize - 1).cloned().unwrap_or_default() },
                 "detail" => ["Coarse", "Medium", "Fine"].get(x.detail as usize).unwrap_or(&"").to_string(),
-                w if w.starts_with('#') => w[1..].parse::<i64>().ok().and_then(|n| x.words.iter().find(|p| p.0 == n)).map(|p| p.1.clone()).unwrap_or_default(),
                 "level" => if matches!(x.kind, ViewKind::Plan | ViewKind::Ceiling) { self.level_name(x.level) } else { String::new() },
                 "count" => "1".into(),
-                _ => String::new(),
+                _ => kept(w, &x.words),
             }, &one)).collect(),
             _ => {
-                let Some(k) = v.sched_kind else { return (v.sched_cols.iter().filter(|c| !c.hidden).map(|c| c.head.clone()).collect(), vec![]) };
-                // (the original lists curtain walls among the walls)
-                self.elems.iter().filter(|e| (e.kind == k || (k == Kind::Wall && e.kind == Kind::CurtainWall)) && v.in_phase(e)).map(|e| row(&|w| match w {
+                let listed: Vec<&Element> = match v.sched_kind {
+                    // (the original lists curtain walls among the walls)
+                    Some(k) => self.elems.iter().filter(|e| (e.kind == k || (k == Kind::Wall && e.kind == Kind::CurtainWall)) && v.in_phase(e)).collect(),
+                    None if v.sched_cat == -1 => self.elems.iter().filter(|e| e.cat != 0 && v.in_phase(e)).collect(),
+                    None if v.sched_cat != 0 => {
+                        // (one placed in BIMCraft belongs with those of the same type)
+                        let types: std::collections::HashSet<(Kind, &str)> = self.elems.iter().filter(|e| e.cat == v.sched_cat).map(|e| (e.kind, e.ty.as_str())).collect();
+                        self.elems.iter().filter(|e| (e.cat == v.sched_cat || (e.cat == 0 && !e.linked && types.contains(&(e.kind, e.ty.as_str())))) && v.in_phase(e)).collect()
+                    }
+                    None => vec![],
+                };
+                let listed: Vec<(&Element, String)> = if v.sched_by_material {
+                    listed.into_iter().flat_map(|e| self.materials_of(e).into_iter().map(move |m| (e, m))).collect()
+                } else {
+                    listed.into_iter().map(|e| (e, String::new())).collect()
+                };
+                listed.iter().map(|(e, material)| row(&|w| match w {
                     "count" => "1".into(),
+                    "material" => material.clone(),
+                    "category" => category_name(e.cat).to_string(),
+                    "top elevation" => fmt_len(self.z_range(e).1, u),
                     // (a door or window keeps its family apart; other placed families are
                     // named "family : type")
                     "type" => match e.ty.split_once(" : ") {
@@ -1436,6 +1492,9 @@ impl Doc {
                     // (the original's two families of walls)
                     "family" if e.kind == Kind::Wall => "Basic Wall".to_string(),
                     "family" if e.kind == Kind::CurtainWall => "Curtain Wall".to_string(),
+                    "family" if e.kind == Kind::Floor => "Floor".to_string(),
+                    "family" if e.kind == Kind::Roof => "Basic Roof".to_string(),
+                    "family" if e.kind == Kind::Ceiling => "Compound Ceiling".to_string(),
                     "family" => match e.ty.split_once(" : ") {
                         Some((f, _)) if e.family.is_empty() && matches!(e.kind.geo(), Geo::Point) => f.to_string(),
                         _ => e.family.clone(),
@@ -1444,6 +1503,9 @@ impl Doc {
                     "family and type" => match e.kind {
                         Kind::Wall => format!("Basic Wall: {}", e.ty),
                         Kind::CurtainWall => format!("Curtain Wall: {}", e.ty),
+                        Kind::Floor => format!("Floor: {}", e.ty),
+                        Kind::Roof => format!("Basic Roof: {}", e.ty),
+                        Kind::Ceiling => format!("Compound Ceiling: {}", e.ty),
                         _ if !e.family.is_empty() => format!("{}: {}", e.family, e.ty),
                         _ => e.ty.replacen(" : ", ": ", 1),
                     },
@@ -1457,6 +1519,7 @@ impl Doc {
                     "width" => fmt_len(e.w - e.frame[0], u),
                     "height" => match e.kind {
                         Kind::Door | Kind::Window => fmt_len(e.h - e.frame[1], u),
+                        _ if e.cat == PANELS => fmt_len(e.h - e.frame[1], u),
                         _ => {
                             let (z0, z1) = self.z_range(e);
                             fmt_len(z1 - z0, u)
@@ -1470,13 +1533,13 @@ impl Doc {
                     "perimeter" if e.kind == Kind::Room => self.room_size(e).map(|s| fmt_len(s.1, u)).unwrap_or_default(),
                     "area" => self.area_text(self.area(e)),
                     "perimeter" if e.kind.geo() == Geo::Poly => fmt_len(poly_perimeter(&e.pts), u),
-                    // a value kept under its number as it came with a file ("#-1001210")
-                    w if w.starts_with('#') => w[1..].parse::<i64>().ok().and_then(|id| e.params.iter().find(|p| p.0 == id)).map(|p| p.1.clone()).unwrap_or_default(),
-                    _ => String::new(),
+                    _ => kept(w, &e.params),
                 }, &|w| match w {
+                    "top elevation" => Some(self.z_range(e).1),
                     "width" => Some(e.w - e.frame[0]),
                     "height" => match e.kind {
                         Kind::Door | Kind::Window => Some(e.h - e.frame[1]),
+                        _ if e.cat == PANELS => Some(e.h - e.frame[1]),
                         _ => {
                             let (z0, z1) = self.z_range(e);
                             Some(z1 - z0)
@@ -1504,14 +1567,19 @@ impl Doc {
         } else {
             v.sched_sort.iter().enumerate().map(|(i, c)| (*c, v.sched_group.get(i).map(|g| g & 1 != 0).unwrap_or(false))).collect()
         };
-        let order = |a: &Cell, b: &Cell| match (a.1, b.1) {
-            (Some(x), Some(y)) if (x - y).abs() > 1e-9 => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
-            _ => natural_cmp(&a.0, &b.0),
+        // (levels go by their height, as in the original, not by their name)
+        let height = |name: &str| self.levels.iter().find(|l| l.name == name).map(|l| l.elev);
+        let order = |c: usize, a: &Cell, b: &Cell| {
+            let (x, y) = if cols[c].what == "level" { (height(&a.0), height(&b.0)) } else { (a.1, b.1) };
+            match (x, y) {
+                (Some(x), Some(y)) if (x - y).abs() > 1e-9 => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+                _ => natural_cmp(&a.0, &b.0),
+            }
         };
         rows.sort_by(|a, b| {
             for (c, downwards) in &by {
                 let (Some(x), Some(y)) = (a.get(*c), b.get(*c)) else { continue };
-                let o = order(x, y);
+                let o = order(*c, x, y);
                 if o != std::cmp::Ordering::Equal {
                     return if *downwards { o.reverse() } else { o };
                 }
@@ -1524,14 +1592,18 @@ impl Doc {
             _ => fmt_len(x, u),
         };
         // the same in all the sorted columns?
-        let same = |a: &Vec<Cell>, b: &Vec<Cell>, upto: usize| v.sched_sort.iter().take(upto).all(|c| a.get(*c).map(|x| &x.0) == b.get(*c).map(|x| &x.0));
+        // (compared by the words the sorted columns had before any adding up)
+        type Line = (Vec<Cell>, f64, Vec<String>);
+        let key = |r: &Vec<Cell>| -> Vec<String> { v.sched_sort.iter().map(|c| r.get(*c).map(|x| x.0.clone()).unwrap_or_default()).collect() };
+        let same = |a: &Vec<String>, b: &Vec<String>, upto: usize| a.iter().zip(b).take(upto).all(|(x, y)| x == y);
         // a schedule that does not list every element: elements that agree in all the sorted
         // columns share a row; counts and columns that are totalled add up, other cells show
         // their common words or that they vary
-        let mut lines: Vec<(Vec<Cell>, f64)> = vec![];
+        let mut lines: Vec<Line> = vec![];
         for r in rows {
+            let k = key(&r);
             match lines.last_mut() {
-                Some((kept, n)) if v.sched_fold && same(kept, &r, v.sched_sort.len()) => {
+                Some((kept, n, of)) if v.sched_fold && same(of, &k, v.sched_sort.len()) => {
                     *n += 1.0;
                     for (c, cell) in r.into_iter().enumerate() {
                         let adds = cols[c].what == "count" || cols[c].total;
@@ -1542,11 +1614,11 @@ impl Doc {
                         }
                     }
                 }
-                _ => lines.push((r, 1.0)),
+                _ => lines.push((r, 1.0, k)),
             }
         }
         // a row of totals over some lines: words in the first cell, sums under the totalled columns
-        let totals = |words: String, of: &[(Vec<Cell>, f64)]| -> Vec<String> {
+        let totals = |words: String, of: &[Line]| -> Vec<String> {
             let mut out: Vec<String> = shown
                 .iter()
                 .map(|c| {
@@ -1573,7 +1645,7 @@ impl Doc {
                 return;
             }
             let of = &lines[from..to];
-            let (name, count) = (of[0].0[v.sched_sort[level]].0.clone(), of.iter().map(|l| l.1).sum::<f64>());
+            let (name, count) = (of[0].2[level].clone(), of.iter().map(|l| l.1).sum::<f64>());
             let words = match (g & 32 != 0, g & 64 != 0) {
                 (true, true) => format!("{}: {}", name, count as i64),
                 (true, false) => name,
@@ -1584,7 +1656,7 @@ impl Doc {
         };
         for i in 0..lines.len() {
             // the first level of sorting at which this line starts a new group
-            let changed = if i == 0 { Some(0) } else { (0..v.sched_sort.len()).find(|l| !same(&lines[i - 1].0, &lines[i].0, l + 1)) };
+            let changed = if i == 0 { Some(0) } else { (0..v.sched_sort.len()).find(|l| !same(&lines[i - 1].2, &lines[i].2, l + 1)) };
             if let Some(ch) = changed.filter(|_| !v.sched_sort.is_empty()) {
                 if i > 0 {
                     for level in (ch..v.sched_sort.len()).rev() {
@@ -1600,7 +1672,7 @@ impl Doc {
                     if group(level) & 2 != 0 {
                         let mut heading = vec![String::new(); shown.len()];
                         if let Some(first) = heading.first_mut() {
-                            *first = lines[i].0[v.sched_sort[level]].0.clone();
+                            *first = lines[i].2[level].clone();
                         }
                         out.push(heading);
                     }
@@ -1829,7 +1901,7 @@ impl Doc {
         }
         for (name, a, b) in [("1", m(0.0, -3000.0), m(0.0, 10500.0)), ("2", m(7000.0, -3000.0), m(7000.0, 10500.0)), ("3", m(12000.0, -3000.0), m(12000.0, 10500.0)), ("A", m(-2500.0, 0.0), m(14500.0, 0.0)), ("B", m(-2500.0, 8000.0), m(14500.0, 8000.0))] {
             let id = d.new_id();
-            d.grids.push(Grid { id, name: name.into(), a, b });
+            d.grids.push(Grid { id, name: name.into(), a, b, words: vec![] });
         }
         for (a, b) in [(m(0.0, 0.0), m(7000.0, 0.0)), (m(7000.0, 0.0), m(12000.0, 0.0))] {
             let mut e = d.make(Kind::Dim, l1, None);

@@ -90,15 +90,15 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     if side > 0 {
         mep.notes.push(format!("{side} things that belong to design alternatives other than the main ones were left out."));
     }
-    if parts.areas > 0 {
-        mep.notes.push(format!("{} areas of area plans and heating and cooling spaces were left out: BIMCraft has rooms only.", parts.areas));
+    if !parts.areas.is_empty() {
+        mep.notes.push(format!("{} areas of area plans and heating and cooling spaces came in for the schedules that list them; they are not drawn.", parts.areas.len()));
     }
     sheets.finish();
     // a second look at the file, beside the reading of linked files: the true shapes of the
     // types that are placed, and of floors and roofs
     // (also: stairs, railings and wall trims, which are known by their shapes only, the
     // records those show inside themselves, and placed things that keep a shape of their own)
-    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.rooms.iter().map(|r| r.id)).collect();
+    let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.rooms.iter().chain(parts.areas.iter()).map(|r| r.id)).collect();
     let styles = parts.styles.clone();
     let placed_ids: std::collections::HashSet<i64> = parts.instance_ids.iter().cloned().collect();
     let own = path.to_path_buf();
@@ -378,6 +378,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     let units = guess_units(f);
     let mut d = Doc::with_levels(units, &f.levels);
     d.info.name = name.to_string();
+    for l in &mut d.levels {
+        if let Some(words) = f.levels.iter().position(|x| x.0 == l.name).and_then(|i| f.level_words.get(i)) {
+            l.words = words.clone();
+        }
+    }
     d.phases = f.phases.iter().take(255).map(|p| p.1.clone()).collect();
     // areas are rounded the way the file says, when it writes them in the unit BIMCraft shows
     let shown = if units == UnitSys::Imperial { "squareFeet" } else { "squareMeters" };
@@ -399,11 +404,15 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         if t.name.is_empty() || front.iter().any(|x| x.kind == kind && x.name == t.name) {
             continue;
         }
-        let material = match t.layers.len() {
+        let layers: Vec<(String, f64)> = t.layers.iter().zip(t.materials.iter()).map(|(w, m)| (x.parts.materials.get(m).cloned().unwrap_or_default(), *w)).collect();
+        let material = main_material(&layers).unwrap_or_else(|| match t.layers.len() {
             0 => "Glass".to_string(),
             1 => "1 layer".to_string(),
             n => format!("{} layers", n),
-        };
+        });
+        if !layers.is_empty() {
+            d.layers.push((kind, t.name.clone(), layers));
+        }
         front.push(ElemType { kind, name: t.name.clone(), w: if curtain { mm(50.0) } else { t.width }, h: mm(8000.0), d: 0.0, material });
     }
     for t in &f.stair_types {
@@ -417,10 +426,10 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     front.append(&mut d.types);
     d.types = front;
 
-    for (name, g) in &f.grids {
+    for (i, (name, g)) in f.grids.iter().enumerate() {
         if g.iter().all(|v| v.is_finite()) {
             let id = d.new_id();
-            d.grids.push(Grid { id, name: name.clone(), a: p2(g[0], g[1]), b: p2(g[2], g[3]) });
+            d.grids.push(Grid { id, name: name.clone(), a: p2(g[0], g[1]), b: p2(g[2], g[3]), words: f.grid_words.get(i).cloned().unwrap_or_default() });
         }
     }
 
@@ -573,8 +582,65 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         let c = add_parts(&mut d, lf, found, Some(link), &Default::default(), &Default::default());
         n_linked_slabs += c.floors + c.roofs;
     }
+    // areas of area plans and spaces: kept for the schedules that list them. (An area has no
+    // shape of its own: it is what the boundary lines of its scheme close in around its point
+    // on its level, less what stands apart inside it.)
+    let mut closed: std::collections::HashMap<(i64, i64), Vec<Vec<P2>>> = Default::default();
+    for a in &x.parts.areas {
+        let level = level_of(&d, a.level_id);
+        let (outline, holes) = if a.scheme_id > 0 {
+            let faces = closed.entry((a.scheme_id, a.level_id)).or_insert_with(|| {
+                area_faces(s.area_lines.iter().filter(|l| l.scheme_id == a.scheme_id && l.level_id == a.level_id))
+            });
+            let at = p2(a.at[0], a.at[1]);
+            let own = faces.iter().enumerate().filter(|(_, f)| pt_in_poly(at, f)).min_by(|a, b| poly_area(a.1).abs().partial_cmp(&poly_area(b.1).abs()).unwrap_or(std::cmp::Ordering::Equal)).map(|f| f.0);
+            match own {
+                Some(i) => {
+                    let inside = |f: &Vec<P2>| f.iter().all(|p| pt_in_poly(*p, &faces[i]));
+                    (faces[i].clone(), faces.iter().enumerate().filter(|(k, f)| *k != i && inside(f)).map(|(_, f)| f.clone()).collect())
+                }
+                None => Default::default(),
+            }
+        } else {
+            x.shapes.get(&a.id).map(room_outline).unwrap_or_default()
+        };
+        let size = (poly_area(&outline).abs() - holes.iter().map(|h| poly_area(h).abs()).sum::<f64>()).max(0.0);
+        let around = poly_perimeter(&outline) + holes.iter().map(|h| poly_perimeter(h)).sum::<f64>();
+        let mut words: Vec<(i64, String)> = a.texts.iter().filter_map(|(id, raw)| plain_value(*id, raw, &x.parts.defs, &x.parts.materials, d.units, d.area_step).map(|w| (*id, w))).collect();
+        if a.scheme_id <= 0 {
+            words.push((-1006920, fmt_len(a.height, units)));
+            if let Some(l) = level_of(&d, a.upper_level_id) {
+                words.push((-1006922, l.name));
+            }
+            words.push((-1006924, fmt_len(a.upper_offset, units)));
+            words.push((-1006925, fmt_len(a.lower_offset, units)));
+        }
+        d.areas.push(AreaInfo {
+            scheme: if a.scheme_id > 0 { x.parts.area_schemes.get(&a.scheme_id).cloned().unwrap_or_default() } else { String::new() },
+            level: level.map(|l| l.id).unwrap_or(0),
+            number: a.number.clone(),
+            name: a.name.clone(),
+            area: size,
+            around: if size > 0.0 { around } else { 0.0 },
+            phase: phase_no(a.phase_id),
+            words,
+        });
+    }
+    // placed groups, for the schedules that list them: the words of the type, then its own
+    for g in &x.parts.groups {
+        let Some((ty, of_type)) = x.parts.group_types.get(&g.type_id).filter(|t| !t.0.is_empty()) else { continue };
+        let mut words: Vec<(i64, String)> = vec![(GROUP_OFFSET, fmt_len(g.offset, units))];
+        for (id, raw) in g.texts.iter().chain(of_type) {
+            if !words.iter().any(|w| w.0 == *id) {
+                if let Some(w) = plain_value(*id, raw, &x.parts.defs, &x.parts.materials, d.units, d.area_step) {
+                    words.push((*id, w));
+                }
+            }
+        }
+        d.groups.push(GroupInfo { ty: ty.clone(), level: level_of(&d, g.level_id).map(|l| l.id).unwrap_or(0), words });
+    }
     // numbers that came with elements are written out now that their measures are known
-    write_out_values(&mut d, &x.parts.defs);
+    write_out_values(&mut d, &x.parts.defs, &x.parts.materials);
 
     // the project's own details
     let detail = |id: i64| s.project.iter().find(|p| p.0 == id).map(|p| p.1.clone()).filter(|t| !t.is_empty());
@@ -686,6 +752,14 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             if let Some(p) = f.phase_filters.iter().find(|p| p.0 == v.phase_filter_id) {
                 view.words.push((-1012103, p.1.clone()));
             }
+            view.words.push((-1012202, f.scope_boxes.iter().find(|b| b.0 == v.scope_box_id).map(|b| b.1.clone()).unwrap_or_else(|| "None".to_string())));
+            // (the collection of the sheet the view is on)
+            let sheet = placed.iter().find(|p| p.view_id == v.id).and_then(|p| f.sheets.iter().find(|s| s.id == p.sheet_id));
+            if let Some(c) = sheet.and_then(|s| f.collections.iter().find(|c| c.0 == s.collection_id)) {
+                view.words.push((-1005221, c.1.clone()));
+            }
+            // a view through a camera is kept with a picture larger than life: it has no scale
+            view.no_scale = v.kind == "3D view" && v.scale > 0.0 && v.scale < 1.0;
         }
         // the phase of work the drawing shows (a drafting view or legend shows none)
         if kind != ViewKind::Drafting {
@@ -722,6 +796,10 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             continue;
         }
         let Some(v) = f.views.iter().find(|v| v.id == sch.schedule_id && v.kind == "schedule") else { continue };
+        if s.lists.iter().any(|l| l.id == sch.schedule_id && l.category == SHEETS) {
+            // (one that lists sheets by its own columns is made below, with the others)
+            continue;
+        }
         let lower = v.name.to_lowercase();
         if lower.contains("sheet") && (lower.contains("index") || lower.contains("list")) {
             let id = d.new_id();
@@ -734,7 +812,37 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     let (mut n_schedules, mut n_schedules_out, mut n_filters_out) = (0, 0, 0);
     // which kinds of thing came with words under which numbers
     let has_words: std::collections::HashSet<(Kind, i64)> = d.elems.iter().flat_map(|e| e.params.iter().map(move |p| (e.kind, p.0))).collect();
+    let cat_words: std::collections::HashSet<(i64, i64)> = d.elems.iter().filter(|e| e.cat != 0).flat_map(|e| e.params.iter().flat_map(move |p| [(e.cat, p.0), (-1, p.0)])).collect();
     let view_words: std::collections::HashSet<i64> = d.views.iter().flat_map(|v| v.words.iter().map(|p| p.0)).collect();
+    // what the sheets say about themselves: typed-in values, collection and date of issue
+    let sheet_words: Vec<(i64, Vec<(i64, String)>)> = f
+        .sheets
+        .iter()
+        .map(|s| {
+            let mut words: Vec<(i64, String)> = vec![];
+            for (id, raw) in &s.words {
+                if let Some(w) = plain_value(*id, raw, &x.parts.defs, &x.parts.materials, d.units, d.area_step) {
+                    words.push((*id, w));
+                }
+            }
+            words.push((-1007421, f.collections.iter().find(|c| c.0 == s.collection_id).map(|c| c.1.clone()).unwrap_or_else(|| "<None>".to_string())));
+            if !s.issued.is_empty() && !words.iter().any(|w| w.0 == -1006322) {
+                words.push((-1006322, s.issued.clone()));
+            }
+            (s.id, words)
+        })
+        .collect();
+    let area_words: std::collections::HashSet<i64> = d.areas.iter().flat_map(|a| a.words.iter().map(|w| w.0)).collect();
+    let group_words: std::collections::HashSet<i64> = d.groups.iter().flat_map(|g| g.words.iter().map(|w| w.0)).collect();
+    let has_other = |of: &str, id: i64| match of {
+        "views" => view_words.contains(&id),
+        "areas" | "spaces" => area_words.contains(&id),
+        "groups" => group_words.contains(&id),
+        "sheets" => sheet_words.iter().any(|s| s.1.iter().any(|w| w.0 == id)),
+        "levels" => f.level_words.iter().any(|l| l.iter().any(|w| w.0 == id)),
+        "grids" => f.grid_words.iter().any(|g| g.iter().any(|w| w.0 == id)),
+        _ => false,
+    };
     for sch in &s.lists {
         if lists.iter().any(|l| l.0 == sch.id) || sch.category == REVISIONS || sch.name.starts_with('<') {
             continue;
@@ -745,6 +853,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         let (kind, of) = match schedule_lists(sch.category) {
             Some(Listed::Kind(k)) => (Some(k), ""),
             Some(Listed::Other(of)) => (None, of),
+            Some(Listed::Category) => (None, "category"),
             None => {
                 n_schedules_out += 1;
                 continue;
@@ -759,10 +868,10 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 // (first the values BIMCraft keeps itself, then the words that came with the
                 // file under the column's own number)
                 let what = Some(schedule_value(c.value))
-                    .filter(|w| !w.is_empty() && schedule_keeps(kind, of, w))
+                    .filter(|w| !w.is_empty() && (schedule_keeps(kind, of, w) || (sch.by_material && *w == "material") || (sch.category == PANELS && matches!(*w, "width" | "height" | "area"))))
                     .map(|w| w.to_string())
                     .or_else(|| kind.filter(|k| has_words.contains(&(*k, c.value))).map(|_| format!("#{}", c.value)))
-                    .or_else(|| Some(format!("#{}", c.value)).filter(|_| kind.is_none() && of == "views" && view_words.contains(&c.value)))
+                    .or_else(|| Some(format!("#{}", c.value)).filter(|_| kind.is_none() && (has_other(of, c.value) || (of == "category" && cat_words.contains(&(sch.category, c.value))))))
                     .unwrap_or_default();
                 SchedCol { head: c.heading.clone(), what, hidden: c.hidden, total: c.totals }
             })
@@ -798,11 +907,15 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 _ => "",
             };
             // (only on words BIMCraft has as the file had them)
-            let col = by.col.filter(|c| matches!(cols[*c].what.as_str(), "mark" | "type" | "family" | "family and type" | "level" | "name" | "number" | "scale" | "sheet number" | "sheet name" | "phase" | "detail") || cols[*c].what.starts_with('#'));
+            let col = by.col.filter(|c| matches!(cols[*c].what.as_str(), "mark" | "type" | "family" | "family and type" | "material" | "level" | "name" | "number" | "scale" | "sheet number" | "sheet name" | "phase" | "detail") || cols[*c].what.starts_with('#'));
             let text = match (&by.value, col.map(|c| cols[c].what.as_str())) {
                 (RvtFilterValue::Words(t), Some(_)) => Some(t.clone()),
                 // (a scale is compared as the whole number it is written as)
                 (RvtFilterValue::Whole(n), Some("scale")) => Some(n.to_string()),
+                // (a collection of sheets is named by its number, -1 for sheets in none; a
+                // family and type by the number of the type)
+                (RvtFilterValue::Element(id), Some("#-1007421")) => Some(f.collections.iter().find(|c| c.0 == *id).map(|c| c.1.clone()).unwrap_or_else(|| "<None>".to_string())),
+                (RvtFilterValue::Element(id), Some("family and type")) => x.parts.symbols.get(id).map(|s| format!("{}: {}", x.parts.families.get(&s.family_id).map(|f| f.name.as_str()).unwrap_or(""), s.name)),
                 (RvtFilterValue::Element(id), Some("level")) => f.level_ids.iter().position(|l| l == id).and_then(|i| f.levels.get(i)).map(|l| l.0.clone()),
                 _ => None,
             };
@@ -837,6 +950,9 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             scale: 1.0,
             sched_kind: kind,
             sched_of: of.to_string(),
+            sched_cat: if of == "category" { sch.category } else { 0 },
+            sched_by_material: sch.by_material,
+            sched_scheme: x.parts.area_schemes.get(&sch.scheme_id).cloned().unwrap_or_default(),
             sched_cols: cols,
             sched_sort: sort,
             sched_group: group,
@@ -921,7 +1037,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             [one] => crate::ui::scale_text(*one, units),
             _ => "As indicated".to_string(),
         };
-        d.views.push(View { id, kind: ViewKind::Sheet, name: sh.name.clone(), sheet_no: sh.number.clone(), scale: 1.0, placed: list, paper, bare, ..Default::default() });
+        let words = sheet_words.iter().find(|s| s.0 == sh.id).map(|s| s.1.clone()).unwrap_or_default();
+        d.views.push(View { id, kind: ViewKind::Sheet, words, unlisted: sh.unlisted, name: sh.name.clone(), sheet_no: sh.number.clone(), scale: 1.0, placed: list, paper, bare, ..Default::default() });
         let labels = LabelValues { project: &s.project, sheet_no: &sh.number, sheet_name: &sh.name, scale };
         let (a, b, c) = add_annotations(&mut d, id, first_level, s, -1, sh.id, Place::none(), &labels, &mut pictures, 0);
         n_notes += a;
@@ -972,7 +1089,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
     if n_schedules + n_schedules_out > 0 {
         lines.push(format!(
-            "Schedules: {} came in with their own names, columns, sorting, group headings, totals and shared rows; their rows are filled from what BIMCraft keeps (columns for values it does not keep stay blank). {} of their filters could not be applied (they compare values BIMCraft does not keep), so those schedules list more than the original's. {} schedules of things BIMCraft does not list apart (areas, planting, parking and the like) were left out.",
+            "Schedules: {} came in with their own names, columns, sorting, group headings, totals and shared rows; their rows are filled from what BIMCraft keeps (columns for values it does not keep stay blank). {} of their filters could not be applied (they compare values BIMCraft does not keep), so those schedules list more than the original's. {} schedules of things BIMCraft does not list apart (revisions, typed-in lists, seating and the like) were left out. Areas are measured from their boundary lines; a few can differ from the original's by some percent.",
             n_schedules, n_filters_out, n_schedules_out
         ));
     }
@@ -1074,23 +1191,35 @@ pub struct PartCounts {
 /// Files larger than this (bytes) are read one step at a time to keep memory use down.
 const LARGE_FILE: u64 = 96 << 20;
 
-/// The original's category numbers of curtain panels and curtain wall mullions.
-const PANELS: i64 = -2000170;
+/// The original's category number of curtain wall mullions.
 const MULLIONS: i64 = -2000171;
+/// The category of people, vehicles and other things that only dress a picture.
+const ENTOURAGE: i64 = -2001370;
 
 /// The BIMCraft kind that stands for a category of the original (by its category number).
 /// Doors and windows are handled apart; fittings come in as short runs; None is left out.
 /// The category of the revision lists inside title blocks.
 const REVISIONS: i64 = -2006070;
+/// The number of "Origin Level Offset": how far a group's origin stands above its level.
+const GROUP_OFFSET: i64 = -1133501;
+/// The category of sheets.
+const SHEETS: i64 = -2003100;
 
 /// What a schedule lists.
 enum Listed {
     Kind(Kind),
     Other(&'static str),
+    /// the placed families of the schedule's own category (of every category for -1)
+    Category,
+}
+
+/// The material a type goes by: that of its thickest layer that names one.
+fn main_material(layers: &[(String, f64)]) -> Option<String> {
+    layers.iter().filter(|l| !l.0.is_empty()).fold(None, |best: Option<&(String, f64)>, l| if best.map(|b| b.1 >= l.1).unwrap_or(false) { best } else { Some(l) }).map(|l| l.0.clone())
 }
 
 /// What a schedule of a category lists in BIMCraft; none when BIMCraft keeps no such things
-/// apart (areas, planting, parking and the like).
+/// apart (revisions, typed-in lists and the like).
 fn schedule_lists(cat: i64) -> Option<Listed> {
     Some(match cat {
         -2000023 => Listed::Kind(Kind::Door),
@@ -1111,6 +1240,11 @@ fn schedule_lists(cat: i64) -> Option<Listed> {
         -2000240 => Listed::Other("levels"),
         -2000220 => Listed::Other("grids"),
         -2000279 => Listed::Other("views"),
+        -2003200 => Listed::Other("areas"),
+        -2003600 => Listed::Other("spaces"),
+        -2000095 => Listed::Other("groups"),
+        -1 => Listed::Category,
+        c if kind_of_category(c).is_some() => Listed::Category,
         _ => return None,
     })
 }
@@ -1121,12 +1255,14 @@ fn schedule_keeps(kind: Option<Kind>, of: &str, what: &str) -> bool {
         (None, "sheets") => matches!(what, "number" | "name" | "count"),
         (None, "levels") => matches!(what, "name" | "elevation" | "count"),
         (None, "grids") => matches!(what, "name" | "length" | "count"),
+        (None, "areas" | "spaces") => matches!(what, "number" | "name" | "level" | "area" | "perimeter" | "count"),
+        (None, "groups") => matches!(what, "type" | "family" | "family and type" | "level" | "count"),
+        (None, "category") => matches!(what, "mark" | "type" | "family" | "family and type" | "level" | "count" | "category"),
         (None, _) => matches!(what, "name" | "level" | "count" | "scale" | "sheet number" | "sheet name" | "phase" | "detail"),
         (Some(Kind::Room), _) => matches!(what, "number" | "name" | "level" | "area" | "perimeter" | "count"),
         (Some(Kind::Door | Kind::Window), _) => matches!(what, "head height" | "mark" |"width" | "height" | "type" | "family" | "family and type" | "level" | "count"),
         (Some(Kind::Wall), _) => matches!(what, "type" | "family" | "family and type" | "width" | "height" | "length" | "area" | "level" | "count"),
-        // (floors, roofs and ceilings come in under BIMCraft's own type names)
-        (Some(Kind::Floor | Kind::Roof | Kind::Ceiling), _) => matches!(what, "level" | "area" | "perimeter" | "count"),
+        (Some(Kind::Floor | Kind::Roof | Kind::Ceiling), _) => matches!(what, "type" | "family" | "family and type" | "top elevation" | "level" | "area" | "perimeter" | "count"),
         (Some(_), _) => matches!(what, "mark" | "type" | "family" | "family and type" | "level" | "count"),
     }
 }
@@ -1145,12 +1281,13 @@ fn schedule_value(param: i64) -> &'static str {
         -1002062 | -1006916 | -1133500 | -1005166 => "level",
         -1001203 => "mark",
         -1010106 => "comments",
-        -1001301 | -1001000 => "width",
-        -1001300 => "height",
+        // (the last one of each is a curtain panel's)
+        -1001301 | -1001000 | -1010301 => "width",
+        -1001300 | -1010300 => "height",
         -1004005 => "length",
         -1006900 | -1008000 | -1007400 | -1005112 => "name",
         -1006901 | -1007401 => "number",
-        -1006902 => "area",
+        -1006902 | -1012805 => "area",
         -1006917 => "perimeter",
         -1007102 => "elevation",
         // (of a door or window: its top above its level)
@@ -1161,6 +1298,11 @@ fn schedule_value(param: i64) -> &'static str {
         -1005207 => "sheet name",
         -1012102 => "phase",
         -1011002 => "detail",
+        // (of things listed by material, and of lists of every category)
+        -1140355 => "material",
+        -1140362 => "category",
+        // (of a floor: the height of its top above the project's zero)
+        -1001598 => "top elevation",
         _ => "",
     }
 }
@@ -1249,6 +1391,10 @@ fn known_measure(param: i64) -> &'static str {
         // a wall's base offset (heading seen), and its top offset and height of its own
         // (the two numbers next to it, estimated)
         -1001108 | -1001109 | -1001105 => "length",
+        // how far a floor lies off its level; a panel's height and width
+        -1001951 | -1010300 | -1010301 => "length",
+        // a panel's area
+        -1012805 => "area",
         // wattage of a light
         -1150103 => "power",
         // a level is a building story, is structural
@@ -1273,10 +1419,139 @@ fn measure_of(id: i64, defs: &std::collections::BTreeMap<i64, (String, String)>)
     }
 }
 
+/// One value the way a person reads it: words as they are, a marked number by what it
+/// measures, a marked material by its name; nothing when what it measures is not known.
+fn plain_value(id: i64, raw: &str, defs: &std::collections::BTreeMap<i64, (String, String)>, materials: &std::collections::BTreeMap<i64, String>, units: UnitSys, area_step: f64) -> Option<String> {
+    let Some(rest) = raw.strip_prefix('\u{1}') else { return Some(raw.to_string()) };
+    let (mark, value) = rest.split_at(1);
+    // what it measures: the project's own definition, or the table above
+    match (mark, measure_of(id, defs)) {
+        ("n", "length") => value.parse::<f64>().ok().map(|x| fmt_len(x, units)),
+        ("n", "area") => value.parse::<f64>().ok().map(|x| if area_step > 0.0 { fmt_area_step(x, units, area_step) } else { fmt_area(x, units) }),
+        ("n", "volume") => value.parse::<f64>().ok().map(|x| fmt_vol(x, units)),
+        ("n", "number") => value.parse::<f64>().ok().map(|x| format!("{}", (x * 1000.0).round() / 1000.0)),
+        // (the file keeps power in its own units: one watt is 10.7639 of them)
+        ("n", "power") => value.parse::<f64>().ok().map(|x| format!("{} W", (x / 10.763910416709722).round())),
+        ("i", "yes/no") => value.parse::<i64>().ok().map(|x| if x != 0 { "Yes".to_string() } else { "No".to_string() }),
+        ("i", "whole") => Some(value.to_string()),
+        ("e", _) => value.parse::<i64>().ok().and_then(|n| materials.get(&n).cloned()),
+        _ => None,
+    }
+}
+
+/// The regions the boundary lines of an area plan close in: each line is first moved by the
+/// shift the file keeps for it (to the face of its wall, say), then neighbours are drawn out
+/// or joined where their ends no longer meet.
+fn area_faces<'a>(lines: impl Iterator<Item = &'a crate::rvt_sheets::RvtAreaLine>) -> Vec<Vec<P2>> {
+    // how far apart two ends that belong together can lie (a wall's thickness and a bit)
+    const NEAR: f64 = 1.6;
+    // each stretch as it counts, and where it ran before it was moved
+    let mut moved: Vec<(P2, P2)> = vec![];
+    let mut before: Vec<(P2, P2)> = vec![];
+    let mut by_how_much: Vec<f64> = vec![];
+    for l in lines {
+        let pts: Vec<P2> = l.pts.iter().map(|p| p2(p[0], p[1])).collect();
+        let pieces = pts.len().saturating_sub(1);
+        for (i, w) in pts.windows(2).enumerate() {
+            if w[0].dist(w[1]) < 1e-6 {
+                continue;
+            }
+            let dir = (w[1] - w[0]).norm();
+            let right = p2(dir.y, -dir.x);
+            let whole = vec![[0.0, 1.0, 0.0]];
+            let shifts = if l.shifts.is_empty() { &whole } else { &l.shifts };
+            if pieces == 1 {
+                let mut parts: Vec<[f64; 3]> = vec![];
+                for s in shifts {
+                    match parts.last_mut() {
+                        Some(p) if (p[2] - s[2]).abs() < 1e-9 && (p[1] - s[0]).abs() < 1e-6 => p[1] = s[1],
+                        _ => parts.push(*s),
+                    }
+                }
+                for s in parts {
+                    let (a, b) = (w[0].lerp(w[1], s[0].max(0.0)), w[0].lerp(w[1], s[1].min(1.0)));
+                    if a.dist(b) > 1e-6 {
+                        before.push((a, b));
+                        moved.push((a + right * s[2], b + right * s[2]));
+                        by_how_much.push(s[2].abs());
+                    }
+                }
+            } else {
+                // (a bent line: each of its short pieces by the shift at its middle)
+                let mid = (i as f64 + 0.5) / pieces as f64;
+                let by = shifts.iter().find(|s| mid >= s[0] && mid <= s[1]).map(|s| s[2]).unwrap_or(0.0);
+                before.push((w[0], w[1]));
+                moved.push((w[0] + right * by, w[1] + right * by));
+                by_how_much.push(by.abs());
+            }
+        }
+    }
+    // ends that already meet another line stay; the others may be drawn out
+    let n = moved.len();
+    let touches = |i: usize, p: P2, moved: &[(P2, P2)]| moved.iter().enumerate().any(|(k, s)| k != i && seg_dist(p, s.0, s.1) < 0.02);
+    // (as far as the lines that met there were moved, and a bit)
+    let room = |i: usize, p: P2| -> f64 {
+        let other = (0..n).filter(|k| *k != i && seg_dist(p, before[*k].0, before[*k].1) < NEAR).map(|k| by_how_much[k]).fold(0.0, f64::max);
+        NEAR + by_how_much[i] + other
+    };
+    let mut reach: Vec<[f64; 2]> = (0..n).map(|i| [(moved[i].0, before[i].0), (moved[i].1, before[i].1)].map(|(p, was)| if touches(i, p, &moved) { 0.02 } else { room(i, was) })).collect();
+    // two lines that run the same way and whose ends belonged together are joined straight across
+    let mut joins: Vec<(P2, P2)> = vec![];
+    for i in 0..n {
+        for j in i + 1..n {
+            let (di, dj) = ((moved[i].1 - moved[i].0).norm(), (moved[j].1 - moved[j].0).norm());
+            if di.cross(dj).abs() > 0.2 {
+                continue;
+            }
+            for (pb, pm) in [(before[i].0, moved[i].0), (before[i].1, moved[i].1)] {
+                for (qb, qm) in [(before[j].0, moved[j].0), (before[j].1, moved[j].1)] {
+                    if pb.dist(qb) < NEAR && pm.dist(qm) > 1e-3 && pm.dist(qm) < NEAR + by_how_much[i] + by_how_much[j] {
+                        // (square across from the one end, then along the other line)
+                        let foot = qm + dj * (pm - qm).dot(dj);
+                        joins.push((pm, foot));
+                        joins.push((foot, qm));
+                    }
+                }
+            }
+        }
+    }
+    let mut segs: Vec<(P2, P2, f64)> = moved.iter().map(|s| (s.0, s.1, 0.0)).collect();
+    // an end that cannot meet any line by being drawn out goes straight to the nearest one
+    for i in 0..n {
+        let (a, b) = moved[i];
+        let len = a.dist(b);
+        for (side, p) in [(0, a), (1, b)] {
+            if reach[i][side] < 0.1 {
+                continue;
+            }
+            let meets = (0..n).filter(|j| *j != i).any(|j| {
+                let (c, d) = moved[j];
+                line_isect(a, b, c, d).map(|(_, t, u)| {
+                    let out = if side == 0 { -t * len } else { (t - 1.0) * len };
+                    let l = c.dist(d);
+                    out.abs() <= reach[i][side] && u >= -reach[j][0] / l && u <= 1.0 + reach[j][1] / l
+                }).unwrap_or(false)
+            });
+            if meets || joins.iter().any(|s| seg_dist(p, s.0, s.1) < 0.02) {
+                continue;
+            }
+            let near = (0..n).filter(|j| *j != i).map(|j| seg_closest(p, moved[j].0, moved[j].1).0).min_by(|x, y| x.dist(p).partial_cmp(&y.dist(p)).unwrap_or(std::cmp::Ordering::Equal));
+            if let Some(q) = near.filter(|q| q.dist(p) < reach[i][side]) {
+                joins.push((p, q));
+            }
+        }
+    }
+    for j in joins.into_iter().filter(|j| j.0.dist(j.1) > 1e-6) {
+        segs.push((j.0, j.1, 0.0));
+        reach.push([0.02; 2]);
+    }
+    enclosed_within(&segs, Some(&reach))
+}
+
 /// Writes out the numbers and whole numbers that came with elements (kept marked until
 /// here): each the way its kind of measure is written; a number whose measure is not known
 /// is dropped rather than shown in the wrong unit.
-fn write_out_values(d: &mut Doc, defs: &std::collections::BTreeMap<i64, (String, String)>) {
+fn write_out_values(d: &mut Doc, defs: &std::collections::BTreeMap<i64, (String, String)>, materials: &std::collections::BTreeMap<i64, String>) {
     let units = d.units;
     let area_step = d.area_step;
     let study = std::env::var("BIMCRAFT_STUDY_VALUES").is_ok();
@@ -1297,20 +1572,7 @@ fn write_out_values(d: &mut Doc, defs: &std::collections::BTreeMap<i64, (String,
                 let s = seen.entry((format!("{:?}", kind), id, mark.chars().next().unwrap_or('?'))).or_insert((0, value.to_string()));
                 s.0 += 1;
             }
-            // what it measures: the project's own definition, or the table above
-            let measure = measure_of(id, defs);
-            let words = match (mark, measure) {
-                ("n", "length") => value.parse::<f64>().ok().map(|x| fmt_len(x, units)),
-                ("n", "area") => value.parse::<f64>().ok().map(|x| if area_step > 0.0 { fmt_area_step(x, units, area_step) } else { fmt_area(x, units) }),
-                ("n", "volume") => value.parse::<f64>().ok().map(|x| fmt_vol(x, units)),
-                ("n", "number") => value.parse::<f64>().ok().map(|x| format!("{}", (x * 1000.0).round() / 1000.0)),
-                // (the file keeps power in its own units: one watt is 10.7639 of them)
-                ("n", "power") => value.parse::<f64>().ok().map(|x| format!("{} W", (x / 10.763910416709722).round())),
-                ("i", "yes/no") => value.parse::<i64>().ok().map(|x| if x != 0 { "Yes".to_string() } else { "No".to_string() }),
-                ("i", "whole") => Some(value.to_string()),
-                _ => None,
-            };
-            if let Some(w) = words {
+            if let Some(w) = plain_value(id, &raw, defs, materials, units, area_step) {
                 if !out.iter().any(|p: &(i64, String)| p.0 == id) {
                     out.push((id, w));
                 }
@@ -1334,7 +1596,9 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
     // (a linked file's phases are its own and are not carried over)
     // the words that came with a placed thing, then those of its type
     let words = |i: &crate::rvt_parts::RvtInst| -> Vec<(i64, String)> {
-        let mut v = i.texts.clone();
+        // (an element a value names counts only when it is a material: others are not shown)
+        let of_use = |t: &&(i64, String)| t.1.strip_prefix("\u{1}e").map(|n| n.parse().map(|n: i64| parts.materials.contains_key(&n)).unwrap_or(false)).unwrap_or(true);
+        let mut v: Vec<(i64, String)> = i.texts.iter().filter(of_use).cloned().collect();
         // (a value of its family comes as words, or marked as a number or a whole number
         // when its measure is known; one without words or a known measure is left out)
         let of_family = |v: &mut Vec<(i64, String)>, values: &[crate::rvt_parts::RvtValue]| {
@@ -1346,6 +1610,10 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                     v.push((x.id, x.words.clone()));
                     continue;
                 }
+                if let Some(name) = parts.materials.get(&x.element) {
+                    v.push((x.id, name.clone()));
+                    continue;
+                }
                 match measure_of(x.id, &parts.defs) {
                     "" => {}
                     "yes/no" | "whole" => v.push((x.id, format!("\u{1}i{}", x.whole))),
@@ -1354,8 +1622,8 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             }
         };
         of_family(&mut v, &i.values);
-        if let Some(s) = parts.symbols.get(&i.symbol_id) {
-            for t in &s.texts {
+        if let Some(s) = parts.master_of(i.symbol_id) {
+            for t in s.texts.iter().filter(of_use) {
                 if !v.iter().any(|x| x.0 == t.0) {
                     v.push(t.clone());
                 }
@@ -1390,6 +1658,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
     };
     let level_at = |d: &Doc, z: f64| -> Level { d.levels.iter().filter(|l| l.elev <= z + 0.5).last().unwrap_or(&d.levels[0]).clone() };
 
+    let mut slab_types: Vec<ElemType> = vec![];
     for s in &parts.slabs {
         let kind = match s.kind.as_str() {
             "floor" => Kind::Floor,
@@ -1409,12 +1678,34 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         if turn < 0.0 {
             outline.reverse();
         }
-        let z = outline.iter().map(|p| p[2]).fold(f64::MAX, f64::min);
+        // (a floor hangs down from its top; the outline found can be the one of its underside)
+        let low = outline.iter().map(|p| p[2]).fold(f64::MAX, f64::min);
+        let z = if kind == Kind::Floor { s.top.map(|t| place([0.0, 0.0, t])[2]).unwrap_or(low) } else { low };
         let level = level_named(d, s.level_id).unwrap_or_else(|| level_at(d, z));
         let mut e = d.make(kind, level.id, None);
         e.pts = outline.iter().map(|p| p2(p[0], p[1])).collect();
+        let ty = parts.slab_types.get(&s.type_id);
         if s.thickness > 1e-4 {
             e.h = s.thickness;
+        } else if let Some(sum) = ty.map(|t| t.layers.iter().map(|l| l.0).sum::<f64>()).filter(|x| *x > 1e-4 && *x < 20.0) {
+            e.h = sum;
+        }
+        // its own type by the name the file gives it, with the materials of its layers
+        if let Some(t) = ty.filter(|_| link.is_none()) {
+            if !slab_types.iter().any(|x| x.kind == kind && x.name == t.name) {
+                let layers: Vec<(String, f64)> = t.layers.iter().map(|l| (parts.materials.get(&l.1).cloned().unwrap_or_default(), l.0)).collect();
+                slab_types.push(ElemType { kind, name: t.name.clone(), w: 0.0, h: e.h, d: 0.0, material: main_material(&layers).unwrap_or_default() });
+                if !layers.is_empty() {
+                    d.layers.push((kind, t.name.clone(), layers));
+                }
+            }
+            e.ty = t.name.clone();
+            e.params = s.texts.iter().filter(|t| !t.1.starts_with("\u{1}e")).cloned().collect();
+            for x in t.texts.iter().filter(|t| !t.1.starts_with("\u{1}e")) {
+                if !e.params.iter().any(|p| p.0 == x.0) {
+                    e.params.push(x.clone());
+                }
+            }
         }
         e.off = z - level.elev;
         // the outline gives a flat slab at the lowest edge; the true shape (slopes, holes) goes on top
@@ -1435,6 +1726,8 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             _ => n.roofs += 1,
         }
     }
+    slab_types.retain(|t| d.find_type(t.kind, &t.name).is_none());
+    d.types.append(&mut slab_types);
     if linked {
         return n;
     }
@@ -1489,6 +1782,8 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
     let mut split: std::collections::HashSet<Id> = Default::default();
     for (i, own_id) in parts.instances.iter().zip(parts.instance_ids.iter()) {
         let known = parts.symbols.get(&i.symbol_id);
+        // (its name and the values it gives are kept with the type it is a twin of)
+        let master = parts.master_of(i.symbol_id);
         let cat = parts.category_of(i.symbol_id);
         let family = known.and_then(|s| parts.families.get(&s.family_id)).map(|f| f.name.as_str()).unwrap_or("");
         // a shape kept under the placed thing's own number stands where the thing stands, and
@@ -1540,7 +1835,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             // hole in the wall is usually larger by the frame around it
             let stated = |id: i64, hole: f64| -> f64 {
                 let of = |v: &[crate::rvt_parts::RvtValue]| v.iter().find(|x| x.id == id).map(|x| x.number).filter(|x| *x > 0.3);
-                of(&i.values).or_else(|| known.and_then(|s| of(&s.values))).map(|x| hole - x).filter(|x| x.abs() > 1e-6 && x.abs() < 1.5).unwrap_or(0.0)
+                of(&i.values).or_else(|| master.and_then(|s| of(&s.values))).map(|x| hole - x).filter(|x| x.abs() > 1e-6 && x.abs() < 1.5).unwrap_or(0.0)
             };
             e.frame = [stated(-1001301, w), stated(-1001300, h)];
             let above = zb - d.elev(wall_level);
@@ -1556,7 +1851,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.family = family.to_string();
             // its own type, by the name the file gives it (the family's name where the
             // type's own could not be read)
-            if let Some(name) = known.map(|s| s.name.as_str()).filter(|n| !n.is_empty()).or(Some(family).filter(|n| !n.is_empty())) {
+            if let Some(name) = master.map(|s| s.name.as_str()).filter(|n| !n.is_empty()).or(Some(family).filter(|n| !n.is_empty())) {
                 if d.find_type(kind, name).is_none() && !new_types.iter().any(|t| t.kind == kind && t.name == name) {
                     new_types.push(ElemType { kind, name: name.to_string(), w, h, d: e.d, material: String::new() });
                 }
@@ -1566,6 +1861,27 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.params = words(i);
             e.phase = phase(i.phase_id);
             e.gone = phase(i.gone_id);
+            e.cat = cat;
+            // the rooms on its two sides: "from" is the one behind it, "to" the one it faces
+            // (estimated; a person can have swapped them)
+            let face = p2(i.y[0], i.y[1]).norm();
+            let side = |dir: f64| -> Option<String> {
+                let q = c + face * (dir * (walls[k].4 + 1.0));
+                let z = zb + 1.0;
+                let here = |r: &&Element| r.kind == Kind::Room && r.outline.len() >= 3 && pt_in_poly(q, &r.outline) && !r.holes.iter().any(|h| pt_in_poly(q, h)) && d.elev(r.level) <= z + 0.5 && d.elev(r.level) > z - 12.0;
+                // (of rooms one above the other the nearest below, the door's own phase first)
+                let mut found: Vec<&Element> = d.elems.iter().filter(here).collect();
+                found.sort_by(|a, b| ((a.phase != e.phase) as u8, -d.elev(a.level)).partial_cmp(&((b.phase != e.phase) as u8, -d.elev(b.level))).unwrap_or(std::cmp::Ordering::Equal));
+                found.first().map(|r| r.mark.clone())
+            };
+            let from = side(if i.rooms_swapped { 1.0 } else { -1.0 });
+            let to = side(if i.rooms_swapped { -1.0 } else { 1.0 });
+            if std::env::var("BIMCRAFT_STUDY_DOORS").is_ok() {
+                println!("DOOR {:?} from {:?} to {:?} swapped {} family {:?}", e.mark, from, to, i.rooms_swapped, family);
+            }
+            if let Some(number) = from {
+                e.params.push((-1006901, number));
+            }
             d.elems.push(e);
             if kind == Kind::Door {
                 n.doors += 1;
@@ -1616,13 +1932,26 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             }
             (p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5), hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], lo[2], 0.0)
         };
+        // people and the like are pictures put in when the original renders: their type only
+        // says how tall they are. They come in as a plain box of that height, 18 by 12 inches
+        // (estimated; 3 feet where not even the height is given)
+        let (w, dep, h, z0) = if cat == ENTOURAGE && w < 0.02 && dep < 0.02 {
+            (1.5, 1.0, if sym_hi[2] > 0.5 { sym_hi[2] } else { 3.0 }, i.origin[2])
+        } else {
+            (w, dep, h, z0)
+        };
         let sizes = [w, dep, h, centre.x, centre.y, z0];
         if sizes.iter().any(|v| !v.is_finite()) || w > 300.0 || dep > 300.0 || h > 300.0 || (w < 0.02 && dep < 0.02) {
             n.left_out += 1;
             continue;
         }
         let level = level_named(d, i.level_id).unwrap_or_else(|| level_at(d, z0));
-        let sym_name = known.map(|s| s.name.as_str()).unwrap_or("");
+        let sym_name = master.map(|s| s.name.as_str()).unwrap_or("");
+        let sys = parts.sys_name(i.symbol_id).filter(|s| !s.1.is_empty());
+        let (family, sym_name) = match &sys {
+            Some((f, t, _)) => (f.as_str(), t.as_str()),
+            None => (family, sym_name),
+        };
         let type_name = match (family.is_empty(), sym_name.is_empty()) {
             (false, false) => format!("{} : {}", family, sym_name),
             (false, true) => family.to_string(),
@@ -1638,6 +1967,19 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         }
         let id = d.new_id();
         let mut e = Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() };
+        if cat == PANELS {
+            // a panel's own width and height, whichever way it stands: along the ground and up
+            let (wide, high) = if let Some(sh) = own_shape.filter(|_| model_box.is_some()) {
+                let pts: Vec<P2> = sh.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p2(p[0] as f64, p[1] as f64)).collect();
+                let far = |from: P2| pts.iter().cloned().fold(from, |best, p| if p.dist(from) > best.dist(from) { p } else { best });
+                let a = far(centre);
+                let t = sys.as_ref().map(|s| s.2).unwrap_or(0.0);
+                ((a.dist(far(a)).powi(2) - t * t).max(0.0).sqrt(), h)
+            } else {
+                (sym_hi[0] - sym_lo[0], sym_hi[2] - sym_lo[2])
+            };
+            e.frame = [e.w - wide, e.h - high];
+        }
         // (panels are taken to be glazed: what they are made of is not read)
         let glass = cat == PANELS;
         let shaped = match own_shape {
@@ -1665,6 +2007,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         e.params = words(i);
         e.phase = phase(i.phase_id);
         e.gone = phase(i.gone_id);
+        e.cat = cat;
         d.elems.push(e);
         n.others += 1;
     }

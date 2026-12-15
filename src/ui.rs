@@ -1362,7 +1362,12 @@ impl App {
                         }
                         ViewKind::Schedule => {
                             sect(ui, "Other");
-                            ro(ui, "Category", if v.takeoff { "Material Takeoff".into() } else { v.sched_kind.map(|k| k.label().to_string()).unwrap_or_default() });
+                            ro(ui, "Category", if v.takeoff { "Material Takeoff".into() } else { v.sched_kind.map(|k| k.label().to_string()).unwrap_or_else(|| match v.sched_of.as_str() {
+                                "groups" => "Model Groups".into(),
+                                "category" if v.sched_cat == -1 => "Multi-Category".into(),
+                                "category" => category_name(v.sched_cat).into(),
+                                of => of.chars().next().map(|c| c.to_uppercase().collect::<String>() + &of[c.len_utf8()..]).unwrap_or_default(),
+                            }) });
                         }
                         _ => {}
                     }

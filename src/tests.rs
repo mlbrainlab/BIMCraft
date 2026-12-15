@@ -87,7 +87,7 @@ fn original_files_open_as_projects() {
         assert!(pl.anchor.is_some() && (pl.pos.x - 2.1274).abs() < 1e-3 && (pl.pos.y - 1.0885).abs() < 1e-3);
         let three_d = d.views.iter().find(|v| v.id == pl.view).unwrap();
         assert!(three_d.name == "Cover" && three_d.scale == 120.0 && three_d.crop.is_some());
-        assert!(cover.placed.iter().any(|p| d.views.iter().any(|v| v.id == p.view && v.sheet_list)));
+        assert!(cover.placed.iter().any(|p| d.views.iter().any(|v| v.id == p.view && (v.sheet_list || v.sched_of == "sheets"))));
         // the file's own title block: its frame, its texts with the project's details filled
         // in, and its pictures; the title stands on its bottom edge, clear of the line below
         assert!(cover.bare);
@@ -152,7 +152,8 @@ fn original_files_open_as_projects() {
         assert!(shaped(Kind::Door) > 100 && shaped(Kind::Window) > 100 && shaped(Kind::Furniture) > 800 && shaped(Kind::Roof) > 10 && shaped(Kind::Floor) > 100, "{} doors, {} windows, {} furniture, {} roofs, {} floors with a shape", shaped(Kind::Door), shaped(Kind::Window), shaped(Kind::Furniture), shaped(Kind::Roof), shaped(Kind::Floor));
         // stairs, railings, wall trims, curtain panels and mullions come in by their true shapes
         let named = |k: Kind, ty: &str| d.elems.iter().filter(|e| e.kind == k && e.ty == ty && e.shape.is_some()).count();
-        let got = [named(Kind::Stair, "Stair Run"), named(Kind::Stair, "Stair Landing"), named(Kind::Railing, "Railing"), named(Kind::Generic, "Curtain Panel"), named(Kind::Generic, "Curtain Wall Mullion"), named(Kind::Generic, "Wall Sweep")];
+        let of_cat = |cat: i64| d.elems.iter().filter(|e| e.cat == cat && e.shape.is_some()).count();
+        let got = [named(Kind::Stair, "Stair Run"), named(Kind::Stair, "Stair Landing"), named(Kind::Railing, "Railing"), of_cat(-2000170), of_cat(-2000171), named(Kind::Generic, "Wall Sweep")];
         assert!(got[0] > 30 && got[1] > 10 && got[2] > 100 && got[3] > 100 && got[4] > 100 && got[5] > 100, "runs, landings, railings, panels, mullions, trims: {:?}", got);
         // a stair or railing is as high as its shape, and its line runs along it
         for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Stair | Kind::Railing) && e.shape.is_some()) {
@@ -323,12 +324,71 @@ fn original_files_open_as_projects() {
         assert!(rows[0][1].is_empty() && rows.iter().any(|r| r[0] == format!("{}: {}", rows[0][0], rows.iter().skip(1).take_while(|x| !x[1].is_empty()).count())), "{:?}", &rows[..3]);
         let levels = lists.iter().find(|v| v.sched_of == "levels").expect("a level schedule");
         assert_eq!(d.schedule(levels).1.len(), d.levels.len());
+        // each level has its type, its scope box and whether it is a storey (18 levels, all
+        // storeys); the grids stand in three groups by type, as many in each as the original
+        // last showed
+        let (_, lrows) = d.schedule(levels);
+        assert_eq!(lrows.len(), 18);
+        assert!(lrows.iter().all(|r| r[1].starts_with("Level: ") && r[7] == "Yes") && lrows.iter().any(|r| r[0] == "L2" && r[4] == "Levels"), "{lrows:?}");
+        let count_of = |rows: &[Vec<String>], head: &str, col: usize| -> i64 {
+            let at = rows.iter().position(|r| r[0] == head).unwrap_or_else(|| panic!("no group {head:?}"));
+            rows[at + 1..].iter().take_while(|r| r.iter().any(|c| !c.is_empty()) && !r[1..].iter().all(|c| c.is_empty())).filter_map(|r| r[col].parse::<i64>().ok()).sum()
+        };
+        let list = |name: &str| lists.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("no schedule {name:?}"));
+        let (_, grows) = d.schedule(list("WV_Grid Schedule"));
+        assert_eq!(["Grid: 1/4\" Bubble", "Grid: Dimension Reference", "Grid: No Bubble"].map(|g| count_of(&grows, g, 2)), [17, 1, 10], "{grows:?}");
+        // lists of sheets keep to their collection
+        assert_eq!(["Sheet Index_SD", "Sheet Index_Retail Space 108", "Sheet Index_Main"].map(|n| d.schedule(list(n)).1.len()), [10, 4, 49]);
+        // one row for each floor and material, with the height of the floor's top
+        let (_, green) = d.schedule(list("Green Roof Materials"));
+        assert_eq!(green.len(), 36);
+        for (material, top) in [("Paving - Brick Border", "59' - 11\""), ("Exterior Decking", "46' - 6\""), ("Stone Tiles", "54' - 6 1/2\"")] {
+            assert!(green.iter().any(|r| r[4] == material && r[1] == top), "no {material} at {top}: {green:?}");
+        }
+        // placed families by category: plants, parking spaces, curtain and solar panels, and
+        // the fixtures of every category whose type mark begins with FX
+        let last = |name: &str| d.schedule(list(name)).1.last().unwrap().clone();
+        assert_eq!(last("Planting Schedule")[0], "Grand total: 117");
+        let (_, park) = d.schedule(list("Parking Schedule"));
+        assert!(park.iter().any(|r| r[0] == "P90" && r[2] == "18"), "{park:?}");
+        let (_, solar) = d.schedule(list("Solar Panel Schedule"));
+        assert_eq!(last("WV_Entourage Schedule")[0], "Grand total: 10", "{:?}", d.schedule(list("WV_Entourage Schedule")).1);
+        assert!(solar.iter().any(|r| r == &["3' - 2\"", "6' - 4\"", "582 SF", "29"]) && last("Solar Panel Schedule")[2] == "2286 SF", "{solar:?}");
+        let (_, fx) = d.schedule(list("Fixture Schedule - Retail Space 108"));
+        assert_eq!(fx.iter().filter(|r| r[2] == "Furniture").count(), 7, "{fx:?}");
+        assert_eq!(fx.last().unwrap()[0], "Grand total: 60");
+        // placed groups: the totals, and the counts per type and level, of the original's tables
+        assert_eq!(last("WV_Groups")[0], "Grand total: 107");
+        let (_, cores) = d.schedule(list("WV_Residential Cores (Type List)"));
+        assert_eq!(cores.iter().map(|r| r[1].as_str()).collect::<Vec<_>>(), ["7", "2", "5", "4", "1", "2", "21"], "{cores:?}");
+        // levels go by their height, not by their name
+        let (_, by_level) = d.schedule(list("WV_Groups"));
+        let heads: Vec<&str> = by_level.iter().filter(|r| !r[0].is_empty() && r[1..].iter().all(|c| c.is_empty())).map(|r| r[0].as_str()).collect();
+        assert_eq!(heads, ["L1 - Block 35", "L2", "L3", "L4", "L5", "R1", "Block 39 - Parapet", "R2"]);
+        // areas, measured from their own boundary lines: as many as the original lists, with the
+        // sizes its own tables last showed (to 1 in 100, or 1 SF for the small ones)
+        let sizes = |name: &str| -> Vec<f64> {
+            let (head, rows) = d.schedule(list(name));
+            let at = head.iter().position(|h| h == "Area").expect("an area column");
+            rows.iter().filter(|r| !r[0].starts_with("Grand total")).filter_map(|r| r[at].strip_suffix(" SF").and_then(|v| v.parse::<f64>().ok())).collect()
+        };
+        let has = |of: &[f64], want: f64| of.iter().any(|v| (v - want).abs() <= (want * 0.01).max(1.0));
+        let gross = sizes("WV_Area Schedule (Gross Building)");
+        assert_eq!(gross.len(), 14, "{gross:?}");
+        for want in [10219.0, 2485.0, 7747.0, 13054.0, 244.0, 403.0, 380.0] {
+            assert!(has(&gross, want), "no gross area of {want}: {gross:?}");
+        }
+        let rentable = sizes("WV_Area Schedule (Rentable)");
+        assert_eq!(rentable.len(), 87, "{rentable:?}");
+        for want in [506.0, 1778.0, 2631.0, 1136.0, 2539.0, 2441.0, 1304.0, 1668.0, 2366.0, 10379.0, 250.0, 6701.0, 88.0] {
+            assert!(has(&rentable, want), "no rentable area of {want}: {rentable:?}");
+        }
         // doors and windows carry their own type names
         assert!(d.elems.iter().filter(|e| e.kind == Kind::Door).all(|e| e.ty != "Single Door 900 x 2100"));
         // panels are see-through, and the curtain walls they stand in draw none of their own
         let bare = d.elems.iter().filter(|e| e.kind == Kind::CurtainWall && e.bare).count();
         assert!(bare >= 5, "{bare} curtain walls with panels of their own");
-        let panel = d.elems.iter().find(|e| e.ty == "Curtain Panel").unwrap();
+        let panel = d.elems.iter().find(|e| e.cat == PANELS && e.ty == "System Panel : Glazed").expect("a glazed panel");
         assert!(d.shape_faces(panel).unwrap().iter().all(|f| f.2));
         let wall = d.elems.iter().find(|e| e.kind == Kind::CurtainWall && e.bare).unwrap();
         assert!(crate::render::elem_geometry(&d, wall).0.is_empty());
