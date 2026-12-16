@@ -15,6 +15,8 @@ pub struct ShapeFace {
     pub lines: Option<Vec<[[f32; 3]; 2]>>,
     /// see-through, like glass
     pub glass: bool,
+    /// the number of the material it is shown in (0 for none)
+    pub mat: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,6 +89,8 @@ pub struct Shapes {
     uses: HashMap<i64, Vec<(i64, Trf)>>,
     /// line styles by number: the category (or part of one) each stands for
     pub styles: std::collections::BTreeMap<i64, i64>,
+    /// the material each of those styles is shown in
+    pub style_mats: std::collections::BTreeMap<i64, i64>,
     /// for study: per part-of-category number, how many solids and how many of them are thin sheets
     pub kinds: std::collections::BTreeMap<i64, (usize, usize)>,
     pub stats: ShapeStats,
@@ -513,7 +517,7 @@ fn moved(f: &ShapeFace, t: &Trf) -> ShapeFace {
     if det < 0.0 {
         pts.reverse();
     }
-    ShapeFace { pts, lines: f.lines.as_ref().map(|l| l.iter().map(|s| [at(&s[0]), at(&s[1])]).collect()), glass: f.glass }
+    ShapeFace { pts, lines: f.lines.as_ref().map(|l| l.iter().map(|s| [at(&s[0]), at(&s[1])]).collect()), glass: f.glass, mat: f.mat }
 }
 
 fn area3(p: &[P3]) -> (P3, f64) {
@@ -695,6 +699,10 @@ impl Shapes {
             _ => -1,
         };
         let glass = GLASS.contains(&part);
+        let part_mat = match geo.part("m_GInfo", "m_categoryId") {
+            Some(Val::Int(style)) => self.style_mats.get(style).copied().unwrap_or(0),
+            _ => 0,
+        };
         // a line or an arc, and the places along it where it starts and ends
         let curve_of = |k: usize| -> Option<(Curve, (f64, f64))> {
             let o = objs.get(k)?;
@@ -806,6 +814,8 @@ impl Shapes {
             }
         }
         for f in face_ids {
+            // the face's own material goes before that of the part of the category it belongs to
+            let mat = objs.get(f).and_then(|o| o.int("m_renderStyleId")).filter(|m| *m > 0).unwrap_or(part_mat);
             // a face can itself be marked as looking the other way from its surface
             let face_turned = objs.get(f).and_then(|o| o.int("m_faceFlags_v9")).map(|v| v & 2 != 0).unwrap_or(false);
             let Some(Some((surf, turned))) = surfs.get(&f) else {
@@ -879,7 +889,7 @@ impl Shapes {
                     pts.reverse();
                 }
                 let small = |p: P3| [p[0] as f32, p[1] as f32, p[2] as f32];
-                out.push((a, ShapeFace { glass, pts: pts.into_iter().map(small).collect(), lines: lines.map(|l| l.into_iter().map(|s| [small(surf.at(s[0])), small(surf.at(s[1]))]).collect()) }));
+                out.push((a, ShapeFace { glass, mat, pts: pts.into_iter().map(small).collect(), lines: lines.map(|l| l.into_iter().map(|s| [small(surf.at(s[0])), small(surf.at(s[1]))]).collect()) }));
             };
             match surf {
                 Surf::Flat { .. } => {

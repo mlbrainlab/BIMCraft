@@ -58,6 +58,41 @@ pub enum Kind {
     Mask,
     Cloud,
     Image,
+    // ---- added by `kit.rs`: sweeps and edges, masses, reinforcement, steel parts, fittings ...
+    Trim,
+    Mass,
+    InPlace,
+    Rebar,
+    RebarArea,
+    Steel,
+    Fitting,
+    Space,
+    SpaceSep,
+    Area,
+    AreaLine,
+    PointLoad,
+    LineLoad,
+    AreaLoad,
+    Support,
+    AnaMember,
+    AnaPanel,
+    Decal,
+    PointCloud,
+    Part,
+    Opening,
+    GlassRoof,
+    Matchline,
+    ScopeBox,
+    PlanRegion,
+    // ---- and notes
+    Wire,
+    Symbol,
+    DetailItem,
+    RepeatDetail,
+    Insulation,
+    RadDim,
+    LegendBox,
+    ContourLabel,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -78,6 +113,10 @@ pub const ALL_KINDS: &[Kind] = &[
     Kind::Conduit, Kind::Shaft, Kind::Topo, Kind::PropertyLine, Kind::SiteComp, Kind::Generic, Kind::ModelLine, Kind::ModelText,
     Kind::RefPlane, Kind::SectionMark, Kind::Text, Kind::DetailLine, Kind::Dim, Kind::AngDim, Kind::SpotElev, Kind::Tag,
     Kind::Region, Kind::Mask, Kind::Cloud, Kind::Image,
+    Kind::Trim, Kind::Mass, Kind::InPlace, Kind::Rebar, Kind::RebarArea, Kind::Steel, Kind::Fitting, Kind::Space, Kind::SpaceSep, Kind::Area, Kind::AreaLine,
+    Kind::PointLoad, Kind::LineLoad, Kind::AreaLoad, Kind::Support, Kind::AnaMember, Kind::AnaPanel, Kind::Decal, Kind::PointCloud, Kind::Part, Kind::Opening,
+    Kind::GlassRoof, Kind::Matchline, Kind::ScopeBox, Kind::PlanRegion, Kind::Wire, Kind::Symbol, Kind::DetailItem, Kind::RepeatDetail, Kind::Insulation,
+    Kind::RadDim, Kind::LegendBox, Kind::ContourLabel,
 ];
 
 impl Element {
@@ -116,9 +155,11 @@ impl Kind {
         match self {
             Wall | CurtainWall | Beam | Brace | WallFooting | Stair | Ramp | Railing | RoomSep | Duct | Pipe | CableTray
             | Conduit | PropertyLine | ModelLine | RefPlane | SectionMark | DetailLine => Geo::Line,
+            Trim | Rebar | SpaceSep | AreaLine | LineLoad | AnaMember | Matchline | Wire | RepeatDetail | Insulation | ContourLabel => Geo::Line,
             Floor | Roof | Ceiling | Shaft | Topo | Region | Mask | Cloud => Geo::Poly,
+            Mass | InPlace | RebarArea | AreaLoad | AnaPanel | Opening | GlassRoof | Part | ScopeBox | PlanRegion => Geo::Poly,
             Door | Window => Geo::Hosted,
-            Dim | AngDim => Geo::Dim,
+            Dim | AngDim | RadDim => Geo::Dim,
             Tag => Geo::Tag,
             _ => Geo::Point,
         }
@@ -175,12 +216,46 @@ impl Kind {
             Mask => "Masking Regions",
             Cloud => "Revision Clouds",
             Image => "Images",
+            Trim => "Sweeps and Edges",
+            Mass => "Mass",
+            InPlace => "In-Place Models",
+            Rebar => "Structural Rebar",
+            RebarArea => "Area, Path and Fabric Reinforcement",
+            Steel => "Steel Connections",
+            Fitting => "Fittings and Accessories",
+            Space => "Spaces",
+            SpaceSep => "Space Separation Lines",
+            Area => "Areas",
+            AreaLine => "Area Boundaries",
+            PointLoad => "Point Loads",
+            LineLoad => "Line Loads",
+            AreaLoad => "Area Loads",
+            Support => "Boundary Conditions",
+            AnaMember => "Analytical Members",
+            AnaPanel => "Analytical Panels",
+            Decal => "Decals and Split Faces",
+            PointCloud => "Point Clouds",
+            Part => "Parts",
+            Opening => "Openings",
+            GlassRoof => "Curtain Systems",
+            Matchline => "Matchline",
+            ScopeBox => "Scope Boxes",
+            PlanRegion => "Plan Regions",
+            Wire => "Wires",
+            Symbol => "Generic Annotations",
+            DetailItem => "Detail Components",
+            RepeatDetail => "Repeating Details",
+            Insulation => "Insulation",
+            RadDim => "Radial and Arc Dimensions",
+            LegendBox => "Legends and Keys",
+            ContourLabel => "Contour Labels",
         }
     }
     /// Belongs to one drawing only (notes, dimensions, tags).
     pub fn is_anno(self) -> bool {
         use Kind::*;
         matches!(self, Text | DetailLine | Dim | AngDim | SpotElev | Tag | Region | Mask | Cloud | Image)
+            || matches!(self, Wire | Symbol | DetailItem | RepeatDetail | Insulation | RadDim | LegendBox | ContourLabel)
     }
     pub fn color(self) -> [u8; 3] {
         use Kind::*;
@@ -205,6 +280,19 @@ impl Kind {
             Topo => [150, 180, 120],
             SiteComp => [90, 150, 80],
             Generic => [200, 200, 204],
+            Trim => [214, 202, 180],
+            Mass => [190, 205, 220],
+            InPlace | Part => [205, 195, 175],
+            Rebar | RebarArea => [150, 80, 60],
+            Steel => [130, 138, 150],
+            Fitting => [125, 165, 205],
+            PointLoad => [210, 60, 50],
+            LineLoad => [225, 120, 30],
+            AreaLoad => [150, 80, 190],
+            Support => [60, 140, 90],
+            AnaMember => [230, 120, 30],
+            AnaPanel => [120, 180, 120],
+            GlassRoof => [150, 200, 230],
             _ => [200, 200, 200],
         }
     }
@@ -280,10 +368,22 @@ pub struct Element {
     /// how it sits on the element (see `Doc::shape_faces`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shape: Option<ShapeUse>,
+    /// The group it belongs to (0 for none): the elements of a group are chosen together.
+    #[serde(skip_serializing_if = "is_zero_id")]
+    pub group: Id,
     /// A curtain wall whose panels and mullions are things of their own (brought in from an
     /// original file): the wall itself draws none.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bare: bool,
+    /// Its own values by name: those a tool gave it and the project's own parameters.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, String>,
+    /// Pieces taken out of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<crate::kit::Cut>,
+    /// Points with heights above its level (ground).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub p3: Vec<[f64; 3]>,
 }
 impl Default for Element {
     fn default() -> Self {
@@ -291,7 +391,7 @@ impl Default for Element {
             id: 0, kind: Kind::Wall, ty: String::new(), level: 0, view: None, pts: vec![], host: None, w: 0.0, h: 0.0, cat: 0, phase: 0, gone: 0, frame: [0.0; 2], outline: vec![], holes: vec![], params: vec![],
             d: 0.0, off: 0.0, slope: 0.0, rot: 0.0, top: None, flip: false, flip2: false, text: String::new(),
             mark: String::new(), comments: String::new(), family: String::new(), pinned: false, structural: false, room_bounding: true,
-            demolished: false, align: 0, linked: false, shape: None, bare: false,
+            demolished: false, align: 0, linked: false, shape: None, group: 0, bare: false, props: BTreeMap::new(), cuts: vec![], p3: vec![],
         }
     }
 }
@@ -462,6 +562,33 @@ pub struct View {
     /// elements made in a later phase are not part of it.
     #[serde(skip_serializing_if = "is_zero_u8")]
     pub phase: u8,
+    /// Graphics set for single elements, and for whole categories, in this view.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<(Id, Look)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kind_looks: Vec<(Kind, Look)>,
+    /// camera, filters, scope box and the like (see `kit.rs`)
+    #[serde(skip_serializing_if = "plain_kit")]
+    pub kit: crate::kit::ViewKit,
+}
+fn plain_kit(k: &crate::kit::ViewKit) -> bool {
+    *k == crate::kit::ViewKit::default()
+}
+/// How an element or a category is drawn in one view, where that differs from usual.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub line: Option<[u8; 3]>,
+    pub fill: Option<[u8; 3]>,
+    /// pen number; 0 leaves it as it is
+    pub pen: u8,
+    /// halfway to white
+    pub half: bool,
+}
+/// What the text of a tag says when the tag shows its element's material.
+pub const MATERIAL_TAG: &str = "<material>";
+fn is_zero_id(n: &Id) -> bool {
+    *n == 0
 }
 fn is_zero_i64(n: &i64) -> bool {
     *n == 0
@@ -611,6 +738,12 @@ impl SchedFilter {
 pub struct SchedCol {
     pub head: String,
     pub what: String,
+    /// How a worked-out column gets its values from the other columns (`what` is "formula").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Formula>,
+    /// What such a column measures: "whole", "length", "area", "volume" or "number".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub measure: String,
     /// Kept out of sight (still used for sorting and filters).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
@@ -618,13 +751,74 @@ pub struct SchedCol {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub total: bool,
 }
+/// The sum a worked-out schedule column stands for.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Formula {
+    Number(f64),
+    /// the value of another column of the same row, by its place
+    Column(usize),
+    /// '+', '-', '*' or '/'
+    Sum(char, Box<Formula>, Box<Formula>),
+    Round(Box<Formula>),
+    RoundUp(Box<Formula>),
+    RoundDown(Box<Formula>),
+}
+impl Formula {
+    /// The value in a row; `column` gives the number in another column (`None` when it holds
+    /// something that is not a number). Nothing when it cannot be worked out, such as a
+    /// division by zero.
+    pub fn value(&self, column: &dyn Fn(usize) -> Option<f64>) -> Option<f64> {
+        let x = match self {
+            Formula::Number(x) => *x,
+            Formula::Column(c) => column(*c)?,
+            Formula::Sum(op, a, b) => {
+                let (a, b) = (a.value(column)?, b.value(column)?);
+                match op {
+                    '+' => a + b,
+                    '-' => a - b,
+                    '*' => a * b,
+                    _ if b == 0.0 => return None,
+                    _ => a / b,
+                }
+            }
+            Formula::Round(a) => a.value(column)?.round(),
+            // (a whole number a hair off stays that number)
+            Formula::RoundUp(a) => (a.value(column)? - 1e-9).ceil(),
+            Formula::RoundDown(a) => (a.value(column)? + 1e-9).floor(),
+        };
+        Some(x).filter(|x| x.is_finite())
+    }
+}
+
+/// The number written in a schedule cell, in feet, square feet or cubic feet where it has a
+/// unit. An empty cell counts as 0, as in the original; words are no number.
+fn cell_number(text: &str) -> Option<f64> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Some(0.0);
+    }
+    if t.contains('\'') || t.ends_with('"') {
+        return parse_len(t, UnitSys::Imperial);
+    }
+    let (number, unit) = t.split_once(' ').unwrap_or((t, ""));
+    let x: f64 = number.parse().ok()?;
+    match unit {
+        "" | "SF" | "CF" | "W" => Some(x),
+        "mm" => Some(mm(x)),
+        "m²" => Some(x / 0.09290304),
+        "m³" => Some(x / 0.028316846592),
+        _ => None,
+    }
+}
+
 impl Default for View {
     fn default() -> Self {
         View {
             id: 0, kind: ViewKind::Plan, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, phase: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
+            kit: Default::default(),
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
-            sched_cols: vec![], sched_of: String::new(), sched_cat: 0, sched_scheme: String::new(), sched_by_material: false, unlisted: false, no_scale: false, sched_sort: vec![], sched_group: vec![], sched_fold: false, sched_total: None, sched_filters: vec![], sched_heads: vec![], words: vec![], phase_filter: None,
+            sched_cols: vec![], sched_of: String::new(), sched_cat: 0, sched_scheme: String::new(), sched_by_material: false, unlisted: false, no_scale: false, sched_sort: vec![], sched_group: vec![], sched_fold: false, sched_total: None, sched_filters: vec![], sched_heads: vec![], words: vec![], phase_filter: None, looks: vec![], kind_looks: vec![],
         }
     }
 }
@@ -748,6 +942,21 @@ pub struct Doc {
     /// material and width of each layer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<(Kind, String, Vec<(String, f64)>)>,
+    /// Chosen elements kept under a name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sel_sets: Vec<(String, Vec<Id>)>,
+    /// Looks of views kept under a name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<View>,
+    /// The view the project opens on (0: the first plan).
+    #[serde(default, skip_serializing_if = "is_zero_id")]
+    pub start_view: Id,
+    /// The colours of the materials that came with a file, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paints: BTreeMap<String, [u8; 3]>,
+    /// settings kept as tables, filters, findings, links ... (see `kit.rs`)
+    #[serde(default)]
+    pub kit: crate::kit::DocKit,
     /// True shapes brought in from original files, by number; elements point at them.
     #[serde(default)]
     pub shapes: ShapeStore,
@@ -763,6 +972,9 @@ pub struct ShapeFace {
     /// see-through, like glass
     #[serde(default)]
     pub glass: bool,
+    /// the colour of its own material
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<[u8; 3]>,
 }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct ShapeDef {
@@ -798,8 +1010,9 @@ impl<'de> Deserialize<'de> for ShapeStore {
     }
 }
 
-/// A face of a true shape placed in the model: corners, outline segments, see-through.
-pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool);
+/// A face of a true shape placed in the model: corners, outline segments, see-through, and the
+/// colour of its own material.
+pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>);
 
 impl Doc {
     /// An element's own place: its point (at its lowest height) and the angle of its x direction.
@@ -835,7 +1048,7 @@ impl Doc {
                     if det < 0.0 {
                         pts.reverse();
                     }
-                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass)
+                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass, f.paint)
                 })
                 .collect(),
         )
@@ -978,11 +1191,15 @@ fn default_types() -> Vec<ElemType> {
 impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
-            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], layers: vec![],
+            kit: Default::default(),
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], paints: BTreeMap::new(), layers: vec![],
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             snaps: Snaps::for_units(units),
             pictures: vec![],
             shapes: ShapeStore::default(),
+            sel_sets: vec![],
+            templates: vec![],
+            start_view: 0,
         };
         if units == UnitSys::Imperial {
             // imperial defaults read from the original (see MECHANICS.md)
@@ -1096,6 +1313,12 @@ impl Doc {
     /// Builds a new element of a kind with its type's sizes applied.
     pub fn make(&mut self, kind: Kind, level: Id, ty: Option<&str>) -> Element {
         let id = self.new_id();
+        if !self.types.iter().any(|t| t.kind == kind) {
+            // (projects saved before these kinds existed get their usual types when first used)
+            for (k, name, w, h, d, material) in crate::kit::KIT_TYPES.iter().filter(|t| t.0 == kind) {
+                self.types.push(ElemType { kind: *k, name: name.to_string(), w: mm(*w), h: mm(*h), d: mm(*d), material: material.to_string() });
+            }
+        }
         let mut e = Element { id, kind, level, ..Default::default() };
         let t = ty.and_then(|n| self.find_type(kind, n)).or_else(|| self.types.iter().find(|t| t.kind == kind)).cloned();
         if let Some(t) = t {
@@ -1135,7 +1358,26 @@ impl Doc {
             Kind::Text => e.text = "Text".into(),
             Kind::ModelText => e.text = "Model Text".into(),
             Kind::SectionMark => e.d = 30.0,
+            Kind::Fitting => e.off = mm(2700.0),
+            // (a load to start from: the size and the case it belongs to are changed in Properties)
+            Kind::PointLoad | Kind::LineLoad | Kind::AreaLoad => {
+                let (name, size) = match kind {
+                    Kind::PointLoad => ("Force Z (kN)", -10.0),
+                    Kind::LineLoad => ("Force Z (kN/m)", -5.0),
+                    _ => ("Force Z (kN/m²)", -2.0),
+                };
+                e.set_prop(name, size);
+                e.set_prop("Load Case", "Live");
+            }
+            Kind::Space | Kind::Area => {
+                e.text = if kind == Kind::Space { "Space".into() } else { self.table("Area Types").first().map(|r| r[0].clone()).unwrap_or_else(|| "Area".into()) };
+                e.mark = format!("{}", self.elems.iter().filter(|x| x.kind == kind).count() + 1);
+            }
             _ => {}
+        }
+        // things that stand on the work plane
+        if self.kit.plane.0 == level && matches!(kind, Kind::Furniture | Kind::Beam | Kind::Mass | Kind::InPlace | Kind::MechEquip | Kind::Generic | Kind::ModelText | Kind::ModelLine | Kind::Steel) {
+            e.off += self.kit.plane.1;
         }
         e
     }
@@ -1232,6 +1474,9 @@ impl Doc {
             Window => (base + e.d, base + e.d + e.h),
             Duct | Pipe | CableTray | Conduit => (base - e.h * 0.5, base + e.h * 0.5),
             Railing => (base, base + e.h),
+            Matchline | ScopeBox => (-1.0e4, 1.0e4),
+            Fitting => (base - e.h * 0.5, base + e.h * 0.5),
+            Rebar | RebarArea => (base, base + e.w.max(0.01)),
             _ => (base, base + e.h),
         }
     }
@@ -1286,9 +1531,18 @@ impl Doc {
                 let holes: f64 = self.elems.iter().filter(|x| x.host == Some(e.id) && matches!(x.kind, Door | Window)).map(|x| x.w * x.h).sum();
                 (gross - holes).max(0.0)
             }
-            Floor | Ceiling | Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
-            Roof => poly_area(&e.pts).abs() / e.slope.cos().max(0.2),
-            Room => self.room_size(e).map(|s| s.0).unwrap_or(0.0),
+            Topo if e.p3.len() >= 3 => {
+                let side = |t: &[[f64; 3]; 3]| {
+                    let (u, v) = ([t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]], [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]]);
+                    ((u[1] * v[2] - u[2] * v[1]).powi(2) + (u[2] * v[0] - u[0] * v[2]).powi(2) + (u[0] * v[1] - u[1] * v[0]).powi(2)).sqrt() * 0.5
+                };
+                self.ground_mesh(e).iter().map(side).sum()
+            }
+            Floor | Ceiling => (poly_area(&e.pts).abs() - self.cut_area(e)).max(0.0),
+            Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
+            Mass | InPlace | RebarArea | AreaLoad | AnaPanel | Opening | GlassRoof | Part => poly_area(&e.pts).abs(),
+            Roof => (poly_area(&e.pts).abs() - self.cut_area(e)).max(0.0) / e.slope.cos().max(0.2),
+            Room | Space | Area => self.room_size(e).map(|s| s.0).unwrap_or(0.0),
             _ if e.cat == PANELS => ((e.w - e.frame[0]) * (e.h - e.frame[1])).max(0.0),
             _ => 0.0,
         }
@@ -1302,7 +1556,10 @@ impl Doc {
             Column | StructColumn => e.w * e.d * (z1 - z0),
             Foundation => e.w * e.d * e.h,
             Beam | Brace | WallFooting | Duct | Pipe | CableTray | Conduit => self.length(e) * e.w * e.h,
-            Room => self.area(e) * self.level_above(e.level).map(|l| l.elev - self.elev(e.level)).unwrap_or(mm(2400.0)),
+            Room | Space => self.area(e) * self.level_above(e.level).map(|l| l.elev - self.elev(e.level)).unwrap_or(mm(2400.0)),
+            Mass | InPlace | Part => crate::render::shape_geometry(self, e).0.iter().map(|s| poly_area(&s.poly).abs() * (s.z1 - s.z0)).sum(),
+            Trim => self.length(e) * e.w * e.h,
+            Rebar => self.length(e) * std::f64::consts::FRAC_PI_4 * e.w * e.w * e.num("Number", 1.0),
             _ => 0.0,
         }
     }
@@ -1346,14 +1603,21 @@ impl Doc {
         if room.outline.len() >= 3 && pt_in_poly(p, &room.outline) {
             return Some(room.outline.clone());
         }
-        self.level_faces(room.level).into_iter().filter(|f| pt_in_poly(p, f)).min_by(|a, b| poly_area(a).abs().partial_cmp(&poly_area(b).abs()).unwrap())
+        let faces = if room.kind == Kind::Room { self.level_faces(room.level) } else { enclosed(&self.bound_segs(room.kind, room.level)) };
+        faces.into_iter().filter(|f| pt_in_poly(p, f)).min_by(|a, b| poly_area(a).abs().partial_cmp(&poly_area(b).abs()).unwrap())
     }
 
     // ---------- text shown by notes ----------
     pub fn tag_text(&self, tag: &Element) -> String {
         let Some(h) = tag.host.and_then(|h| self.get(h)) else { return "?".into() };
+        if tag.text == MATERIAL_TAG {
+            return self.materials_of(h).join("\n");
+        }
+        if tag.text.starts_with('<') {
+            return crate::views::special_tag(self, tag, h);
+        }
         match h.kind {
-            Kind::Room => {
+            Kind::Room | Kind::Space | Kind::Area => {
                 let area = self.area(h);
                 let a = if area > 0.0 { self.area_text(area) } else { "Not Enclosed".into() };
                 format!("{}\n{}\n{}", h.text, h.mark, a)
@@ -1381,6 +1645,23 @@ impl Doc {
         }
     }
 
+    /// The colour an element is shown in: that of what a duct carries, else that of the
+    /// outermost layer of its type (the first one that has a width and names a material whose
+    /// colour came with a file), else that of its kind.
+    pub fn color_of(&self, e: &Element) -> [u8; 3] {
+        if let Some(c) = e.props.get("Colour").and_then(|c| crate::kit::color_text(c)) {
+            return c;
+        }
+        if self.paints.is_empty() || e.linked || e.system_color().is_some() {
+            return e.color();
+        }
+        let layers = self.layers.iter().find(|l| l.0 == e.kind && l.1 == e.ty);
+        layers
+            .and_then(|l| l.2.iter().filter(|x| x.1 > 1e-4).find_map(|x| self.paints.get(&x.0)))
+            .copied()
+            .unwrap_or_else(|| e.color())
+    }
+
     // ---------- schedules ----------
     /// The materials an element is made of, each once: those of its type's layers, or the
     /// one its type names.
@@ -1396,6 +1677,17 @@ impl Doc {
             out.push(t.material.clone());
         }
         out
+    }
+
+    /// A worked-out number written by what it measures.
+    fn measured(&self, x: f64, measure: &str) -> String {
+        match measure {
+            "whole" => format!("{}", x.round() as i64),
+            "length" => fmt_len(x, self.units),
+            "area" => self.area_text(x),
+            "volume" => fmt_vol(x, self.units),
+            _ => format!("{}", (x * 100.0).round() / 100.0),
+        }
     }
 
     /// A schedule that came with a file: its own columns, filled with the values BIMCraft
@@ -1556,6 +1848,15 @@ impl Doc {
             }
         };
         let cols = &v.sched_cols;
+        // worked-out columns, from the values of the others
+        // (a number in the file's own words is read back from them)
+        for at in 0..cols.len() {
+            let Some(formula) = &cols[at].formula else { continue };
+            for r in &mut rows {
+                let x = formula.value(&|c| r.get(c).and_then(|cell| cell.1.or_else(|| cell_number(&cell.0))));
+                r[at] = (x.map(|x| self.measured(x, &cols[at].measure)).unwrap_or_default(), x);
+            }
+        }
         let shown: Vec<usize> = (0..cols.len()).filter(|i| !cols[*i].hidden).collect();
         let head: Vec<String> = shown.iter().map(|i| cols[*i].head.clone()).collect();
         // the schedule's filters, on the columns BIMCraft has values for
@@ -1589,6 +1890,7 @@ impl Doc {
         let number_words = |c: usize, x: f64| match cols[c].what.as_str() {
             "count" => format!("{}", x.round() as i64),
             "area" => self.area_text(x),
+            "formula" => self.measured(x, &cols[c].measure),
             _ => fmt_len(x, u),
         };
         // the same in all the sorted columns?

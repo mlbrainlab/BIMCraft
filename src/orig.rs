@@ -100,12 +100,14 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     // records those show inside themselves, and placed things that keep a shape of their own)
     let wanted: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).chain(parts.slabs.iter().map(|s| s.id)).chain(parts.others.iter().map(|o| o.id)).chain(parts.shape_symbols.iter().cloned()).chain(parts.instance_ids.iter().cloned()).chain(parts.rooms.iter().chain(parts.areas.iter()).map(|r| r.id)).collect();
     let styles = parts.styles.clone();
+    let style_mats = parts.style_mats.clone();
     let placed_ids: std::collections::HashSet<i64> = parts.instance_ids.iter().cloned().collect();
     let own = path.to_path_buf();
     let read_shapes = move || {
         let mut s = crate::rvt_shapes::Shapes::new(wanted);
         s.own_only = placed_ids;
         s.styles = styles;
+        s.style_mats = style_mats;
         let _ = crate::rvt::scan_records(&own, &mut |l, r| s.take(l, r));
         s.finish();
         s.found
@@ -397,6 +399,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     let mut lines = vec![];
 
     // types from the file go in front of BIMCraft's own, so they are the ones offered first
+    for (id, (color, _)) in &x.parts.paints {
+        if let Some(name) = x.parts.materials.get(id) {
+            d.paints.insert(name.clone(), *color);
+        }
+    }
     let mut front: Vec<ElemType> = vec![];
     for t in &f.wall_types {
         let curtain = t.width <= 1e-6;
@@ -480,10 +487,13 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         d.levels.iter().find(|l| l.name == name).cloned()
     };
     let (mut ducts, mut pipes, mut trays, mut fittings) = (0, 0, 0, 0);
+    let mut flexible = std::collections::HashSet::new();
     if !d.levels.is_empty() {
         let mut named: Vec<(Kind, &str, f64, f64)> = vec![];
         for r in runs {
             let (kind, ty) = match (r.kind.as_str(), r.diameter > 0.0) {
+                ("duct", _) if r.flex != 0 => (Kind::Duct, "Flexible Duct"),
+                ("pipe", _) if r.flex != 0 => (Kind::Pipe, "Flexible Pipe"),
                 ("duct", false) => (Kind::Duct, "Rectangular Duct"),
                 ("duct", true) => (Kind::Duct, "Round Duct"),
                 ("pipe", _) => (Kind::Pipe, "Pipe"),
@@ -501,6 +511,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         }
         for r in runs {
             let (kind, ty) = match (r.kind.as_str(), r.diameter > 0.0) {
+                ("duct", _) if r.flex != 0 => (Kind::Duct, "Flexible Duct"),
+                ("pipe", _) if r.flex != 0 => (Kind::Pipe, "Flexible Pipe"),
                 ("duct", false) => (Kind::Duct, "Rectangular Duct"),
                 ("duct", true) => (Kind::Duct, "Round Duct"),
                 ("pipe", _) => (Kind::Pipe, "Pipe"),
@@ -528,6 +540,9 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             d.elems.push(e);
             match kind {
                 _ if r.fitting => fittings += 1,
+                _ if r.flex != 0 => {
+                    flexible.insert(r.flex);
+                }
                 Kind::Duct => ducts += 1,
                 Kind::Pipe => pipes += 1,
                 _ => trays += 1,
@@ -607,6 +622,21 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         let size = (poly_area(&outline).abs() - holes.iter().map(|h| poly_area(h).abs()).sum::<f64>()).max(0.0);
         let around = poly_perimeter(&outline) + holes.iter().map(|h| poly_perimeter(h)).sum::<f64>();
         let mut words: Vec<(i64, String)> = a.texts.iter().filter_map(|(id, raw)| plain_value(*id, raw, &x.parts.defs, &x.parts.materials, d.units, d.area_step).map(|w| (*id, w))).collect();
+        if a.scheme_id > 0 {
+            let word = match x.parts.area_uses.get(&a.use_id) {
+                Some(0) => "Gross Building Area",
+                Some(1) | Some(3) => "Exterior Area",
+                Some(2) => "Building Common Area",
+                Some(4) => "Floor Area",
+                Some(5) => "Major Vertical Penetration",
+                Some(6) => "Office Area",
+                Some(7) => "Store Area",
+                _ => "",
+            };
+            if !word.is_empty() {
+                words.push((AREA_TYPE, word.to_string()));
+            }
+        }
         if a.scheme_id <= 0 {
             words.push((-1006920, fmt_len(a.height, units)));
             if let Some(l) = level_of(&d, a.upper_level_id) {
@@ -729,6 +759,14 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             if (1..=3).contains(&v.detail) {
                 view.detail = (v.detail - 1) as u8;
             }
+            // (BIMCraft has no realistic style: shaded comes closest)
+            view.style = match v.surfaces {
+                1 => 0,
+                2 => 1,
+                3..=6 | 8 => 2,
+                7 => 3,
+                _ => view.style,
+            };
             if let Some(t) = f.view_types.iter().find(|t| t.0 == v.type_id) {
                 view.words.push((-1139998, format!("{}: {}", t.1, t.2)));
             }
@@ -770,7 +808,9 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         }
         made.push((v.id, id, origin.filter(|_| straight).map(|o| project(proj, o))));
         // the box the drawing is cropped to
-        if let Some(c) = s.crops.iter().find(|c| c.view_id == v.id).filter(|_| straight && kind != ViewKind::Drafting) {
+        if let Some(c) = s.crops.iter().find(|c| c.view_id == v.id).filter(|_| straight && kind != ViewKind::Drafting && !(v.kind == "3D view" && v.scale > 0.0 && v.scale < 1.0)) {
+            // (the box of a view through a camera lies on the camera's picture, not in the
+            // drawing: such a view shows whole)
             let base = project(proj, c.origin);
             if let Some(view) = fresh.last_mut() {
                 view.crop = Some((base + p2(c.lo[0], c.lo[1]), base + p2(c.hi[0], c.hi[1])));
@@ -873,7 +913,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                     .or_else(|| kind.filter(|k| has_words.contains(&(*k, c.value))).map(|_| format!("#{}", c.value)))
                     .or_else(|| Some(format!("#{}", c.value)).filter(|_| kind.is_none() && (has_other(of, c.value) || (of == "category" && cat_words.contains(&(sch.category, c.value))))))
                     .unwrap_or_default();
-                SchedCol { head: c.heading.clone(), what, hidden: c.hidden, total: c.totals }
+                let (formula, measure) = c.formula.clone().map(|(f, m)| (Some(f), m)).unwrap_or_default();
+                SchedCol { head: c.heading.clone(), what: if formula.is_some() { "formula".to_string() } else { what }, hidden: c.hidden, total: c.totals, formula, measure }
             })
             .collect();
         if cols.iter().all(|c| c.hidden) {
@@ -887,7 +928,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         // is a value BIMCraft does not keep, the type stands in for it (estimated), so that
         // different types do not fall into one row
         if !sch.itemized && sort.iter().any(|c| cols[*c].what.is_empty()) && schedule_keeps(kind, of, "family and type") {
-            cols.push(SchedCol { head: String::new(), what: "family and type".to_string(), hidden: true, total: false });
+            cols.push(SchedCol { head: String::new(), what: "family and type".to_string(), hidden: true, total: false, ..Default::default() });
             sort.push(cols.len() - 1);
             group.push(0);
         }
@@ -1060,8 +1101,8 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
 
     lines.push(format!("Brought in: {} levels, {} grids, {} walls, {} wall types, {} stair types.", d.levels.len(), d.grids.len(), walls, n_wall_types, n_stair_types));
-    if ducts + pipes + trays > 0 {
-        lines.push(format!("Building services: {} ducts, {} pipes, {} cable trays and conduits (straight runs, coloured by what they carry), and {} pieces of fittings and equipment (elbows, tees and the ways through units, drawn as short runs).", ducts, pipes, trays, fittings));
+    if ducts + pipes + trays + flexible.len() > 0 {
+        lines.push(format!("Building services: {} ducts, {} pipes, {} cable trays and conduits (straight runs, coloured by what they carry), {} flexible ducts and pipes (drawn as chains of short pieces along their curves), and {} pieces of fittings and equipment (elbows, tees and the ways through units, drawn as short runs).", ducts, pipes, trays, flexible.len(), fittings));
     }
     lines.push(format!("Drawings: {} of the file's own views, {} sheets ({} with their own title block) with {} views and schedules placed on them, {} text notes and labels, {} drawn lines, {} pictures.", n_views, sheets, n_blocks, on_sheets, n_notes, n_lines, n_pictures));
     if got.floors + got.ceilings + got.roofs + got.rooms + got.doors + got.windows + got.others > 0 {
@@ -1072,7 +1113,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
     if got.stairs + got.railings + got.trims + got.panels + got.mullions > 0 {
         lines.push(format!(
-            "Brought in by their true shapes: {} stair parts (runs, landings, supports), {} railings and rails, {} wall trims, {} curtain panels (all shown as glass) and {} mullions.",
+            "Brought in by their true shapes: {} stair parts (runs, landings, supports), {} railings and rails, {} wall trims, {} curtain panels and {} mullions, in the colours of their materials.",
             got.stairs, got.railings, got.trims, got.panels, got.mullions
         ));
     }
@@ -1093,7 +1134,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             n_schedules, n_filters_out, n_schedules_out
         ));
     }
-    lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); flexible ducts; what curtain panels are made of (all are shown as glass); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); surface patterns and pictures of materials (only their plain colours are used); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -1200,6 +1241,11 @@ const ENTOURAGE: i64 = -2001370;
 /// Doors and windows are handled apart; fittings come in as short runs; None is left out.
 /// The category of the revision lists inside title blocks.
 const REVISIONS: i64 = -2006070;
+/// From how see-through a material is on (0 to 1) it is drawn as glass. (In the sample clear
+/// glass has 0.64 to 1; a tree canopy 0.5 and the white roofing sheet 0.3 are drawn solid.)
+const SEE_THROUGH: f64 = 0.55;
+/// The number of "Area Type".
+const AREA_TYPE: i64 = -1012701;
 /// The number of "Origin Level Offset": how far a group's origin stands above its level.
 const GROUP_OFFSET: i64 = -1133501;
 /// The category of sheets.
@@ -1716,7 +1762,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             e.room_bounding = false;
             e.comments = l.name.clone();
         }
-        n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None, false) as usize;
+        n.shaped += put_shape(d, &mut e, shapes, &mut defs, s.id, None, &parts.paints, None) as usize;
         e.phase = phase(s.phase_id);
         e.gone = phase(s.gone_id);
         d.elems.push(e);
@@ -1857,7 +1903,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 }
                 e.ty = name.to_string();
             }
-            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), false) as usize;
+            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), &parts.paints, None) as usize;
             e.params = words(i);
             e.phase = phase(i.phase_id);
             e.gone = phase(i.gone_id);
@@ -1980,11 +2026,13 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             };
             e.frame = [e.w - wide, e.h - high];
         }
-        // (panels are taken to be glazed: what they are made of is not read)
-        let glass = cat == PANELS;
+        // a panel or mullion of a plain type is made of the material its type names; a panel
+        // whose material is not known is taken to be glazed
+        let own = if cat == PANELS || cat == MULLIONS { parts.paints.get(&parts.sys_material(i.symbol_id)).copied() } else { None };
+        let own = own.or(if cat == PANELS { Some(([185, 215, 235], 1.0)) } else { None });
         let shaped = match own_shape {
-            Some(_) => put_shape(d, &mut e, shapes, &mut defs, *own_id, None, glass),
-            None => put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), glass),
+            Some(_) => put_shape(d, &mut e, shapes, &mut defs, *own_id, None, &parts.paints, own),
+            None => put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), &parts.paints, own),
         };
         n.shaped += shaped as usize;
         if shaped && (cat == PANELS || cat == MULLIONS) {
@@ -2069,7 +2117,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 e.h = 0.0;
             }
         }
-        if !put_shape(d, &mut e, shapes, &mut defs, o.id, None, false) {
+        if !put_shape(d, &mut e, shapes, &mut defs, o.id, None, &parts.paints, None) {
             n.left_out += 1;
             continue;
         }
@@ -2095,8 +2143,9 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
 
 /// Gives an element the true shape kept under `key`, if one was read. `placed` holds the
 /// directions and zero point of a placed family's type in the model; without it the shape is
-/// already where it stands in the model. True when a shape was put on.
-fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, defs: &mut std::collections::BTreeMap<u64, ShapeDef>, key: i64, placed: Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])>, glass: bool) -> bool {
+/// already where it stands in the model. A face is shown in its own material; one that names
+/// none in `own` (colour and how see-through), when given. True when a shape was put on.
+fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, crate::rvt_shapes::RvtShape>, defs: &mut std::collections::BTreeMap<u64, ShapeDef>, key: i64, placed: Option<([f64; 3], [f64; 3], [f64; 3], [f64; 3])>, paints: &std::collections::BTreeMap<i64, ([u8; 3], f64)>, own: Option<([u8; 3], f64)>) -> bool {
     let (Some(shape), Some((o, angle))) = (shapes.get(&key), d.shape_frame(e)) else { return false };
     if shape.faces.is_empty() || key < 0 {
         return false;
@@ -2112,7 +2161,16 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
     if m.iter().any(|v| !v.is_finite()) {
         return false;
     }
-    defs.entry(key as u64).or_insert_with(|| ShapeDef { faces: shape.faces.iter().map(|f| ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || glass }).collect() });
+    defs.entry(key as u64).or_insert_with(|| ShapeDef {
+        faces: shape
+            .faces
+            .iter()
+            .map(|f| {
+                let paint = paints.get(&f.mat).copied().or(own);
+                ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || paint.map(|p| p.1 >= SEE_THROUGH).unwrap_or(false), paint: paint.map(|p| p.0) }
+            })
+            .collect(),
+    });
     e.shape = Some(ShapeUse { def: key as u64, m, top });
     true
 }

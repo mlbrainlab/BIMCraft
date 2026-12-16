@@ -365,6 +365,14 @@ fn original_files_open_as_projects() {
         let (_, by_level) = d.schedule(list("WV_Groups"));
         let heads: Vec<&str> = by_level.iter().filter(|r| !r[0].is_empty() && r[1..].iter().all(|c| c.is_empty())).map(|r| r[0].as_str()).collect();
         assert_eq!(heads, ["L1 - Block 35", "L2", "L3", "L4", "L5", "R1", "Block 39 - Parapet", "R2"]);
+        // a worked-out column: area over load factor rounded up, plus the add-on, with the
+        // numbers of the original's own table
+        let (ohead, occupancy) = d.schedule(list("Occupancy Calculation Schedule"));
+        let load = ohead.iter().position(|h| h == "Occupancy Load Calculated").unwrap();
+        for (number, want) in [("P1", "52"), ("P5", "2"), ("11", "3"), ("12", "29"), ("13", "18"), ("14", "27"), ("15", "15"), ("Parking: 5", "57"), ("L1 - Block 35: 7", "133"), ("L2: 5", "88"), ("L3: 8", "49")] {
+            let row = occupancy.iter().find(|r| r[0] == number).unwrap_or_else(|| panic!("no row {number}"));
+            assert_eq!(row[load], want, "{row:?}");
+        }
         // areas, measured from their own boundary lines: as many as the original lists, with the
         // sizes its own tables last showed (to 1 in 100, or 1 SF for the small ones)
         let sizes = |name: &str| -> Vec<f64> {
@@ -378,11 +386,24 @@ fn original_files_open_as_projects() {
         for want in [10219.0, 2485.0, 7747.0, 13054.0, 244.0, 403.0, 380.0] {
             assert!(has(&gross, want), "no gross area of {want}: {gross:?}");
         }
+        let (ahead, arows) = d.schedule(list("WV_Area Schedule (Gross Building)"));
+        let (aname, atype) = (ahead.iter().position(|h| h == "Name").unwrap(), ahead.iter().position(|h| h == "Area Type").unwrap());
+        assert!(arows.iter().any(|r| r[aname] == "Outdoor Space" && r[atype] == "Exterior Area") && arows.iter().any(|r| r[aname] == "Level 2 Gross" && r[atype] == "Gross Building Area"), "{arows:?}");
         let rentable = sizes("WV_Area Schedule (Rentable)");
         assert_eq!(rentable.len(), 87, "{rentable:?}");
         for want in [506.0, 1778.0, 2631.0, 1136.0, 2539.0, 2441.0, 1304.0, 1668.0, 2366.0, 10379.0, 250.0, 6701.0, 88.0] {
             assert!(has(&rentable, want), "no rentable area of {want}: {rentable:?}");
         }
+        // things come in the colours of their materials: the solar panels in their dark grey
+        // and solid, the green roof in more than one colour
+        let solar = d.elems.iter().find(|e| e.cat == PANELS && e.ty.contains("Solar") && e.shape.is_some()).expect("a solar panel");
+        assert!(d.shape_faces(solar).unwrap().iter().any(|f| !f.2 && f.3 == Some([100, 100, 100])), "{:?}", d.shape_faces(solar).unwrap().iter().map(|f| (f.2, f.3)).collect::<Vec<_>>());
+        let walls: std::collections::HashSet<[u8; 3]> = d.elems.iter().filter(|e| e.kind == Kind::Wall).map(|e| d.color_of(e)).collect();
+        assert!(walls.len() >= 8, "{walls:?}");
+        // views keep their own style, and one through a camera shows whole
+        let view = |name: &str| d.views.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("no view {name:?}"));
+        assert_eq!([view("Camera - Exterior Street View (Hidden)").style, view("3D (Shaded) Uncropped").style, view("Camera fr Above (Realistic) wo Point Cloud").style], [1, 3, 2]);
+        assert!(view("Camera fr Above (Realistic) wo Point Cloud").crop.is_none());
         // doors and windows carry their own type names
         assert!(d.elems.iter().filter(|e| e.kind == Kind::Door).all(|e| e.ty != "Single Door 900 x 2100"));
         // panels are see-through, and the curtain walls they stand in draw none of their own

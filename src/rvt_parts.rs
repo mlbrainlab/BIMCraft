@@ -35,6 +35,8 @@ pub struct RvtSymbol {
 /// A type of curtain wall panel or mullion: its family and its name, and how thick a panel is.
 #[derive(Clone, Debug, Default)]
 pub struct RvtSysType {
+    /// the material it is made of, -1 for none
+    pub material_id: i64,
     pub family_id: i64,
     pub master_id: i64,
     pub name: String,
@@ -108,6 +110,8 @@ pub struct RvtRoom {
     pub phase_id: i64,
     /// for an area of an area plan: the area scheme it belongs to; -1 for rooms and spaces
     pub scheme_id: i64,
+    /// for an area: what it is used for (its area type's own number in the file), -1 for none
+    pub use_id: i64,
 }
 
 /// An element known only by its true shape: what it is ("stair", "railing", "trim").
@@ -176,6 +180,9 @@ pub struct Parts {
     pub areas: Vec<RvtRoom>,
     /// the area schemes ("Gross Building", "Rentable"), by number
     pub area_schemes: BTreeMap<i64, String>,
+    /// the area types: what each stands for (0 gross building area ... 7), by number
+    pub area_uses: BTreeMap<i64, i64>,
+    use_class: u16,
     scheme_class: u16,
     /// the values the project defines itself: name, and what it measures (the file's long
     /// name for it, like "autodesk.spec.aec:length-1.0.0")
@@ -183,6 +190,10 @@ pub struct Parts {
     /// the types of floors, ceilings and roofs, and the names of the materials, by number
     pub slab_types: BTreeMap<i64, RvtSlabType>,
     pub materials: BTreeMap<i64, String>,
+    /// the colour of each material, and how see-through it is (0 to 1)
+    pub paints: BTreeMap<i64, ([u8; 3], f64)>,
+    /// the material a category (or part of one) is shown in, by the number of its style
+    pub style_mats: BTreeMap<i64, i64>,
     slab_classes: Vec<u16>,
     material_class: u16,
     def_classes: Vec<u16>,
@@ -384,6 +395,7 @@ impl Parts {
             self.slab_classes = ["FloorAttributes", "CeilingAttributes", "CompoundCeilingType", "CeilingType", "RoofAttributes"].iter().map(|n| layout.number(n)).filter(|n| *n != 0).collect();
             self.material_class = layout.number("MaterialElem");
             self.scheme_class = layout.number("AreaMeasureElem");
+            self.use_class = layout.number("AreaTypeElem");
             self.group_classes = ["ElementGroup", "ElementGroupType", "Pattern", "GroupAssocMembership", "BaseArrayMembership"].map(|n| layout.number(n));
         }
         if rec.class != 0 && !rec.header && self.group_classes[..3].contains(&rec.class) {
@@ -417,6 +429,12 @@ impl Parts {
             }
             return;
         }
+        if rec.class != 0 && !rec.header && rec.class == self.use_class {
+            if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id)) {
+                self.area_uses.insert(rec.id, e.int("m_eSpaceType").unwrap_or(0));
+            }
+            return;
+        }
         if rec.class != 0 && !rec.header && rec.class == self.scheme_class {
             if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) {
                 self.area_schemes.insert(rec.id, e.text("m_areaElemName").unwrap_or("").to_string());
@@ -427,8 +445,15 @@ impl Parts {
             let (objs, _) = layout.graph(rec);
             let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) else { return };
             if rec.class == self.material_class {
-                if let Some(name) = e.link("m_pMaterial").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")).filter(|n| !n.is_empty()) {
-                    self.materials.insert(rec.id, name.to_string());
+                if let Some(m) = e.link("m_pMaterial").and_then(|i| objs.get(i)) {
+                    if let Some(name) = m.text("m_name").filter(|n| !n.is_empty()) {
+                        self.materials.insert(rec.id, name.to_string());
+                    }
+                    // (the lowest byte is red, the next green, the next blue)
+                    if let Some(c) = m.int("m_color") {
+                        let clear = m.num("m_transparency").filter(|t| t.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
+                        self.paints.insert(rec.id, ([(c & 255) as u8, (c >> 8 & 255) as u8, (c >> 16 & 255) as u8], clear));
+                    }
                 }
             } else if let Some(name) = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")).filter(|n| !n.is_empty()) {
                 self.slab_types.insert(rec.id, RvtSlabType { name: name.to_string(), layers: layers_of(e, &objs), texts: texts(e, &objs) });
@@ -441,7 +466,9 @@ impl Parts {
             if let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) {
                 if let Some(def) = e.link("m_pParamDef").and_then(|i| objs.get(i)) {
                     let name = def.text("m_caption").unwrap_or("").to_string();
-                    let measure = def.text("m_specTypeId").unwrap_or("").to_string();
+                    // (a whole number is told by the kind of its definition only)
+                    let whole = def.class == layout.number("ParamDefInt");
+                    let measure = def.text("m_specTypeId").filter(|t| !t.is_empty()).unwrap_or(if whole { "autodesk.spec:spec.int64-1.0.0" } else { "" }).to_string();
                     if !name.is_empty() {
                         self.defs.insert(rec.id, (name, measure));
                     }
@@ -476,7 +503,7 @@ impl Parts {
                 let (objs, _) = layout.graph(rec);
                 if let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id)) {
                     let name = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|s| s.text("m_name")).unwrap_or("").to_string();
-                    self.sys_types.insert(rec.id, RvtSysType { family_id: e.int("m_familyId").unwrap_or(-1), master_id: e.int("m_masterId").unwrap_or(-1), name, thickness: e.num("m_thickness").unwrap_or(0.0) });
+                    self.sys_types.insert(rec.id, RvtSysType { material_id: e.int("m_renderStyleId").unwrap_or(-1), family_id: e.int("m_familyId").unwrap_or(-1), master_id: e.int("m_masterId").unwrap_or(-1), name, thickness: e.num("m_thickness").unwrap_or(0.0) });
                 }
                 return;
             }
@@ -487,6 +514,11 @@ impl Parts {
         if k == c.gstyle {
             if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) {
                 self.styles.insert(rec.id, e.int("m_categoryId").unwrap_or(-1));
+                let (objs, _) = layout.graph(rec);
+                let material = objs.first().and_then(|e| e.link("m_pGStyle")).and_then(|i| objs.get(i)).and_then(|s| s.int("m_materialElemId")).unwrap_or(-1);
+                if material > 0 {
+                    self.style_mats.insert(rec.id, material);
+                }
             }
             return;
         }
@@ -591,7 +623,7 @@ impl Parts {
                 return;
             }
             // an unplaced room keeps its name but has no place: the place is then far out
-            let mut room = RvtRoom { height: e.num("m_height").unwrap_or(0.0), upper_level_id: e.int("m_upperLevelId").unwrap_or(-1), upper_offset: e.num("m_upperOffset").unwrap_or(0.0), lower_offset: e.num("m_lowerOffset").unwrap_or(0.0), texts: texts(e, &objs), id: rec.id, level_id: e.int("m_levelId").or_else(|| e.int("m_assocLevelId")).unwrap_or(-1), at: [at[0], at[1]], phase_id: e.int("m_phaseId").unwrap_or(-1), scheme_id, ..Default::default() };
+            let mut room = RvtRoom { use_id: if scheme_id > 0 { e.int("m_areaSpaceElemId").unwrap_or(-1) } else { -1 }, height: e.num("m_height").unwrap_or(0.0), upper_level_id: e.int("m_upperLevelId").unwrap_or(-1), upper_offset: e.num("m_upperOffset").unwrap_or(0.0), lower_offset: e.num("m_lowerOffset").unwrap_or(0.0), texts: texts(e, &objs), id: rec.id, level_id: e.int("m_levelId").or_else(|| e.int("m_assocLevelId")).unwrap_or(-1), at: [at[0], at[1]], phase_id: e.int("m_phaseId").unwrap_or(-1), scheme_id, ..Default::default() };
             for o in &objs {
                 if let Some(Val::Rows(rows)) = o.get("m_paramSet") {
                     for row in rows {
@@ -688,6 +720,12 @@ impl Parts {
         let t = self.sys_types.get(&symbol_id)?;
         let m = if t.name.is_empty() { self.sys_types.get(&t.master_id).unwrap_or(t) } else { t };
         Some((self.families.get(&m.family_id).map(|f| f.name.clone()).unwrap_or_default(), m.name.clone(), m.thickness))
+    }
+
+    /// The material of a curtain panel's or mullion's type (-1 when it names none).
+    pub fn sys_material(&self, symbol_id: i64) -> i64 {
+        let Some(t) = self.sys_types.get(&symbol_id) else { return -1 };
+        if t.material_id > 0 { t.material_id } else { self.sys_types.get(&t.master_id).map(|m| m.material_id).unwrap_or(-1) }
     }
 
     /// The category number of a placed family's type (-1 unknown).

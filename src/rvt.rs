@@ -543,7 +543,12 @@ impl<'a> Layout<'a> {
                 _ => 0,
             };
             let v = match (f.kind, f.flags) {
-                (0x02, 0x00) | (0x03, 0x00) | (0x06, 0x00) => {
+                (0x06, 0x00) => {
+                    let b = r.d.get(r.o..r.o + 4)?;
+                    r.o += 4;
+                    Val::Num(f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64)
+                }
+                (0x02, 0x00) | (0x03, 0x00) => {
                     r.d.get(r.o..r.o + size)?;
                     r.o += size;
                     Val::Other
@@ -1298,6 +1303,14 @@ impl Found {
                         }
                     }
                     self.view(&objs[0], kind, &sets);
+                    // how the view shows surfaces (kept with its display settings)
+                    if matches!(*kind, "3D view" | "plan" | "section or elevation") {
+                        let (all, _) = layout.graph(rec);
+                        let surfaces = all.iter().find_map(|o| if let Some(Val::Int(n)) = o.part("m_model", "m_surfaces") { Some(*n) } else { None });
+                        if let (Some(n), Some(v)) = (surfaces, self.views.iter_mut().find(|v| v.0 == rec.id)) {
+                            v.1.surfaces = n;
+                        }
+                    }
                     // a sheet also keeps typed-in words, further on in its record
                     if let Some(sheet) = self.sheets.iter_mut().find(|s| s.0 == rec.id) {
                         let (all, _) = layout.graph(rec);
@@ -1619,7 +1632,7 @@ impl Found {
             _ => 0.0,
         };
         let v3 = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e7)).map(|v| [v[0], v[1], v[2]]);
-        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string(), scope_box_id: set(-1012202).unwrap_or(-1) });
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string(), scope_box_id: set(-1012202).unwrap_or(-1), surfaces: 0 });
     }
 }
 
@@ -1708,6 +1721,9 @@ pub struct RvtView {
     pub title: String,
     /// the scope box the view is tied to (its own number in the file), -1 for none
     pub scope_box_id: i64,
+    /// how surfaces show: 1 wireframe, 2 hidden line, 3 and 4 shaded, 5 rendering, 6 and 8
+    /// realistic, 7 consistent colours (0 when not known)
+    pub surfaces: i64,
 }
 
 #[derive(Clone, Debug, Default)]

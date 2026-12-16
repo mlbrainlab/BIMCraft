@@ -28,9 +28,12 @@ pub struct Prim {
 
 /// Printed width of each pen in millimetres (estimated table).
 pub fn pen_mm(pen: u8) -> f64 {
-    const T: [f64; 16] = [0.10, 0.18, 0.25, 0.35, 0.50, 0.70, 1.00, 1.40, 2.00, 2.80, 4.00, 5.00, 6.00, 7.00, 8.00, 10.0];
-    T[(pen.clamp(1, 16) - 1) as usize]
+    let i = (pen.clamp(1, 16) - 1) as usize;
+    PENS.read().ok().and_then(|p| *p).map(|p| p[i]).unwrap_or(PEN_WIDTHS[i])
 }
+pub const PEN_WIDTHS: [f64; 16] = [0.10, 0.18, 0.25, 0.35, 0.50, 0.70, 1.00, 1.40, 2.00, 2.80, 4.00, 5.00, 6.00, 7.00, 8.00, 10.0];
+/// The widths a project sets for itself (Line Weights), when it does.
+pub static PENS: std::sync::RwLock<Option<[f64; 16]>> = std::sync::RwLock::new(None);
 
 #[derive(Default, Clone, PartialEq)]
 pub struct Hide {
@@ -60,7 +63,7 @@ pub struct Face {
     pub edges: Option<Vec<(V3, V3)>>,
 }
 impl Face {
-    fn normal(&self) -> V3 {
+    pub fn normal(&self) -> V3 {
         let mut n = [0.0; 3];
         let m = self.pts.len();
         for i in 0..m {
@@ -71,7 +74,7 @@ impl Face {
         }
         norm3(n)
     }
-    fn centroid(&self) -> V3 {
+    pub fn centroid(&self) -> V3 {
         let m = self.pts.len().max(1) as f64;
         let s = self.pts.iter().fold([0.0; 3], |s, p| [s[0] + p[0], s[1] + p[1], s[2] + p[2]]);
         [s[0] / m, s[1] / m, s[2] / m]
@@ -91,7 +94,7 @@ pub fn bar(a: P2, b: P2, w: f64) -> Vec<P2> {
     let n = (b - a).norm().perp() * (w * 0.5);
     vec![a - n, b - n, b + n, a + n]
 }
-fn solid_faces(s: &Solid, out: &mut Vec<Face>) {
+pub fn solid_faces(s: &Solid, out: &mut Vec<Face>) {
     let p = ccw(s.poly.clone());
     let m = p.len();
     if m < 3 || s.z1 - s.z0 < 1e-9 {
@@ -167,7 +170,7 @@ fn wall_box_faces(id: Id, color: [u8; 3], a: P2, d: P2, n: P2, hw: f64, b: &Wall
 }
 
 /// Six faces of a box given its top and bottom quads, turned to face outwards.
-fn hexa(id: Id, color: [u8; 3], top: [V3; 4], bot: [V3; 4], out: &mut Vec<Face>) {
+pub fn hexa(id: Id, color: [u8; 3], top: [V3; 4], bot: [V3; 4], out: &mut Vec<Face>) {
     let mut c = [0.0; 3];
     for p in top.iter().chain(bot.iter()) {
         c = [c[0] + p[0] / 8.0, c[1] + p[1] / 8.0, c[2] + p[2] / 8.0];
@@ -221,6 +224,37 @@ pub fn roof_parts(e: &Element) -> Vec<(Vec<P2>, P2, P2)> {
 
 /// Simple solids (extruded outlines) and extra sloping faces that make up an element in 3D.
 pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
+    crate::kit::finish(doc, e, shape_geometry(doc, e))
+}
+/// The same before anything is cut out of it or painted.
+pub fn shape_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
+    if doc.in_parts(e) {
+        return (vec![], vec![]);
+    }
+    let faced = |solids: Vec<Solid>| {
+        let mut faces = vec![];
+        solids.iter().for_each(|s| solid_faces(s, &mut faces));
+        (solids, faces)
+    };
+    if let Some(solids) = crate::steps::curtain_shape(doc, e) {
+        return faced(solids);
+    }
+    if let Some(faces) = crate::steps::sloped_shape(doc, e) {
+        return (vec![], faces);
+    }
+    if let Some(shape) = crate::steps::profile_roof(doc, e) {
+        return shape;
+    }
+    if e.kind == Kind::Furniture && e.ty.contains("Person") && !e.pts.is_empty() {
+        let (z0, z1) = doc.z_range(e);
+        let neck = z0 + (z1 - z0) * 0.84;
+        let s = |poly, z0, z1, color| Solid { id: e.id, poly, z0, z1, color, alpha: 255 };
+        let body = crate::kit::round_pts(p2(0.0, 0.0), 0.5, 12).into_iter().map(|q| e.pts[0] + p2(q.x * e.w, q.y * e.d).rot(e.rot)).collect();
+        return faced(vec![s(body, z0, neck, [110, 130, 160]), s(crate::kit::round_pts(e.pts[0], mm(95.0), 10), neck, z1, [224, 190, 160])]);
+    }
+    if let Some((solids, faces, _)) = crate::kit::kit_geometry(doc, e) {
+        return (solids, faces);
+    }
     // an element with a true shape (brought in from an original file) shows that instead;
     // the simple solids stay for sections and clash checks, except where the simple solid
     // would be a guess (stairs, railings and generic things known by their shape only)
@@ -228,8 +262,8 @@ pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     let (solids, faces) = if placed.is_some() && matches!(e.kind, Kind::Stair | Kind::Railing | Kind::Generic) { (vec![], vec![]) } else { plain_geometry(doc, e) };
     match placed {
         Some(placed) => {
-            let col = if e.kind == Kind::Window { [236, 234, 228] } else { e.color() };
-            let shaped = placed.into_iter().map(|(pts, edges, glass)| Face { id: e.id, pts, color: if glass { GLASS } else { col }, alpha: if glass { 110 } else { 255 }, edges }).collect();
+            let col = if e.kind == Kind::Window { [236, 234, 228] } else { doc.color_of(e) };
+            let shaped = placed.into_iter().map(|(pts, edges, glass, paint)| Face { id: e.id, pts, color: if glass { GLASS } else { paint.unwrap_or(col) }, alpha: if glass { 110 } else { 255 }, edges }).collect();
             (solids, shaped)
         }
         _ => (solids, faces),
@@ -243,22 +277,23 @@ const GLASS: [u8; 3] = [185, 215, 235];
 /// lower ones first so the higher ones cover them.
 fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
     let Some(placed) = c.doc.shape_faces(e) else { return false };
-    let col = e.color();
-    let fill = if shaded { [col[0], col[1], col[2], 255] } else { [255, 255, 255, 255] };
-    let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>)> = vec![];
-    for (pts, edges, _) in placed {
+    let own = c.doc.color_of(e);
+    let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>, [u8; 4])> = vec![];
+    for (pts, edges, _, paint) in placed {
+        let col = paint.unwrap_or(own);
+        let fill = if shaded { [col[0], col[1], col[2], 255] } else { [255, 255, 255, 255] };
         let f = Face { id: e.id, pts, color: col, alpha: 255, edges: None };
         if f.normal()[2] < 0.2 {
             continue;
         }
         let flat = |p: &V3| p2(p[0], p[1]);
-        tops.push((f.centroid()[2], f.pts.iter().map(flat).collect(), edges.map(|l| l.iter().map(|(a, b)| (flat(a), flat(b))).collect())));
+        tops.push((f.centroid()[2], f.pts.iter().map(flat).collect(), edges.map(|l| l.iter().map(|(a, b)| (flat(a), flat(b))).collect()), fill));
     }
     if tops.is_empty() {
         return false;
     }
     tops.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    for (_, pts, edges) in tops {
+    for (_, pts, edges, fill) in tops {
         match edges {
             None => c.push(e.id, Shape::Poly(pts), 1, BLACK, Some(fill), false),
             Some(lines) => {
@@ -279,7 +314,7 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     let mut solids = vec![];
     let mut faces = vec![];
     let (z0, z1) = doc.z_range(e);
-    let col = e.color();
+    let col = doc.color_of(e);
     let mut add = |poly: Vec<P2>, a: f64, b: f64, color: [u8; 3], alpha: u8| solids.push(Solid { id: e.id, poly, z0: a, z1: b, color, alpha });
     match e.kind {
         Wall | CurtainWall if e.pts.len() >= 2 => {
@@ -481,14 +516,14 @@ pub fn elevation_marker(doc: &Doc, v: &View) -> P2 {
     c - d * (reach + 14.0)
 }
 
-struct Ctx<'a> {
-    doc: &'a Doc,
-    v: &'a View,
-    out: Vec<Prim>,
+pub struct Ctx<'a> {
+    pub doc: &'a Doc,
+    pub v: &'a View,
+    pub out: Vec<Prim>,
     /// One printed millimetre in drawing feet.
-    pm: f64,
+    pub pm: f64,
 }
-const BLACK: [u8; 3] = [0, 0, 0];
+pub const BLACK: [u8; 3] = [0, 0, 0];
 /// The grey of existing things and the blue of temporary ones where a phase filter draws
 /// them differently (estimated).
 const PHASE_GREY: [u8; 3] = [127, 127, 127];
@@ -496,26 +531,26 @@ const PHASE_BLUE: [u8; 3] = [0, 0, 255];
 /// The grey of parts shown from linked files.
 const LINKED: [u8; 3] = [165, 165, 165];
 impl<'a> Ctx<'a> {
-    fn push(&mut self, id: Id, shape: Shape, pen: u8, color: [u8; 3], fill: Option<[u8; 4]>, dash: bool) {
+    pub fn push(&mut self, id: Id, shape: Shape, pen: u8, color: [u8; 3], fill: Option<[u8; 4]>, dash: bool) {
         self.out.push(Prim { id, shape, pen, color, fill, dash });
     }
-    fn line(&mut self, id: Id, a: P2, b: P2, pen: u8) {
+    pub fn line(&mut self, id: Id, a: P2, b: P2, pen: u8) {
         self.push(id, Shape::Line(a, b), pen, BLACK, None, false);
     }
-    fn cline(&mut self, id: Id, a: P2, b: P2, pen: u8, color: [u8; 3], dash: bool) {
+    pub fn cline(&mut self, id: Id, a: P2, b: P2, pen: u8, color: [u8; 3], dash: bool) {
         self.push(id, Shape::Line(a, b), pen, color, None, dash);
     }
-    fn poly(&mut self, id: Id, pts: Vec<P2>, pen: u8, fill: Option<[u8; 4]>) {
+    pub fn poly(&mut self, id: Id, pts: Vec<P2>, pen: u8, fill: Option<[u8; 4]>) {
         self.push(id, Shape::Poly(pts), pen, BLACK, fill, false);
     }
-    fn text(&mut self, id: Id, p: P2, s: &str, h_mm: f64, center: bool, rot: f64) {
+    pub fn text(&mut self, id: Id, p: P2, s: &str, h_mm: f64, center: bool, rot: f64) {
         let h = h_mm * self.pm;
         for (i, l) in s.split('\n').enumerate() {
             let o = p2(0.0, -(i as f64) * h * 1.45).rot(rot);
             self.push(id, Shape::Text { p: p + o, s: l.to_string(), h, center, rot, align: 0 }, 1, BLACK, None, false);
         }
     }
-    fn arrow(&mut self, id: Id, a: P2, b: P2, pen: u8) {
+    pub fn arrow(&mut self, id: Id, a: P2, b: P2, pen: u8) {
         self.line(id, a, b, pen);
         let d = (b - a).norm();
         let s = 2.5 * self.pm;
@@ -523,7 +558,7 @@ impl<'a> Ctx<'a> {
     }
 }
 
-fn visible(v: &View, hide: &Hide, e: &Element) -> bool {
+pub fn visible(v: &View, hide: &Hide, e: &Element) -> bool {
     if !hide.isolate.is_empty() && !hide.isolate.contains(&e.id) {
         return false;
     }
@@ -534,7 +569,7 @@ fn visible(v: &View, hide: &Hide, e: &Element) -> bool {
 }
 
 /// The part of a segment inside a box, if any.
-fn clip_seg(a: P2, b: P2, lo: P2, hi: P2) -> Option<(P2, P2)> {
+pub fn clip_seg(a: P2, b: P2, lo: P2, hi: P2) -> Option<(P2, P2)> {
     let d = b - a;
     let (mut t0, mut t1) = (0.0f64, 1.0f64);
     for (p, q) in [(-d.x, a.x - lo.x), (d.x, hi.x - a.x), (-d.y, a.y - lo.y), (d.y, hi.y - a.y)] {
@@ -583,7 +618,7 @@ fn clip_poly(pts: &[P2], lo: P2, hi: P2) -> Vec<P2> {
 
 /// Cuts a drawing to its crop box: what lies outside is left out, what crosses the box is cut
 /// at it.
-fn clip_prims(prims: Vec<Prim>, lo: P2, hi: P2) -> Vec<Prim> {
+pub fn clip_prims(prims: Vec<Prim>, lo: P2, hi: P2) -> Vec<Prim> {
     let inside = |q: P2| q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y;
     let mut out = Vec::with_capacity(prims.len());
     for mut p in prims {
@@ -631,8 +666,11 @@ fn clip_prims(prims: Vec<Prim>, lo: P2, hi: P2) -> Vec<Prim> {
 }
 
 pub fn view_prims(doc: &Doc, v: &View, hide: &Hide) -> Vec<Prim> {
+    let ready = crate::views::prepared(doc, v);
+    let v = ready.as_ref().unwrap_or(v);
     let mut c = Ctx { doc, v, out: vec![], pm: v.scale.max(1.0) * MM };
     match v.kind {
+        ViewKind::ThreeD if v.kit.eye.is_some() => crate::look::camera(&mut c, hide),
         ViewKind::Plan | ViewKind::Ceiling => plan(&mut c, hide),
         ViewKind::Elevation | ViewKind::Section | ViewKind::ThreeD => projected(&mut c, hide),
         ViewKind::Sheet => sheet(&mut c),
@@ -677,7 +715,37 @@ pub fn view_prims(doc: &Doc, v: &View, hide: &Hide) -> Vec<Prim> {
             }
         }
     }
+    crate::views::under_notes(&mut c, hide);
     annotations(&mut c, hide);
+    if !v.looks.is_empty() || !v.kind_looks.is_empty() {
+        let mut looks: HashMap<Id, &Look> = HashMap::new();
+        let half = doc.setting_num("Halftone / Underlay", "Halftone brightness (%)", 1, 50.0).clamp(0.0, 100.0) / 100.0;
+        if !v.kind_looks.is_empty() {
+            looks.extend(doc.elems.iter().filter_map(|e| Some((e.id, v.kind_looks.iter().find(|l| l.0 == e.kind).map(|l| &l.1)?))));
+        }
+        // (what is set for one element counts before what is set for its category)
+        looks.extend(v.looks.iter().map(|l| (l.0, &l.1)));
+        for p in &mut c.out {
+            let Some(l) = looks.get(&p.id) else { continue };
+            if let Some(color) = l.line {
+                p.color = color;
+            }
+            if let (Some(f), Some(fill)) = (l.fill, p.fill.as_mut()) {
+                *fill = [f[0], f[1], f[2], 255];
+            }
+            if l.pen > 0 && p.pen > 0 {
+                p.pen = l.pen.min(16);
+            }
+            if l.half {
+                let k = half;
+                let pale = |x: u8| (x as f64 + (255.0 - x as f64) * k) as u8;
+                p.color = p.color.map(pale);
+                if let Some(f) = &mut p.fill {
+                    *f = [pale(f[0]), pale(f[1]), pale(f[2]), f[3]];
+                }
+            }
+        }
+    }
     if hide.reveal {
         for p in &mut c.out {
             let hidden = v.hidden_elems.contains(&p.id) || doc.get(p.id).map(|e| v.hidden_kinds.contains(&e.kind)).unwrap_or(false);
@@ -718,7 +786,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             return false;
         }
         let (z0, z1) = doc.z_range(e);
-        (z0 < hi && z1 > lo) || (z0 >= lo && z0 < hi)
+        (z0 < hi && z1 > lo) || (z0 >= lo && z0 < hi) || crate::views::in_region(doc, v, e, z0, z1)
     };
     let on_level = |e: &Element| -> bool {
         match e.kind.geo() {
@@ -727,18 +795,21 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         }
     };
     // parts shown from linked files: thin grey outlines under everything else
-    for e in doc.elems.iter().filter(|e| e.linked && on_level(e) && visible(v, hide, e)) {
+    for e in doc.elems.iter().filter(|e| e.faint() && on_level(e) && visible(v, hide, e)) {
         if e.pts.len() >= 2 && matches!(e.kind, Wall | CurtainWall) {
             c.push(e.id, Shape::Poly(bar(e.pts[0], e.pts[1], e.w.max(0.05))), 1, LINKED, None, false);
         }
     }
-    let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.linked && on_level(e) && visible(v, hide, e)).collect();
+    let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.faint() && on_level(e) && visible(v, hide, e) && !doc.in_parts(e)).collect();
     let tint = |k: Kind, a: u8| -> Option<[u8; 4]> {
         let col = k.color();
         Some([col[0], col[1], col[2], a])
     };
     // ground and slabs first
     for e in es.iter().filter(|e| matches!(e.kind, Topo | Floor) && e.pts.len() >= 3 && !ceiling) {
+        if crate::views::plan_ground(c, e, shaded) {
+            continue;
+        }
         let fill = if shaded { tint(e.kind, 255) } else { None };
         c.push(e.id, Shape::Poly(e.pts.clone()), 1, if e.kind == Topo { [90, 130, 70] } else { BLACK }, fill, e.kind == Topo);
     }
@@ -754,6 +825,16 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     for e in es.iter().filter(|e| e.kind == Roof && e.pts.len() >= 3) {
         c.poly(e.id, e.pts.clone(), 3, if shaded { tint(Roof, 255) } else { None });
+        if !e.prop("Profile").is_empty() && e.pts.len() == 4 {
+            // a roof drawn by its profile: its ridge, or an arrow up the slope
+            let (a, b) = (e.pts[0].lerp(e.pts[3], 0.5), e.pts[1].lerp(e.pts[2], 0.5));
+            if e.prop("Profile") == "Shed" {
+                c.arrow(e.id, e.pts[0].lerp(e.pts[1], 0.5).lerp(a.lerp(b, 0.5), 0.5), e.pts[3].lerp(e.pts[2], 0.5).lerp(a.lerp(b, 0.5), 0.5), 1);
+            } else {
+                c.line(e.id, a, b, 1);
+            }
+            continue;
+        }
         for (part, _, _) in roof_parts(e) {
             c.push(e.id, Shape::Poly(part), 1, BLACK, None, false);
         }
@@ -765,10 +846,16 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     for w in &walls {
         let (a, b) = (w.pts[0], w.pts[1]);
         let hw = w.w * 0.5;
+        if crate::views::plan_wall(c, w, shaded) {
+            continue;
+        }
         let ext = |end: P2, other_end: P2| -> f64 {
             let mut x: f64 = 0.0;
+            if (w.prop("Start Join") == "None" && end == a) || (w.prop("End Join") == "None" && end == b) {
+                return x;
+            }
             for o in &walls {
-                if o.id == w.id {
+                if o.id == w.id || w.ids_in("Not Joined").contains(&o.id) {
                     continue;
                 }
                 let parallel = ((o.pts[1] - o.pts[0]).norm().cross((end - other_end).norm())).abs() < 0.05;
@@ -781,7 +868,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         let (ea, eb) = (ext(a, b), ext(b, a));
         c.push(w.id, Shape::Poly(wall_rect(a, b, hw, ea, eb)), 5, BLACK, None, w.demolished);
         if !wire {
-            let col = if shaded { Wall.color() } else if v.detail == 0 { [255, 255, 255] } else { [232, 232, 232] };
+            let col = if shaded { doc.color_of(w) } else if v.detail == 0 { [255, 255, 255] } else { [232, 232, 232] };
             fills.push(Prim { id: w.id, shape: Shape::Poly(wall_rect(a, b, (hw - delta).max(hw * 0.2), ea - delta, eb - delta)), pen: 0, color: BLACK, fill: Some([col[0], col[1], col[2], 255]), dash: false });
         }
     }
@@ -806,8 +893,10 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         let len = a.dist(b);
         let n = doc.curtain_divisions(e, len);
         let d = (b - a).norm();
-        for i in 0..=n {
-            let q = a + d * (len * i as f64 / n as f64);
+        // (its own grid lines, where it has some)
+        let own: Vec<f64> = e.prop("Columns (mm)").split_whitespace().filter_map(|s| s.parse::<f64>().ok()).map(mm).filter(|x| *x > 1e-3 && *x < len).chain([0.0, len]).collect();
+        for at in if own.len() > 2 { own } else { (0..=n).map(|i| len * i as f64 / n as f64).collect() } {
+            let q = a + d * at;
             c.line(e.id, q - d.perp() * mm(90.0), q + d.perp() * mm(90.0), 4);
         }
     }
@@ -855,7 +944,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     for e in &es {
         let id = e.id;
-        let col = e.color();
+        let col = doc.color_of(e);
         match e.kind {
             Column | StructColumn if !e.pts.is_empty() => {
                 let f = if e.kind == StructColumn { [110, 110, 112, 255] } else { [190, 190, 192, 255] };
@@ -911,6 +1000,8 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                 }
             }
             RoomSep if e.pts.len() >= 2 => c.cline(id, e.pts[0], e.pts[1], 2, [60, 60, 60], false),
+            // a placeholder is only the line it will follow
+            Duct if e.pts.len() >= 2 && e.ty.contains("Placeholder") => c.cline(id, e.pts[0], e.pts[1], 4, col, false),
             Duct | CableTray if e.pts.len() >= 2 => {
                 let r = bar(e.pts[0], e.pts[1], e.w);
                 c.push(id, Shape::Poly(r.clone()), 2, col, if shaded { tint(e.kind, 140) } else { None }, false);
@@ -941,7 +1032,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                 let (a, b) = (e.pts[0], e.pts[1]);
                 let look = (b - a).norm().perp() * if e.flip { -1.0 } else { 1.0 };
                 c.cline(id, a, b, 2, [0, 90, 170], true);
-                let r = 4.0 * pm;
+                let r = doc.setting_num("Section Tags", "Head radius (mm)", 1, 4.0) * pm;
                 for q in [a, b] {
                     c.push(id, Shape::Circle(q, r), 2, [0, 90, 170], Some([255, 255, 255, 255]), false);
                     c.poly(id, vec![q + look * (r * 1.9), q + (b - a).norm() * r, q - (b - a).norm() * r], 1, Some([0, 90, 170, 255]));
@@ -956,7 +1047,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                     symbol(c, e, shaded);
                 }
             }
-            _ => {}
+            _ => crate::views::plan_kit(c, e, shaded),
         }
     }
     // datums
@@ -975,7 +1066,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         let p = elevation_marker(doc, ev);
         let d = p2(ev.dir.cos(), ev.dir.sin());
         // body radius read from the original: 1/4 inch on paper
-        let r = 6.35 * pm;
+        let r = doc.setting_num("Elevation Tags", "Body radius (mm)", 1, 6.35) * pm;
         c.push(ev.id, Shape::Poly(vec![p + d * (r * 1.8), p + d.perp() * r, p - d.perp() * r]), 1, BLACK, Some([40, 40, 40, 255]), false);
         c.push(ev.id, Shape::Circle(p, r), 1, BLACK, Some([255, 255, 255, 255]), false);
         c.text(ev.id, p - d * (r * 2.6), &ev.name, 2.0, true, 0.0);
@@ -1012,6 +1103,11 @@ fn symbol(c: &mut Ctx, e: &Element, shaded: bool) {
         return;
     }
     let body = vec![tp(-0.5, -0.5), tp(0.5, -0.5), tp(0.5, 0.5), tp(-0.5, 0.5)];
+    if t.contains("Person") {
+        c.poly(id, ell(0.0, 0.0, 0.5, 0.5), 2, fill);
+        c.push(id, Shape::Circle(cen, mm(95.0)), 1, BLACK, Some([255, 255, 255, 255]), false);
+        return;
+    }
     if t.contains("Parking") {
         c.push(id, Shape::Open(vec![body[0], body[3], body[2], body[1]]), 2, BLACK, None, false);
         return;
@@ -1047,7 +1143,7 @@ fn symbol(c: &mut Ctx, e: &Element, shaded: bool) {
 
 /// Cuts a four-sided face into strips no longer than about 5 ft along its long side.
 /// Returns each strip with the outline segments that fall on it. Other faces come back whole.
-fn split_quad(pts: &[V3], given: Option<&Vec<(V3, V3)>>) -> Vec<(Vec<V3>, Vec<(V3, V3)>)> {
+pub fn split_quad(pts: &[V3], given: Option<&Vec<(V3, V3)>>) -> Vec<(Vec<V3>, Vec<(V3, V3)>)> {
     let len3 = |a: V3, b: V3| dot3(sub3(a, b), sub3(a, b)).sqrt();
     let lerp3 = |a: V3, b: V3, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
     let all_edges = |p: &[V3]| -> Vec<(V3, V3)> { (0..p.len()).map(|i| (p[i], p[(i + 1) % p.len()])).collect() };
@@ -1177,14 +1273,36 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     let mut tinted: HashSet<Id> = HashSet::new();
     // parts shown from linked files are drawn as thin grey edges behind everything else
     let mut under: Vec<Solid> = vec![];
+    let mut through: Vec<Face> = vec![];
     for e in doc.elems.iter().filter(|e| !e.kind.is_anno() && visible(v, hide, e)) {
-        if e.linked {
+        if e.faint() {
             if section.is_none() {
                 under.extend(elem_geometry(doc, e).0);
             }
             continue;
         }
-        let (solids, fs) = elem_geometry(doc, e);
+        let (mut solids, mut fs) = elem_geometry(doc, e);
+        if let Some((_, d)) = v.kit.displaced.iter().find(|x| x.0 == e.id) {
+            let by = p2(d[0], d[1]);
+            for s in &mut solids {
+                s.poly.iter_mut().for_each(|p| *p = *p + by);
+                s.z0 += d[2];
+                s.z1 += d[2];
+            }
+            for f in &mut fs {
+                let m = |p: &mut V3| *p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+                f.pts.iter_mut().for_each(m);
+                if let Some(l) = &mut f.edges {
+                    for (a, b) in l.iter_mut() {
+                        m(a);
+                        m(b);
+                    }
+                }
+            }
+        }
+        if v.kit.through.contains(&e.id) {
+            through.extend(fs.iter().cloned());
+        }
         if e.demolished {
             dashed.insert(e.id);
         }
@@ -1224,6 +1342,13 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         }
     }
     let three_d = v.kind == ViewKind::ThreeD;
+    if three_d && doc.kit.show_plane {
+        // the work plane: a see-through sheet a little larger than the building
+        let (lo, hi) = model_bbox(doc);
+        let l = if doc.kit.plane.0 == 0 { doc.levels.first().map(|l| l.id).unwrap_or(0) } else { doc.kit.plane.0 };
+        let z = doc.elev(l) + doc.kit.plane.1;
+        faces.push(Face { id: 0, pts: vec![[lo.x - 3.0, lo.y - 3.0, z], [hi.x + 3.0, lo.y - 3.0, z], [hi.x + 3.0, hi.y + 3.0, z], [lo.x - 3.0, hi.y + 3.0, z]], color: [120, 190, 255], alpha: 90, edges: None });
+    }
     let to_light = norm3([r[0] * -0.45 + u[0] * 0.75 - f[0] * 0.5, r[1] * -0.45 + u[1] * 0.75 - f[1] * 0.5, r[2] * -0.45 + u[2] * 0.75 - f[2] * 0.5]);
     let mut items: Vec<(f64, Vec<Prim>)> = vec![];
     let proj = |p: &V3| p2(dot3(*p, r), dot3(*p, u));
@@ -1283,6 +1408,14 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
     c.out.extend(items.into_iter().flat_map(|x| x.1));
     c.out.extend(cuts);
+    for f in &through {
+        // hidden edges shown through what stands in front
+        let m = f.pts.len();
+        let lines = f.edges.clone().unwrap_or_else(|| (0..m).map(|i| (f.pts[i], f.pts[(i + 1) % m])).collect());
+        for (a, b) in lines {
+            c.out.push(Prim { id: f.id, shape: Shape::Line(proj(&a), proj(&b)), pen: 1, color: [110, 110, 110], fill: None, dash: true });
+        }
+    }
     if three_d {
         return;
     }
@@ -1341,7 +1474,8 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
     let doc = c.doc;
     let v = c.v;
     let pm = c.pm;
-    for e in doc.elems.iter().filter(|e| e.kind.is_anno() && e.view == Some(v.id) && visible(v, hide, e)) {
+    let own = |e: &Element| e.view == Some(v.id) || (v.kit.parent != 0 && e.view == Some(v.kit.parent));
+    for e in doc.elems.iter().filter(|e| e.kind.is_anno() && own(e) && visible(v, hide, e)) {
         let id = e.id;
         let h_mm = if e.h > 0.0 { e.h / MM } else { 2.5 };
         match e.kind {
@@ -1357,9 +1491,11 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                     c.push(id, Shape::Image { p: e.pts[0], w: e.w, h: e.h, rot: e.rot, pic }, 0, BLACK, None, false);
                 }
             }
+            DetailLine if e.pts.len() >= 2 && crate::views::styled_line(c, e) => {}
             DetailLine if e.pts.len() >= 2 => c.push(id, Shape::Line(e.pts[0], e.pts[1]), if e.w >= 1.0 { e.w as u8 } else { 2 }, BLACK, None, e.flip),
             Region | Mask if e.pts.len() >= 3 => {
-                if e.kind == Mask {
+                if crate::views::patterned(c, e) {
+                } else if e.kind == Mask {
                     c.push(id, Shape::Poly(e.pts.clone()), 0, BLACK, Some([255, 255, 255, 255]), false);
                 } else if e.ty.contains("Hatch") {
                     c.poly(id, e.pts.clone(), 2, Some([255, 255, 255, 255]));
@@ -1401,10 +1537,8 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 c.line(id, a2, b2, 1);
                 c.line(id, a + nrm * (1.0 * pm * off.signum()), a2 + ext, 1);
                 c.line(id, b + (b2 - b).norm() * (1.0 * pm), b2 + ext, 1);
-                let tick = (ax + nrm).norm() * (1.3 * pm);
-                for q in [a2, b2] {
-                    c.line(id, q - tick, q + tick, 4);
-                }
+                let mark = doc.setting("Dimension Types", &e.ty, 2);
+                crate::views::dim_ends(c, id, &mark, a2, b2, ax, nrm);
                 let ang = readable(ax.angle());
                 let up = p2(0.0, 1.0).rot(ang);
                 c.push(id, Shape::Text { p: a2.lerp(b2, 0.5) + up * (h_mm * pm * 0.9), s: fmt_len(doc.dim_value(e), doc.units), h: h_mm * pm, center: true, rot: ang, align: 0 }, 1, BLACK, None, false);
@@ -1431,6 +1565,28 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 let p = e.pts[0];
                 let val = if v.kind.is_plan() { doc.elev(v.level) + e.off } else { p.y };
                 let s = 1.5 * pm;
+                if e.ty.starts_with("Spot Coordinate") || e.ty.starts_with("Spot Slope") {
+                    let words = doc.spot_lines(e);
+                    let slope = e.ty.starts_with("Spot Slope");
+                    if !slope {
+                        c.line(id, p - p2(s * 0.8, s * 0.8), p + p2(s * 0.8, s * 0.8), 1);
+                        c.line(id, p - p2(s * 0.8, -s * 0.8), p + p2(s * 0.8, -s * 0.8), 1);
+                        c.line(id, p, p + p2(s * 2.0, s * 2.0), 1);
+                    }
+                    let o = if slope { p } else { p + p2(s * 2.0, s * 2.0) };
+                    let wide = words.iter().map(|w| w.chars().count()).max().unwrap_or(4) as f64 * 0.62 * h_mm * pm;
+                    c.line(id, o, o + p2(wide, 0.0), 1);
+                    if slope {
+                        // an arrow under the words
+                        c.line(id, o + p2(wide, 0.0), o + p2(wide - s, s * 0.5), 1);
+                        c.line(id, o + p2(wide, 0.0), o + p2(wide - s, -s * 0.5), 1);
+                    }
+                    let n = words.len() as f64;
+                    for (i, w) in words.iter().enumerate() {
+                        c.text(id, o + p2(0.0, (n - i as f64) * 1.25 * h_mm * pm), w, h_mm, false, 0.0);
+                    }
+                    continue;
+                }
                 c.push(id, Shape::Circle(p, s), 1, BLACK, None, false);
                 c.line(id, p - p2(s * 1.6, 0.0), p + p2(s * 1.6, 0.0), 1);
                 c.line(id, p - p2(0.0, s * 1.6), p + p2(0.0, s * 1.6), 1);
@@ -1445,7 +1601,8 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 let host_kind = e.host.and_then(|h| doc.get(h)).map(|h| h.kind);
                 let wide = s.split('\n').map(|l| l.chars().count()).max().unwrap_or(1) as f64 * 0.62 * h_mm * pm;
                 match host_kind {
-                    Some(Room) => {}
+                    Some(Room | Space | Area) => {}
+                    _ if e.text.starts_with('<') && crate::views::tag_shape(c, e, &s, h_mm) => continue,
                     Some(Door) => c.push(id, Shape::Circle(p, (wide * 0.5 + 1.2 * pm).max(2.8 * pm)), 1, BLACK, Some([255, 255, 255, 255]), false),
                     Some(Window) => {
                         let r = (wide * 0.5 + 1.6 * pm).max(3.2 * pm);
@@ -1458,7 +1615,7 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 }
                 c.text(id, p + p2(0.0, (lines - 1.0) * 0.5 * h_mm * pm * 1.45), &s, h_mm, true, 0.0);
             }
-            _ => {}
+            _ => crate::views::note_kit(c, e),
         }
     }
 }
@@ -1479,11 +1636,12 @@ fn sheet(c: &mut Ctx) {
     let doc = c.doc;
     let v = c.v;
     let (w, h) = sheet_paper(doc, v);
+    let block = |row: &str, usual: f64| doc.setting_num("Title Block", row, 1, usual);
     c.push(0, Shape::Poly(vec![p2(0.0, 0.0), p2(w, 0.0), p2(w, h), p2(0.0, h)]), 1, [120, 120, 120], Some([255, 255, 255, 255]), false);
     c.pm = MM;
     if !v.bare {
-    let m = mm(10.0);
-    let strip = mm(110.0);
+    let m = mm(block("Margin (mm)", 10.0).clamp(0.0, 100.0));
+    let strip = mm(block("Title strip width (mm)", 110.0).clamp(60.0, 300.0));
     c.push(0, Shape::Poly(vec![p2(m, m), p2(w - m, m), p2(w - m, h - m), p2(m, h - m)]), 5, BLACK, None, false);
     let x0 = w - m - strip;
     c.line(0, p2(x0, m), p2(x0, h - m), 3);
@@ -1502,6 +1660,12 @@ fn sheet(c: &mut Ctx) {
     c.text(0, p2(x0 + pad, m + mm(146.0)), "Client / Date", 2.0, false, 0.0);
     c.text(0, p2(x0 + pad, m + mm(137.0)), &format!("{}\n{}", doc.info.client, doc.info.issue_date), 3.0, false, 0.0);
     c.text(0, p2(x0 + pad, h - m - mm(12.0)), &format!("{}\n{}", doc.info.address, doc.info.author), 3.0, false, 0.0);
+    crate::views::sheet_kit(c, w - m, h - m, strip);
+    }
+    if v.kit.guide && doc.kit.guide > 0.01 {
+        for (a, b) in hatch(&[p2(0.0, 0.0), p2(w, 0.0), p2(w, h), p2(0.0, h)], doc.kit.guide, 0.0).into_iter().chain(hatch(&[p2(0.0, 0.0), p2(w, 0.0), p2(w, h), p2(0.0, h)], doc.kit.guide, std::f64::consts::FRAC_PI_2)) {
+            c.cline(0, a, b, 1, [150, 200, 235], false);
+        }
     }
     for pl in &v.placed {
         let Some(sub) = doc.view(pl.view) else { continue };

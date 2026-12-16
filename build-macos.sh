@@ -14,12 +14,23 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
-cargo build --release
+if [ "$1" = "--universal" ]; then
+    # one program for both kinds of Mac (Apple silicon and Intel)
+    rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    cargo build --release --target aarch64-apple-darwin
+    cargo build --release --target x86_64-apple-darwin
+    mkdir -p target/universal
+    lipo -create -output target/universal/bimcraft target/aarch64-apple-darwin/release/bimcraft target/x86_64-apple-darwin/release/bimcraft
+    PROGRAM="target/universal/bimcraft"
+else
+    cargo build --release
+    PROGRAM="target/release/bimcraft"
+fi
 
 APP="dist/BIMCraft.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp target/release/bimcraft "$APP/Contents/MacOS/bimcraft"
+cp "$PROGRAM" "$APP/Contents/MacOS/bimcraft"
 mkdir -p "$APP/Contents/Resources"
 cp assets/bimcraft.icns "$APP/Contents/Resources/bimcraft.icns"
 cat > "$APP/Contents/Info.plist" <<'EOF'
@@ -40,4 +51,6 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+# a signature without a name: Apple silicon does not start a program that has none at all
+codesign --force --sign - "$APP"
 echo "Done: $(pwd)/$APP"

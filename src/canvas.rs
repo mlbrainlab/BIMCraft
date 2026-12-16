@@ -63,6 +63,31 @@ fn seen(shape: &Shape, cam: Cam, rect: egui::Rect) -> Option<f32> {
     Some((hi.x - lo.x).max(hi.y - lo.y))
 }
 
+/// The canvas of the dark theme (estimated).
+const DARK: Color32 = Color32::from_rgb(33, 40, 48);
+/// Drawing colours for a dark canvas: greys turn round, dark colours get lighter, white
+/// surfaces take the colour of the canvas.
+fn darken(prims: &mut [Prim]) {
+    for p in prims {
+        let c = p.color.map(|x| x as i32);
+        let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        p.color = if hi - lo < 24 {
+            c.map(|x| (240 - x * 4 / 5).clamp(40, 240) as u8)
+        } else if hi < 190 {
+            c.map(|x| (x + (235 - x) * 45 / 100).clamp(0, 255) as u8)
+        } else {
+            p.color
+        };
+        if let Some(f) = &mut p.fill {
+            if f[0] > 240 && f[1] > 240 && f[2] > 240 {
+                *f = [33, 40, 48, f[3]];
+            } else if f[0].abs_diff(f[1]) < 12 && f[1].abs_diff(f[2]) < 12 {
+                *f = [f[0] / 3 + 30, f[1] / 3 + 36, f[2] / 3 + 42, f[3]];
+            }
+        }
+    }
+}
+
 fn to_screen(cam: Cam, rect: egui::Rect, p: P2) -> Pos2 {
     egui::pos2(rect.center().x + ((p.x - cam.c.x) * cam.z) as f32, rect.center().y - ((p.y - cam.c.y) * cam.z) as f32)
 }
@@ -91,7 +116,7 @@ fn shape_segs(s: &Shape) -> Vec<(P2, P2)> {
     }
 }
 /// The drawn line nearest to a point (only real lines and outlines).
-fn nearest_seg(prims: &[Prim], p: P2, tol: f64, only: Option<Id>) -> Option<(Id, P2, P2)> {
+pub fn nearest_seg(prims: &[Prim], p: P2, tol: f64, only: Option<Id>) -> Option<(Id, P2, P2)> {
     let mut best: Option<(f64, Id, P2, P2)> = None;
     for pr in prims {
         if pr.id == 0 || only.map(|o| o != pr.id).unwrap_or(false) || pr.pen == 0 {
@@ -125,9 +150,165 @@ fn seg_hits_rect(a: Pos2, b: Pos2, r: egui::Rect) -> bool {
 }
 
 impl App {
+    /// The other open views in a column beside the one in use; a click goes to one.
+    fn tiles(&mut self, ctx: &egui::Context) {
+        let others: Vec<Id> = self.open.iter().copied().filter(|i| *i != self.active).take(4).collect();
+        if others.is_empty() {
+            return;
+        }
+        if self.kit.tile_cache.0 != (self.prim_stamp, self.active) {
+            self.kit.tile_cache = ((self.prim_stamp, self.active), HashMap::new());
+        }
+        let mut go = None;
+        egui::SidePanel::right("tiles").resizable(true).default_width(ctx.available_rect().width() * 0.38).frame(egui::Frame::none().fill(C2)).show(ctx, |ui| {
+            let high = ui.available_height() / others.len() as f32;
+            for id in &others {
+                let Some(v) = self.doc.view(*id).cloned() else { continue };
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), high - 3.0), egui::Sense::click());
+                let painter = ui.painter_at(rect);
+                painter.rect_filled(rect, 0.0, if self.kit.opts.dark { DARK } else { Color32::WHITE });
+                let hide = self.hides.get(id).cloned().unwrap_or_default();
+                let doc = &self.doc;
+                let dark = self.kit.opts.dark;
+                let prims = self.kit.tile_cache.1.entry(*id).or_insert_with(|| {
+                    let mut p = view_prims(doc, &v, &hide);
+                    if dark && (v.kind != ViewKind::ThreeD || v.style < 2) {
+                        darken(&mut p);
+                    }
+                    std::rc::Rc::new(p)
+                }).clone();
+                let body = egui::Rect::from_min_max(rect.min + egui::vec2(0.0, 18.0), rect.max);
+                let cam = fit_cam(&prims, body);
+                let px_per_mm = if matches!(v.kind, ViewKind::Sheet | ViewKind::Schedule) { MM * cam.z } else { MM * v.scale.max(1.0) * cam.z };
+                for p in prims.iter().take(30_000) {
+                    self.paint_one(&painter, p, cam, body, px_per_mm, self.sel.contains(&p.id) && p.id != 0, false);
+                }
+                painter.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 18.0)), 0.0, C2);
+                painter.text(rect.min + egui::vec2(6.0, 9.0), egui::Align2::LEFT_CENTER, format!("{}: {}", v.kind.one(), v.name), egui::FontId::proportional(11.5), Color32::BLACK);
+                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, if resp.hovered() { PRE } else { Color32::from_rgb(160, 160, 160) }));
+                if resp.clicked() {
+                    go = Some(*id);
+                }
+            }
+        });
+        if let Some(id) = go {
+            self.open_view(id);
+        }
+    }
+    /// The wheel of ways to look around: drag its parts.
+    fn wheel(&mut self, ctx: &egui::Context, v: &View) {
+        let at = self.canvas_rect.right_bottom() - egui::vec2(150.0, 150.0);
+        egui::Area::new(egui::Id::new("nav_wheel")).fixed_pos(at).order(egui::Order::Middle).show(ctx, |ui| {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(136.0, 136.0), egui::Sense::click_and_drag());
+            let p = ui.painter();
+            let c = rect.center();
+            p.circle(c, 66.0, Color32::from_rgba_unmultiplied(240, 243, 247, 235), Stroke::new(1.0, SEL));
+            p.circle_stroke(c, 24.0, Stroke::new(1.0, SEL));
+            for a in [0.785f32, 2.356, 3.927, 5.498] {
+                let d = egui::vec2(a.cos(), a.sin());
+                p.line_segment([c + d * 24.0, c + d * 66.0], Stroke::new(1.0, SEL));
+            }
+            let flat = v.kind != ViewKind::ThreeD;
+            let names = [("Pan", egui::vec2(0.0, 45.0)), (if flat { "Left" } else { "Orbit" }, egui::vec2(-45.0, 0.0)), ("Zoom", egui::vec2(0.0, -45.0)), (if v.kit.eye.is_some() { "Walk" } else if flat { "Right" } else { "Tilt" }, egui::vec2(45.0, 0.0)), ("Fit", egui::Vec2::ZERO)];
+            for (n, d) in names {
+                p.text(c + d, egui::Align2::CENTER_CENTER, n, egui::FontId::proportional(12.0), SEL);
+            }
+            let part = ui.input(|i| i.pointer.press_origin()).map(|o| o - c).map(|d| if d.length() < 24.0 { 4 } else if d.y.abs() > d.x.abs() { if d.y > 0.0 { 0 } else { 2 } } else if d.x < 0.0 { 1 } else { 3 });
+            let moved = resp.drag_delta();
+            if resp.clicked() && part == Some(4) {
+                self.cmd("zoom_fit", ctx);
+            } else if resp.clicked() && flat && matches!(part, Some(1 | 3)) {
+                // a screen to the side
+                if let Some(cam) = self.cams.get_mut(&v.id) {
+                    cam.c.x += (self.canvas_rect.width() as f64 * 0.5 / cam.z) * if part == Some(1) { -1.0 } else { 1.0 };
+                }
+            } else if resp.dragged() {
+                let (dx, dy) = (moved.x as f64, moved.y as f64);
+                match part {
+                    Some(0) => {
+                        if let Some(cam) = self.cams.get_mut(&v.id) {
+                            cam.c = cam.c + p2(-dx / cam.z, dy / cam.z);
+                        }
+                    }
+                    Some(2) => {
+                        if let Some(cam) = self.cams.get_mut(&v.id) {
+                            cam.z = (cam.z * (-dy * 0.01).exp()).clamp(0.02, 20000.0);
+                        }
+                    }
+                    Some(1 | 3) if !flat => {
+                        if let Some(x) = self.doc.view_mut(v.id) {
+                            match &mut x.kit.eye {
+                                Some(e) if part == Some(3) => crate::look::walk(e, -dy * 0.05, dx * 0.05, 0.0),
+                                Some(e) => crate::look::turn(e, -dx * 0.005, -dy * 0.005),
+                                None if part == Some(1) => x.yaw -= dx * 0.008,
+                                None => x.pitch = (x.pitch + dy * 0.008).clamp(0.05, 1.5),
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+    }
+    /// Blue distances from the one selected element to what stands around it.
+    fn near_dims(&self, v: &View) -> Vec<(P2, P2, f64)> {
+        let mut out = vec![];
+        let said = |row: &str| self.doc.setting("Temporary Dimensions", row, 1);
+        if self.tool != Tool::Select || self.sel.len() != 1 || !v.kind.is_plan() || said("Show for the selected element (Yes/No)") == "No" {
+            return out;
+        }
+        let Some(e) = self.doc.get(self.sel[0]).filter(|e| !e.kind.is_anno()) else { return out };
+        let faces = said("Measure walls from (Faces/Centres)") != "Centres";
+        if e.kind.geo() == Geo::Hosted {
+            let Some(h) = e.host.and_then(|h| self.doc.get(h)).filter(|h| h.pts.len() >= 2 && !e.pts.is_empty()) else { return out };
+            let d = (h.pts[1] - h.pts[0]).norm();
+            let side = d.perp() * (h.w * 0.5 + v.scale * MM * 6.0);
+            let len = h.pts[0].dist(h.pts[1]);
+            let (t0, t1) = (e.pts[0].x - e.w * 0.5, e.pts[0].x + e.w * 0.5);
+            for (a, b) in [(0.0, t0), (t1, len)] {
+                if b - a > 0.01 {
+                    out.push((h.pts[0] + d * a + side, h.pts[0] + d * b + side, b - a));
+                }
+            }
+            return out;
+        }
+        let c = self.loc_of(e);
+        let (ways, own): (Vec<P2>, f64) = if e.kind.geo() == Geo::Line && e.pts.len() >= 2 {
+            let n = (e.pts[1] - e.pts[0]).norm().perp();
+            (vec![n, n * -1.0], if faces { e.w * 0.5 } else { 0.0 })
+        } else {
+            (vec![p2(1.0, 0.0), p2(0.0, 1.0)], 0.0)
+        };
+        for d in ways {
+            let hit = self
+                .doc
+                .elems
+                .iter()
+                .filter(|w| w.level == e.level && w.id != e.id && matches!(w.kind, Kind::Wall | Kind::CurtainWall) && w.pts.len() >= 2)
+                .filter_map(|w| {
+                    let (_, t, u) = line_isect(c, c + d, w.pts[0], w.pts[1])?;
+                    let across = d.cross((w.pts[1] - w.pts[0]).norm()).abs();
+                    let t = if faces { t - w.w * 0.5 / across.max(0.2) } else { t };
+                    (t > own + 0.02 && (-0.001..=1.001).contains(&u)).then_some(t)
+                })
+                .fold(f64::MAX, f64::min);
+            if hit < 200.0 {
+                out.push((c + d * own, c + d * hit, hit - own));
+            }
+        }
+        out
+    }
+
     pub fn canvas(&mut self, ctx: &egui::Context) {
+        if self.kit.tiles {
+            self.tiles(ctx);
+        }
         let v = self.av();
-        let bg = if v.kind == ViewKind::Sheet { C2 } else { Color32::WHITE };
+        if self.kit.wheel && v.kind != ViewKind::Schedule {
+            self.wheel(ctx, &v);
+        }
+        let dark = self.kit.opts.dark;
+        let bg = if dark { DARK } else if v.kind == ViewKind::Sheet { C2 } else { Color32::WHITE };
         egui::CentralPanel::default().frame(egui::Frame::none().fill(bg)).show(ctx, |ui| {
             if v.kind == ViewKind::Schedule {
                 self.canvas_rect = ui.max_rect();
@@ -142,7 +323,11 @@ impl App {
             let prims: std::rc::Rc<Vec<Prim>> = match &self.prim_cache {
                 Some((d, cv, ch, p)) if *cv == v && *ch == hide && *d == self.doc => p.clone(),
                 _ => {
-                    let p = std::rc::Rc::new(view_prims(&self.doc, &v, &hide));
+                    let mut p = view_prims(&self.doc, &v, &hide);
+                    if dark && (v.kind != ViewKind::ThreeD || v.style < 2) {
+                        darken(&mut p);
+                    }
+                    let p = std::rc::Rc::new(p);
                     self.prim_stamp += 1;
                     self.prim_cache = Some((self.doc.clone(), v.clone(), hide.clone(), p.clone()));
                     p
@@ -163,7 +348,7 @@ impl App {
             if let Some(hp) = hover {
                 let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
                 // about 25% per wheel notch (a notch scrolls 50 points)
-                let factor = (zoom as f64) * (scroll as f64 * 0.0045).exp();
+                let factor = (zoom as f64) * (scroll as f64 * 0.0045 * self.kit.opts.wheel_speed.clamp(0.1, 5.0)).exp();
                 if (factor - 1.0).abs() > 1e-6 {
                     let w = to_world(cam, rect, hp);
                     cam.z = (cam.z * factor).clamp(0.02, 20000.0);
@@ -177,7 +362,10 @@ impl App {
             }
             if v.kind == ViewKind::ThreeD && resp.dragged_by(egui::PointerButton::Secondary) {
                 let d = resp.drag_delta();
-                if let Some(x) = self.doc.view_mut(v.id) {
+                let eye = self.doc.view_mut(v.id).and_then(|x| x.kit.eye.as_mut());
+                if let Some(e) = eye {
+                    crate::look::turn(e, -d.x as f64 * 0.005, -d.y as f64 * 0.005);
+                } else if let Some(x) = self.doc.view_mut(v.id) {
                     x.yaw -= d.x as f64 * 0.008;
                     x.pitch = (x.pitch + d.y as f64 * 0.008).clamp(0.05, 1.5);
                 }
@@ -198,7 +386,8 @@ impl App {
             if raw.is_some() {
                 self.cursor = snapped;
             }
-            let picking = matches!(self.tool, Tool::Select | Tool::Tag(_) | Tool::Offset | Tool::Trim | Tool::Split | Tool::Align | Tool::Match) || (matches!(self.tool, Tool::Move | Tool::Copy | Tool::Rotate | Tool::Mirror | Tool::Array) && self.sel.is_empty());
+            let picking = matches!(self.tool, Tool::More(t) if !matches!(t, crate::more::Extra::BeamSystem | crate::more::Extra::Callout | crate::more::Extra::NewElevation | crate::more::Extra::Travel | crate::more::Extra::AutoCeiling | crate::more::Extra::SpotCoord)) || matches!(self.tool, Tool::Select | Tool::Tag(_) | Tool::Offset | Tool::Trim | Tool::Split | Tool::Align | Tool::Match) || (matches!(self.tool, Tool::Move | Tool::Copy | Tool::Rotate | Tool::Mirror | Tool::Array) && self.sel.is_empty())
+                || matches!(self.tool, Tool::Step(i) if self.step_picks(i));
             let hover_id = if picking && matches!(self.drag, Drag::None) && self.shot.is_none() { raw.and_then(|r| pick(&prims, r, 6.0 / cam.z, fill_first)) } else { None };
             self.hover_text = hover_id.map(|i| self.describe(i)).unwrap_or_default();
 
@@ -486,16 +675,21 @@ impl App {
                 let hit = pick(prims, raw, tol, fill_first);
                 if mods.command || mods.shift {
                     if let Some(h) = hit {
-                        if let Some(i) = self.sel.iter().position(|x| *x == h) {
-                            self.sel.remove(i);
+                        if self.sel.contains(&h) {
+                            let out = self.doc.with_groups(&[h]);
+                            self.sel.retain(|x| !out.contains(x));
                         } else {
                             self.sel.push(h);
+                            self.grow_groups();
                         }
                     }
                 } else {
                     self.sel = hit.into_iter().collect();
+                    self.grow_groups();
                 }
             }
+            Tool::More(t) => self.more_click(t, p, raw, prims, v, cam, fill_first),
+            Tool::Step(i) => self.step_click(i, p, raw, prims, v, cam, fill_first),
             Tool::Place(k) => self.place_click(k, p, raw, v, cam),
             Tool::Level => {
                 if !matches!(v.kind, ViewKind::Elevation | ViewKind::Section) {
@@ -538,6 +732,9 @@ impl App {
                 let mut hit = pick(prims, raw, tol, false).filter(|i| self.doc.get(*i).map(|e| !e.kind.is_anno() && filter.map(|f| f == e.kind).unwrap_or(true)).unwrap_or(false));
                 if hit.is_none() && v.kind.is_plan() && filter != Some(Kind::Door) {
                     hit = self.room_at(raw, v.level).filter(|_| filter.is_none() || filter == Some(Kind::Room));
+                }
+                if let (None, Some(k @ (Kind::Space | Kind::Area))) = (hit, filter) {
+                    hit = self.doc.elems.iter().filter(|e| e.kind == k && e.level == v.level).find(|e| self.doc.room_poly(e).map(|p| pt_in_poly(raw, &p)).unwrap_or(false)).map(|e| e.id);
                 }
                 let Some(id) = hit else {
                     self.status = "Click an element to tag it.".into();
@@ -945,6 +1142,14 @@ impl App {
             }
             return;
         }
+        if self.tool == Tool::More(crate::more::Extra::BeamSystem) && !self.rect_mode && self.pts.len() >= 3 {
+            self.finish_beams();
+            return;
+        }
+        if let Tool::Step(i) = self.tool {
+            self.step_enter(i);
+            return;
+        }
         if self.tool != Tool::Select {
             return;
         }
@@ -1117,6 +1322,7 @@ impl App {
         } else {
             self.sel = ids;
         }
+        self.grow_groups();
         self.status = format!("{} selected.", self.sel.len());
     }
 
@@ -1482,6 +1688,37 @@ impl App {
                     rubber(a, true);
                 }
             }
+            Tool::More(t) if !self.pts.is_empty() => {
+                use crate::more::Extra;
+                let a = self.pts[0];
+                if t == Extra::Callout || (t == Extra::BeamSystem && self.rect_mode) {
+                    painter.add(egui::Shape::closed_line(vec![s(a), s(p2(cur.x, a.y)), s(cur), s(p2(a.x, cur.y))], st));
+                } else if t == Extra::BeamSystem {
+                    let mut q: Vec<Pos2> = self.pts.iter().map(|p| s(*p)).collect();
+                    q.push(s(cur));
+                    painter.add(egui::Shape::line(q, st));
+                } else {
+                    for p in &self.pts[1..] {
+                        painter.line_segment([s(a), s(*p)], Stroke::new(1.0, PRE));
+                    }
+                    rubber(a, true);
+                }
+            }
+            Tool::Step(i) => {
+                if let Some(a) = self.pts.first().copied() {
+                    if self.step_is_outline(i) == Some(true) {
+                        outline(&[a, p2(cur.x, a.y), cur, p2(a.x, cur.y)], true);
+                        label(cur, format!("{} x {}", fmt_len((cur.x - a.x).abs(), u), fmt_len((cur.y - a.y).abs(), u)));
+                    } else {
+                        outline(&self.pts, false);
+                        rubber(self.pts[self.pts.len() - 1], true);
+                    }
+                }
+                // what was picked so far
+                for at in &self.step.got.at {
+                    painter.circle_stroke(s(*at), 5.0, st);
+                }
+            }
             Tool::Rotate => {
                 if let Some(a) = self.pts.first().copied() {
                     let c = self.sel_center();
@@ -1511,6 +1748,20 @@ impl App {
         if let Some((a, b)) = self.align_ref {
             let d = (b - a).norm() * (4000.0 / cam.z);
             painter.extend(egui::Shape::dashed_line(&[s(a - d), s(b + d)], Stroke::new(1.5, PRE), 8.0, 5.0));
+        }
+        for (a, b, d) in self.near_dims(v) {
+            let blue = Color32::from_rgb(0, 110, 220);
+            let k = Stroke::new(1.0, blue);
+            painter.line_segment([s(a), s(b)], k);
+            let n = (s(b) - s(a)).normalized().rot90() * 5.0;
+            for q in [s(a), s(b)] {
+                painter.line_segment([q - n, q + n], k);
+            }
+            let size = self.doc.setting_num("Temporary Dimensions", "Text size (points)", 1, 12.0).clamp(6.0, 40.0) as f32;
+            let g = painter.layout_no_wrap(fmt_len(d, u), egui::FontId::proportional(size), blue);
+            let at = s(a.lerp(b, 0.5)) - g.size() * 0.5;
+            painter.rect_filled(egui::Rect::from_min_size(at, g.size()).expand(1.0), 0.0, if self.kit.opts.dark { DARK } else { Color32::WHITE });
+            painter.galley(at, g, blue);
         }
         // grips on a single selected element
         if self.tool == Tool::Select && self.sel.len() == 1 {

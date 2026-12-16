@@ -162,6 +162,11 @@ fn apply_diff(doc: &mut Doc, ids: &[Id], a: &Element, b: &Element) {
             ($($n:ident),*) => { $( if a.$n != b.$n { x.$n = b.$n.clone(); } )* };
         }
         f!(level, w, h, d, off, slope, rot, top, flip, flip2, text, mark, comments, pinned, structural, room_bounding, demolished, phase, gone);
+        for (n, t) in &b.props {
+            if a.props.get(n) != Some(t) {
+                x.set_prop(n, t);
+            }
+        }
         if a.level != b.level && x.top.is_some() && a.top == b.top {
             x.top = new_top;
         }
@@ -401,6 +406,45 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
         phase_row(ui, "Phase Created", &doc.phases, &mut e.phase, "None");
         phase_row(ui, "Phase Demolished", &doc.phases, &mut e.gone, "None");
         check_row(ui, "Demolished", &mut e.demolished);
+    }
+    // values of its own that the tools gave it, and the project's extra values for its category
+    const QUIET: &[&str] = &["Cut by", "Joined", "Not Joined", "In Parts", "Link", "Picture", "Profile Points", "Copied From"];
+    let mut own: Vec<(String, bool, Vec<String>)> = doc.table("Project Parameters").into_iter().filter(|r| r.len() > 2 && !r[0].trim().is_empty() && !k.is_anno() && (r[2].trim().is_empty() || r[2].eq_ignore_ascii_case(k.label()))).map(|r| (r[0].clone(), r[1].starts_with("Yes"), vec![])).collect();
+    for n in e.props.keys().filter(|n| !QUIET.contains(&n.as_str())) {
+        if !own.iter().any(|o| o.0 == *n) {
+            let list = match n.as_str() {
+                "Load Case" => doc.table("Load Cases").into_iter().map(|r| r[0].clone()).collect(),
+                "Workset" => doc.table("Worksets").into_iter().map(|r| r[0].clone()).collect(),
+                "Mullions" => ["All", "Border only", "None"].map(String::from).to_vec(),
+                _ => vec![],
+            };
+            own.push((n.clone(), false, list));
+        }
+    }
+    if !own.is_empty() {
+        sect(ui, "Other Values");
+        for (name, tick, list) in own {
+            let mut t = e.prop(&name).to_string();
+            if tick {
+                let mut on = t == "Yes";
+                check_row(ui, &name, &mut on);
+                t = if on { "Yes".into() } else if t.is_empty() { t } else { "No".into() };
+            } else if !list.is_empty() {
+                ui.label(&name);
+                egui::ComboBox::from_id_salt(("own", &name)).width(120.0).selected_text(t.clone()).show_ui(ui, |ui| {
+                    for n in list {
+                        ui.selectable_value(&mut t, n.clone(), n);
+                    }
+                });
+                ui.end_row();
+            } else {
+                text_row(ui, &name, &mut t);
+            }
+            if t != e.prop(&name) {
+                // (an emptied value stays as an empty one until something else is done)
+                e.props.insert(name, t);
+            }
+        }
     }
     // words that came with a file for this element (finishes, materials and the like):
     // shown under the names the file's schedules give those values
@@ -880,6 +924,7 @@ impl App {
     fn context_name(&self) -> String {
         match self.tool {
             Tool::Place(k) => format!("Place {}", k.label()),
+            Tool::Step(i) => crate::steps::STEPS[i].title.to_string(),
             Tool::Select => {
                 let mut kinds: Vec<&str> = self.sel.iter().filter_map(|id| self.doc.get(*id)).map(|e| e.kind.label()).collect();
                 kinds.dedup();
@@ -960,22 +1005,45 @@ impl App {
                         mi(ui, &mut run, "Save As...", "save_as");
                         ui.separator();
                         ui.menu_button("Export", |ui| {
+                            mi(ui, &mut run, "This view or sheet as a PDF", "export_pdf");
+                            mi(ui, &mut run, "All sheets as one PDF", "export_sheets");
                             mi(ui, &mut run, "This view as a DXF drawing", "export_dxf");
                             mi(ui, &mut run, "This view as an SVG drawing", "export_svg");
                             mi(ui, &mut run, "This view as a PNG image", "export_png");
+                            mi(ui, &mut run, "The building as an IFC file", "export_ifc");
                             mi(ui, &mut run, "The 3D model as an OBJ file", "export_obj");
+                            mi(ui, &mut run, "The 3D model as an STL file", "export_stl");
                             mi(ui, &mut run, "This schedule as a CSV table", "export_csv");
+                            mi(ui, &mut run, "Rooms and spaces as a gbXML file", "export_gbxml");
+                            mi(ui, &mut run, "A picture or film of the model", "render");
+                            mi(ui, &mut run, "A report on the project", "project_report");
+                            mi(ui, &mut run, "A report on the rooms", "rooms_report");
+                            mi(ui, &mut run, "The types of the project as a table", "export_types");
                             ui.separator();
-                            ui.label(RichText::new("In the original, not built yet:").color(GREY_TEXT));
-                            for n in ["DWG", "DGN", "DWF", "IFC", "PDF", "gbXML", "FBX", "NWC", "STL", "ODBC Database", "Images and Animations", "Reports", "Family Types"] {
+                            ui.label(RichText::new("In the original, not built (file formats that are not published):").color(GREY_TEXT));
+                            for n in ["DWG", "DGN", "DWF", "FBX", "NWC"] {
                                 ui.add_enabled(false, egui::Button::new(n));
                             }
                         });
                         ui.menu_button("Import", |ui| {
                             mi(ui, &mut run, "Lines from a DXF drawing", "import_dxf");
+                            mi(ui, &mut run, "A drawing or 3D shape (DXF, OBJ, STL)", "import_cad");
+                            mi(ui, &mut run, "The lines of a PDF", "import_pdf");
+                            mi(ui, &mut run, "A picture", "import_image");
+                            mi(ui, &mut run, "Rooms from a gbXML file", "import_gbxml");
+                            mi(ui, &mut run, "An IFC building model", "link_ifc");
                         });
-                        ui.menu_button("More (not built yet)", |ui| {
-                            for n in ["Print", "Print Preview", "Print Setup", "Publish", "New Family", "New Title Block", "New Conceptual Mass", "Open Cloud Model", "Save As Library", "Options"] {
+                        ui.separator();
+                        mi(ui, &mut run, "Print This View or Sheet...", "print");
+                        mi(ui, &mut run, "Print Several Sheets...", "batch_print");
+                        mi(ui, &mut run, "Options...", "options");
+                        ui.menu_button("Save Parts of the Project", |ui| {
+                            mi(ui, &mut run, "All types as a library...", "save_library");
+                            mi(ui, &mut run, "The selection as a component...", "save_component");
+                            mi(ui, &mut run, "All tables for a database...", "save_tables");
+                        });
+                        ui.menu_button("Not built (need an online service)", |ui| {
+                            for n in ["Publish", "Open Cloud Model"] {
                                 ui.add_enabled(false, egui::Button::new(n));
                             }
                         });
@@ -1003,8 +1071,13 @@ impl App {
         egui::TopBottomPanel::top("ribbon").exact_height(84.0).frame(bar(ribbon_fill)).show(ctx, |ui| {
             let tab = &TABS[self.tab.min(TABS.len() - 1)];
             let mut not_built: Option<&'static str> = None;
-            egui::ScrollArea::horizontal().id_salt("ribbon_scroll").show(ui, |ui| {
+            // a window too narrow for all the buttons: a thin bar over the lower edge slides
+            // them, and the ribbon keeps its height
+            ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
+            egui::ScrollArea::horizontal().id_salt("ribbon_scroll").max_height(80.0).show(ui, |ui| {
+                ui.set_max_height(80.0);
                 ui.horizontal(|ui| {
+                    ui.set_max_height(80.0);
                     ui.spacing_mut().item_spacing.x = 3.0;
                     for panel in tab.panels {
                         ui.vertical(|ui| {
@@ -1025,12 +1098,34 @@ impl App {
                         });
                         ui.separator();
                     }
-                    ui.vertical(|ui| {
-                        ui.add_space(18.0);
-                        let n = tab.more.split('|').count();
-                        ui.menu_button(format!("More ({})", n), |ui| {
-                            ui.label(RichText::new("In the original, not built yet in this version:").color(GREY_TEXT));
-                            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    // the rest of the tab's tools, as lists by subject
+                    let groups = crate::catalog::TOOLS.iter().find(|t| t.0 == tab.name).map(|t| t.1).unwrap_or(&[]);
+                    for part in groups.chunks(2) {
+                        ui.vertical(|ui| {
+                            ui.add_space(5.0);
+                            for (title, tools) in part {
+                                ui.menu_button(format!("{}  ⏷", title), |ui| {
+                                    ui.set_min_width(200.0);
+                                    egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+                                        for (name, id) in *tools {
+                                            let on = self.tool_cmd == *id;
+                                            if ui.selectable_label(on, *name).clicked() {
+                                                run = Some(id.to_string());
+                                                ui.close_menu();
+                                            }
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                    if !tab.more.is_empty() {
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.add_space(18.0);
+                            let n = tab.more.split('|').count();
+                            ui.menu_button(format!("Not built ({})", n), |ui| {
+                                ui.label(RichText::new("These need an online service of the original's maker, or read a file\nformat that is not published. They are not built:").color(GREY_TEXT));
                                 for name in tab.more.split('|') {
                                     if ui.button(name).clicked() {
                                         not_built = Some(name);
@@ -1039,7 +1134,7 @@ impl App {
                                 }
                             });
                         });
-                    });
+                    }
                 });
             });
             if let Some(n) = not_built {
@@ -1125,6 +1220,8 @@ impl App {
                         len_edit(ui, &mut self.offset_dist, u);
                         ui.checkbox(&mut self.keep_original, "Copy");
                     }
+                    Tool::More(t) => self.more_options(ui, t),
+                    Tool::Step(i) => self.step_options(ui, i),
                     t => {
                         ui.label(RichText::new(format!("{:?}", t).split('(').next().unwrap_or("").to_string()).strong());
                     }
@@ -1374,7 +1471,7 @@ impl App {
                 });
                 if v != v0 {
                     if v.scale != v0.scale && v.detail == v0.detail {
-                        v.detail = detail_for_scale(u, v.scale);
+                        v.detail = self.detail_at(v.scale);
                     }
                     if let Some(x) = self.doc.view_mut(v.id) {
                         *x = v;
@@ -1430,9 +1527,28 @@ impl App {
         });
     }
 
+    /// The detail level a scale gives: from the project's own table when it has one.
+    fn detail_at(&self, scale: f64) -> u8 {
+        if !self.doc.kit.tables.contains_key("Detail Level Table") {
+            return detail_for_scale(self.doc.units, scale);
+        }
+        let mut rows: Vec<(f64, u8)> = self.doc.table("Detail Level Table").iter().filter_map(|r| Some((r.get(1)?.trim().parse().ok()?, match r[0].as_str() { "Fine" => 2, "Medium" => 1, _ => 0 }))).collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.iter().find(|r| scale <= r.0).map(|r| r.1).unwrap_or(0)
+    }
+
     fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool) {
-        let mut items: Vec<(Id, String)> = self.doc.views.iter().filter(|v| v.kind == kind).map(|v| (v.id, if kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() })).collect();
-        if kind != ViewKind::Plan && kind != ViewKind::Ceiling {
+        let sort = self.doc.setting("Browser Organization", "Sort views by (Name/Level/Scale)", 1);
+        let only = self.doc.setting("Browser Organization", "Show only views on sheets (Yes/No)", 1) == "Yes" && !matches!(kind, ViewKind::Sheet);
+        let key = |v: &View| match sort.as_str() {
+            "Level" => self.doc.elev(v.level),
+            "Scale" => v.scale,
+            _ => 0.0,
+        };
+        let mut views: Vec<&View> = self.doc.views.iter().filter(|v| v.kind == kind && (!only || self.doc.views.iter().any(|s| s.placed.iter().any(|p| p.view == v.id)))).collect();
+        views.sort_by(|a, b| key(a).total_cmp(&key(b)));
+        let mut items: Vec<(Id, String)> = views.into_iter().map(|v| (v.id, if kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() })).collect();
+        if kind != ViewKind::Plan && kind != ViewKind::Ceiling && !matches!(sort.as_str(), "Level" | "Scale") {
             items.sort_by(|a, b| a.1.cmp(&b.1));
         }
         if items.is_empty() && !always {
@@ -1559,7 +1675,7 @@ impl App {
                 if v != v0 {
                     self.push_undo();
                     if v.scale != v0.scale {
-                        v.detail = detail_for_scale(u, v.scale);
+                        v.detail = self.detail_at(v.scale);
                         self.cams.remove(&v.id);
                     }
                     if let Some(x) = self.doc.view_mut(v.id) {
@@ -1599,6 +1715,7 @@ impl App {
             Dlg::EditText(_) => "Edit Text",
             Dlg::Discard(_) => "Save Changes?",
             Dlg::Original => "Opened from the original program",
+            Dlg::More(t) | Dlg::Kit(t) => t,
             Dlg::None => "",
         };
         egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| match dlg.clone() {
@@ -2004,6 +2121,8 @@ impl App {
                     }
                 });
             }
+            Dlg::More(t) => self.more_dialog(ui, t, &mut close),
+            Dlg::Kit(t) => self.kit_dialog(ui, t, &mut close),
             Dlg::None => {}
         });
         if (!open || close) && self.dlg == dlg {

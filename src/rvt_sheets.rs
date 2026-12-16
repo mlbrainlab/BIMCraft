@@ -149,6 +149,42 @@ pub struct RvtScheduleCol {
     pub hidden: bool,
     /// its numbers are added up in total rows and in shared rows
     pub totals: bool,
+    /// for a worked-out column: its formula, and what the result measures
+    pub formula: Option<(crate::model::Formula, String)>,
+}
+
+/// A formula the way the file keeps it: one object for each sum, number, column and
+/// function. None when it holds something whose meaning is not known.
+fn formula_of(objs: &[Obj], at: usize, column_of: &dyn Fn(&Obj) -> Option<usize>, deep: usize) -> Option<crate::model::Formula> {
+    use crate::model::Formula;
+    let o = objs.get(at).filter(|_| deep < 40)?;
+    let part = |name: &str| o.link(name).and_then(|i| formula_of(objs, i, column_of, deep + 1)).map(Box::new);
+    if let Some(op) = o.int("m_binaryOperator") {
+        let sign = match op {
+            1 => '+',
+            2 => '-',
+            3 => '*',
+            4 => '/',
+            _ => return None,
+        };
+        return Some(Formula::Sum(sign, part("m_pLeftSubexpression")?, part("m_pRightSubexpression")?));
+    }
+    if let Some(function) = o.int("m_function") {
+        let inner = part("m_subexpressions")?;
+        return match function {
+            18 => Some(Formula::Round(inner)),
+            19 => Some(Formula::RoundUp(inner)),
+            20 => Some(Formula::RoundDown(inner)),
+            _ => None,
+        };
+    }
+    if o.get("m_fieldId").is_some() {
+        return column_of(o).map(Formula::Column);
+    }
+    if let Some(x) = o.num("m_value") {
+        return Some(Formula::Number(x));
+    }
+    part("m_pSubexpression").filter(|_| o.get("m_unaryOperator").is_none()).map(|b| *b)
 }
 
 #[derive(Debug, Clone)]
@@ -522,15 +558,17 @@ impl Sheets {
             let Some(schema) = e.link("m_pSchema").and_then(|i| objs.get(i)).filter(|o| o.class == c.schema).or_else(|| objs.iter().find(|o| o.class == c.schema)) else { return };
             let (Some(name), Some(category)) = (e.text("m_viewName"), schema.int("m_categoryId")) else { return };
             let fields: Vec<&Obj> = schema.links.iter().filter(|(n, _)| n == "m_pFields").filter_map(|(_, i)| objs.get(*i)).collect();
-            let cols: Vec<RvtScheduleCol> = fields
+            let mut cols: Vec<RvtScheduleCol> = fields
                 .iter()
                 .map(|f| RvtScheduleCol {
                     heading: f.text("m_columnHeading").unwrap_or("").to_string(),
                     value: f.int("m_paramElemId").unwrap_or(-1),
                     hidden: f.flag("m_hidden"),
                     totals: f.int("m_displayType").unwrap_or(0) != 0,
+                    formula: None,
                 })
                 .collect();
+            let n_cols = cols.len();
             // each column has a number of its own; sorting and filters name columns by that number
             let numbers: Vec<i64> = match schema.get("m_fieldIds") {
                 Some(Val::Rows(rows)) => rows.iter().filter_map(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).collect(),
@@ -542,11 +580,29 @@ impl Sheets {
                     Val::Rows(rows) => rows.first().and_then(|r| r.iter().find_map(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })),
                     _ => None,
                 })?;
-                if numbers.len() != cols.len() {
+                if numbers.len() != n_cols {
                     return None;
                 }
                 numbers.iter().position(|x| *x == number)
             };
+            // worked-out columns
+            for (col, f) in cols.iter_mut().zip(&fields) {
+                let Some(formula) = f.link("m_pExpression").and_then(|i| formula_of(&objs, i, &column_of, 0)) else { continue };
+                let def = f.link("m_pParamDef").and_then(|i| objs.get(i));
+                let kind = def.and_then(|d| d.text("m_specTypeId")).unwrap_or("").to_string();
+                let measure = if def.map(|d| d.get("m_lowBound").is_some()).unwrap_or(false) {
+                    "whole"
+                } else if kind.contains(":length-") {
+                    "length"
+                } else if kind.contains(":area-") {
+                    "area"
+                } else if kind.contains(":volume-") {
+                    "volume"
+                } else {
+                    "number"
+                };
+                col.formula = Some((formula, measure.to_string()));
+            }
             let mut sort = vec![];
             for by in schema.links.iter().filter(|(n, _)| n == "m_sortFieldArr").filter_map(|(_, i)| objs.get(*i)) {
                 if let Some(at) = column_of(by) {

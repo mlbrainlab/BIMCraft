@@ -89,13 +89,75 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | A plan view opens with | detail level Coarse, visual style Hidden Line | found: read from the original's open window |
 | What sits on the Concrete and Steel tabs | reinforcement and steel connection commands | estimated: only the Architecture tab's contents could be read |
 | Two-letter keyboard shortcuts | WA, DR, WN, LL, GR, MV, CO, RO, MM, TR, DI, ... | estimated: the shortcut file was not found |
-| Rendering exposure default | -9 (not used: rendering is not built) | found: the original's render settings file |
+| Rendering exposure default | -9 (not used: BIMCraft's own rendering sets its brightness itself) | found: the original's render settings file |
 
 ## Commands
 
 The original's own list of commands has 590 entries (read from its programming
-interface library). The ones built here are on the ribbon as buttons. The rest are
-listed under "More" on each ribbon tab, marked as not built yet.
+interface library). The ones built here are on the ribbon, as buttons and in the
+lists beside them. What needs an online service of the original's maker, or a file format
+that is not published, is listed under "Not built" on its tab.
+
+## Numbers of the added tools
+
+All of these are BIMCraft's own choices (estimated), not read from the original. The first
+table holds what the settings windows start with; a project can change every one of them.
+
+| Settings window | Starts with |
+| --- | --- |
+| Line Weights | 1: 0.10; 2: 0.18; 3: 0.25; 4: 0.35; 5: 0.50; 6: 0.70; 7: 1.00; 8: 1.40; 9: 2.00; 10: 2.80; 11: 4.00; 12: 5.00; 13: 6.00; 14: 7.00; 15: 8.00; 16: 10.00 |
+| Line Styles | Thin Lines: 1, 0,0,0, Solid; Medium Lines: 3, 0,0,0, Solid; Wide Lines: 6, 0,0,0, Solid; Hidden: 2, 0,0,0, Dash; Centre: 1, 0,0,0, Centre; Demolished: 2, 180,40,40, Dash; Overhead: 1, 0,0,0, Overhead |
+| Line Patterns | Solid: ; Dash: 4 2; Centre: 12 3 2 3; Overhead: 6 3; Dot: 0.5 1.5; Dash dot dot: 8 2 1 2 1 2 |
+| Fill Patterns | Diagonal up: 2, 45, No, 0,0,0; Diagonal down: 2, 135, No, 0,0,0; Crosshatch: 2.5, 45, Yes, 0,0,0; Vertical: 2, 90, No, 0,0,0; Earth: 1.2, 30, Yes, 110,80,50; Grid: 5, 0, Yes, 120,120,120 |
+| Material Assets | Concrete: 170,170,168, 2400, 1.75, 180, 300; Reinforced concrete: 165,165,163, 2500, 2.0, 320, 370; Brick: 178,92,70, 1800, 0.72, 420, 390; Brick and block: 185,110,85, 1600, 0.6, 380, 300; Concrete block: 175,175,172, 1400, 0.5, 220, 190; Gypsum board on studs: 238,236,230, 300, 0.12, 260, 110; Timber: 186,140,92, 500, 0.13, 650, 130; Steel: 140,148,158, 7850, 50, 14000, 12200; Glass: 150,200,230, 2500, 1.0, 3200, 3600; Galvanised steel: 150,156,164, 7850, 50, 16000, 20000; Copper: 184,115,60, 8960, 390, 75000, 36000; Plaster: 240,238,232, 1200, 0.5, 300, 140; Insulation: 245,225,120, 30, 0.035, 150, 60 |
+| Halftone / Underlay | Halftone brightness (%): 50 |
+| Callout Tags | Head radius (mm): 6; Corner radius (mm): 3 |
+| Elevation Tags | Body radius (mm): 6.35 |
+| Section Tags | Head radius (mm): 4 |
+| Temporary Dimensions | Show for the selected element (Yes/No): Yes; Measure walls from (Faces/Centres): Faces; Text size (points): 12 |
+| Detail Level Table | Fine: 10; Medium: 50; Coarse: 100000 |
+| Keynotes by Type | Brick: 04.1; Concrete: 03.1; Steel: 05.1; Timber: 06.1 |
+| Dimension Types | Diagonal 2.5 mm: 2.5, Diagonal; Arrow 2.5 mm: 2.5, Arrow; Dot 2.5 mm: 2.5, Dot |
+| Loaded Tags and Symbols | Doors: 2.5; Windows: 2.5; Rooms: 2.5; Walls: 2.5; Everything else: 2.5 |
+| Title Block | Margin (mm): 10; Title strip width (mm): 110 |
+| Site Settings | Contour interval (mm): 500 |
+| Load Cases | Dead: Permanent, 1; Live: Variable, 0; Snow: Variable, 0; Wind: Variable, 0; Earthquake: Accidental, 0 |
+| Load Combinations | Strength 1: 1.35, 1.5, 0.75, 0, 0; Strength 2: 1.35, 1.05, 0.75, 1.5, 0; Service: 1, 1, 0.5, 0, 0 |
+| Structural Settings | Steel strength (N/mm²): 235; Steel stiffness (N/mm²): 210000; Largest deflection, span /: 300; Join members closer than (mm): 300 |
+| Reinforcement Settings | Bar strength (N/mm²): 500; Lap length, times the diameter: 50; Stock length (mm): 12000; Bar weight (kg/m³): 7850 |
+| Rebar Cover | Usual cover: 40; Inside, dry: 25; Foundations: 75 |
+| Connection Settings | Bolt size (mm): 20; Plate thickness (mm): 12 |
+| Mechanical Settings | Air density (kg/m³): 1.2; Duct roughness (mm): 0.09; Duct friction (Pa/m): 0.8; Pipe roughness (mm): 0.0015; Water velocity, at most (m/s): 1.5; Duct velocity, at most (m/s): 6 |
+| Electrical Settings | Voltage (V): 230; Breaker (A): 16; Circuit load, at most (%): 80; Ways in a panel: 24 |
+| Load Classifications | Lighting: Lighting Fixtures, 60; Receptacles: Electrical Fixtures, 180; Motors: Mechanical Equipment, 1500; Heating: Plumbing Fixtures, 0 |
+| Demand Factors | Lighting: 100; Receptacles: 50; Motors: 80; Heating: 100 |
+| Energy Settings | Winter outside (°C): -10; Summer outside (°C): 32; Inside, heating (°C): 21; Inside, cooling (°C): 24; Outside air (changes an hour): 0.5; Wall U-value (W/m²K): 0.35; Roof U-value (W/m²K): 0.25; Floor U-value (W/m²K): 0.3; Window U-value (W/m²K): 1.6; Window solar share: 0.5; Heating degree days: 3100; Cooling degree days: 400; Energy price per kWh: 0.25; Carbon of energy (kg/kWh): 0.3 |
+| Building and Space Types | Office: 10, 9, 12; Meeting: 40, 10, 8; Classroom: 35, 10, 6; Dwelling: 4, 5, 5; Shop: 20, 14, 6; Corridor: 0, 5, 0; Storage: 1, 5, 0 |
+| Area and Volume Computations | Room height (Level above/Own height): Level above; Round areas to (m² or SF): 0.01 |
+| Analysis Display Styles | Coloured surface, fine: 300; Coloured surface, coarse: 1000 |
+| Property Line Data | 30: 90; 20: 0; 30: 270; 20: 180 |
+
+| Rule | Value | Source |
+| --- | --- | --- |
+| heat a person gives off | 130 W | estimated |
+| heat a cubic metre of air carries | 0.33 Wh per degree | estimated |
+| strongest sun on glass: sunny side, side, away | 400; 550; 120 W/m² | estimated |
+| points kept of a point cloud | 60000  | estimated |
+| points kept of ground from a file | 2000  | estimated |
+| lines kept of a drawing | 25000  | estimated |
+| distance from which a linked file is moved to the middle | 20000 ft | estimated |
+| numbers each person may give in a shared project | 1000000000  | estimated |
+| earlier states of a central project kept | 40  | estimated |
+| safety copies kept beside a project | 10  | estimated |
+| a lock left behind counts as gone after | 120 s | estimated |
+| most steps of a script | 300000  | estimated |
+| most things one script makes | 20000  | estimated |
+| longest time for a study | 20 s | estimated |
+| depth of a row when numbering in reading order | 2000 mm | estimated |
+| room finishes to start with: walls, floor, ceiling, height | 15; 20; 12; 2600 mm | estimated |
+| dark canvas | #212830  | estimated |
+| Felt temperature | the Australian weather service's published formula | published |
+| Friction in ducts and pipes | Darcy-Weisbach with Swamee-Jain's friction factor | published |
 
 ## The original's project, template and family files
 
@@ -179,10 +241,10 @@ with split ground levels show whole.
 
 Not read: numbers and yes/no values typed in for elements, the typed-in words of walls,
 floors and roofs,
-schedules of revisions, typed-in lists and seating, the type of an area, faces ruled between
-curves of the "control points and weights" kind (14 faces in the sample), flexible ducts, title block parts switched by the sheet's type (all are
+schedules of revisions, typed-in lists and seating, faces ruled between
+curves of the "control points and weights" kind (14 faces in the sample), title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
-at), the "not for construction" stamp, what curtain panels are made of, the step counts and rules of stairs and railings (they come in as shapes only),
+at), the "not for construction" stamp, patterns and pictures of materials, the step counts and rules of stairs and railings (they come in as shapes only),
 curved grids. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
@@ -624,8 +686,7 @@ Worked out from the bytes of the original's Architectural sample; checked by the
   and goes before the type's shape. Such a record is at least 4,446 bytes long in the
   sample; the others, which only name the type's shape, at most 2,604.
 
-Choices of this rebuild (estimated): all curtain panels are drawn as glass (what they are
-made of is not read); a curtain wall whose panels came in as things of their own draws no
+Choices of this rebuild (estimated): a curtain wall whose panels came in as things of their own draws no
 panels and mullions itself; a stair or railing brought in this way is a line down the
 middle of its shape with the shape's width and height, and has no step count or rules;
 a placed thing's own record is looked at for faces only from 1,200 bytes on; the kept
@@ -642,6 +703,47 @@ faces of 0.02 sq ft and more (handles and bevels are dropped) so that large mode
 quick to draw; in plan a shaped family shows its upward faces, lower ones first; the
 drawing of a view is kept between frames and pieces under about one pixel are skipped;
 views with more than 40,000 pieces are painted as one mesh without smoothing.
+
+### Colours, display styles, area types, worked-out columns, flexible ducts (turn 25)
+
+- A material keeps its colour as one number: lowest byte red, then green, then blue; and
+  how see-through it is, from 0 to 1. A face names its material; one that names none has
+  the material of its category's style; a panel or mullion type names its own. Checked on
+  the sample: the glass type is "Glass", the solar infill is 100, 100, 100, and the solar
+  panels, brick and green roofs show in those colours.
+- A view's display style is a number: 1 wireframe, 2 hidden line, 3 shaded, 4 shaded with
+  edges, 5 rendering, 6 realistic, 7 consistent colours, 8 realistic with edges, 9 textures
+  (the list of names the original publishes for add-ins).
+- The type of an area: 0 gross building, 1 and 3 exterior, 2 building common, 4 floor,
+  5 major vertical penetration, 6 office, 7 store (the original's own words for them, in
+  that order; checked against the names of the sample's areas).
+- A worked-out schedule column is kept as a small tree: numbers, other columns of the same
+  row, and sums of two parts (1 adds, 4 divides; 2 subtracts and 3 multiplies are
+  estimated), with round up (19), round down (20) and round (18, estimated). Empty cells
+  count as 0. Checked: the sample's occupancy loads (52, 2, 3, 29, 18, 27 and 15, with
+  totals 57, 133, 88 and 49) come out the same as in its stored table.
+- A flexible duct's line is a list of points, each with a direction and how far along it
+  lies; between two points it is the usual smooth cubic. All 31 of the services sample read
+  this way; one was checked closely (its ends, and its length within 4% of the stored one).
+
+Choices of this rebuild (estimated): a material that is see-through by 0.55 or more is drawn
+as glass, others solid; a wall, floor or roof has the colour of its first layer that has a
+width and a known colour; realistic views are drawn shaded; a view through a camera is drawn
+whole and without perspective; a flexible duct is six short straight pieces between two of
+its points.
+
+### Tools added in turn 25 (choices of this rebuild, estimated)
+
+- Path of Travel: walls, columns, furniture and equipment stand in the way, doors let
+  through; walking speed 4.4 ft a second (3 miles an hour); steps of 3 in or more.
+- Beam System: beams run along the outline's first side, evenly spaced, at most 1800 mm
+  apart to begin with, none on the edges.
+- Split with Gap: 25 mm to begin with. Parallel runs: 300 mm apart to begin with.
+- Callout: a view of its own at twice the size of the drawing it is taken from.
+- PDF: pens as wide as on screen; a drawing that is not a sheet gets a 10 mm border; letters
+  the standard font does not have (Japanese, for one) come out as question marks.
+- IFC: version 4; every element with its shape, colour, type and mark, rooms as spaces,
+  lengths in metres.
 
 ## Where this rebuild differs
 

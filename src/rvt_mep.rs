@@ -2,7 +2,7 @@
 //! program's project files (ducts, pipes, cable trays, conduits). Own code, written from
 //! looking at the records of sample files. Lengths are in feet.
 
-use crate::rvt::{Layout, Obj, Record};
+use crate::rvt::{Layout, Obj, Record, Val};
 
 /// One straight run. Positions are in the model's coordinates (x, y, z).
 #[derive(Clone, Debug, Default)]
@@ -21,6 +21,29 @@ pub struct RvtRun {
     pub system: String,
     /// true for a piece of a fitting or of equipment (an elbow, a tee, the way through a unit)
     pub fitting: bool,
+    /// the element it is a piece of, for a flexible duct or pipe (0 for anything else)
+    pub flex: i64,
+}
+
+/// How many straight pieces a flexible run is cut into between two of its points.
+const FLEX_STEPS: usize = 6;
+
+/// The points along a smooth curve through `nodes`: place, direction of travel, and the
+/// distance along the curve. Between two of them the curve is the usual cubic that meets
+/// both places and both directions.
+pub fn smooth_points(nodes: &[([f64; 3], [f64; 3], f64)], steps: usize) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = nodes.first().map(|n| n.0).into_iter().collect();
+    for pair in nodes.windows(2) {
+        let ((a, ta, pa), (b, tb, pb)) = (pair[0], pair[1]);
+        let span = pb - pa;
+        for i in 1..=steps {
+            let s = i as f64 / steps as f64;
+            let (s2, s3) = (s * s, s * s * s);
+            let (wa, wta, wb, wtb) = (2.0 * s3 - 3.0 * s2 + 1.0, s3 - 2.0 * s2 + s, 3.0 * s2 - 2.0 * s3, s3 - s2);
+            out.push(std::array::from_fn(|k| wa * a[k] + wta * span * ta[k] + wb * b[k] + wtb * span * tb[k]));
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -30,13 +53,16 @@ pub struct Mep {
     pub notes: Vec<String>,
     found: Vec<(i64, RvtRun)>,
     found_pieces: Vec<(i64, Vec<RvtRun>)>,
+    found_flex: Vec<(i64, Vec<RvtRun>)>,
     /// runs and fittings that belong to a design option: element, option
     options: std::collections::HashMap<i64, i64>,
     instance: u16,
     node: u16,
     segment: u16,
-    classes: Option<[(u16, &'static str); 4]>,
+    /// class number, what it is, whether it is a flexible one
+    classes: Option<[(u16, &'static str, bool); 6]>,
     line: u16,
+    spline: u16,
     curved: usize,
     unread: usize,
 }
@@ -70,7 +96,15 @@ impl Mep {
 
     pub fn take(&mut self, layout: &Layout, rec: &Record) {
         if self.classes.is_none() {
-            self.classes = Some([(layout.number("RbsDuctCurve"), "duct"), (layout.number("RbsPipeCurve"), "pipe"), (layout.number("CableTray"), "cable tray"), (layout.number("Conduit"), "conduit")]);
+            self.classes = Some([
+                (layout.number("RbsDuctCurve"), "duct", false),
+                (layout.number("RbsPipeCurve"), "pipe", false),
+                (layout.number("CableTray"), "cable tray", false),
+                (layout.number("Conduit"), "conduit", false),
+                (layout.number("RbsFlexDuctCurve"), "duct", true),
+                (layout.number("RbsFlexPipeCurve"), "pipe", true),
+            ]);
+            self.spline = layout.number("GHermiteSpline");
             self.line = layout.number("GLine");
             self.instance = layout.number("FamilyInstance");
             self.node = layout.number("MEPAnalyticalNode");
@@ -80,7 +114,7 @@ impl Mep {
             self.take_instance(layout, rec);
             return;
         }
-        let Some((_, kind)) = self.classes.as_ref().and_then(|c| c.iter().find(|c| c.0 != 0 && c.0 == rec.class)) else { return };
+        let Some((_, kind, flexible)) = self.classes.as_ref().and_then(|c| c.iter().find(|c| c.0 != 0 && c.0 == rec.class)).copied() else { return };
         let (objs, whole) = layout.graph(rec);
         let Some(e) = objs.first() else { return };
         if !whole || e.int("m_id") != Some(rec.id) {
@@ -95,6 +129,16 @@ impl Mep {
         }
         // the run's centre line: a straight line given by a point, a direction and two distances along it
         let curve: Option<&Obj> = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i));
+        if let Some(c) = curve.filter(|c| flexible && self.spline != 0 && c.class == self.spline) {
+            match flexible_pieces(kind, rec.id, e, c, &objs) {
+                Some(p) => match self.found_flex.iter_mut().find(|f| f.0 == rec.id) {
+                    Some(f) => f.1 = p,
+                    None => self.found_flex.push((rec.id, p)),
+                },
+                None => self.unread += 1,
+            }
+            return;
+        }
         let Some(curve) = curve.filter(|c| c.class == self.line) else {
             self.curved += 1;
             return;
@@ -116,9 +160,9 @@ impl Mep {
         let h = if h > 0.01 && h < 20.0 { h } else { w };
         // round runs give their size with a diameter sign; pipes and conduits are always round
         let size_text = e.link("m_pDesignPropManager").and_then(|i| objs.get(i)).and_then(|p| p.text("m_sOverallSize")).unwrap_or("");
-        let round = *kind == "pipe" || *kind == "conduit" || size_text.contains('ø') || size_text.contains('Ø');
+        let round = kind == "pipe" || kind == "conduit" || size_text.contains('ø') || size_text.contains('Ø');
         let system = objs.iter().filter_map(|o| o.int("m_eSystemType")).map(system_name).find(|s| !s.is_empty()).unwrap_or("");
-        let run = RvtRun { kind: kind.to_string(), from, to, width: w, height: h, diameter: if round { w } else { 0.0 }, level_id: e.int("m_assocLevelId").unwrap_or(-1), system: system.to_string(), fitting: false };
+        let run = RvtRun { kind: kind.to_string(), from, to, width: w, height: h, diameter: if round { w } else { 0.0 }, level_id: e.int("m_assocLevelId").unwrap_or(-1), system: system.to_string(), fitting: false, flex: 0 };
         // a later copy of the same element replaces the earlier one
         match self.found.iter_mut().find(|f| f.0 == rec.id) {
             Some(f) => f.1 = run,
@@ -160,7 +204,7 @@ impl Mep {
             let side = if round { across } else { area.sqrt() };
             // the original numbers what flows: 1 is air; water and the like count as pipes
             let kind = if s.int("m_domainType") == Some(1) { "duct" } else { "pipe" };
-            pieces.push(RvtRun { kind: kind.to_string(), from, to, width: side, height: side, diameter: if round { across } else { 0.0 }, level_id, system: system.to_string(), fitting: true });
+            pieces.push(RvtRun { kind: kind.to_string(), from, to, width: side, height: side, diameter: if round { across } else { 0.0 }, level_id, system: system.to_string(), fitting: true, flex: 0 });
         }
         match self.found_pieces.iter_mut().find(|f| f.0 == rec.id) {
             Some(f) => f.1 = pieces,
@@ -207,10 +251,11 @@ impl Mep {
     /// ones. Gives how many were left out.
     pub fn finish_with(&mut self, main_options: &[i64]) -> usize {
         let side: std::collections::HashSet<i64> = self.options.iter().filter(|(_, o)| !main_options.contains(o)).map(|(id, _)| *id).collect();
-        let before = self.found.len() + self.found_pieces.len();
+        let before = self.found.len() + self.found_pieces.len() + self.found_flex.len();
+        self.found_flex.retain(|f| !side.contains(&f.0));
         self.found.retain(|f| !side.contains(&f.0));
         self.found_pieces.retain(|f| !side.contains(&f.0));
-        let out = before - self.found.len() - self.found_pieces.len();
+        let out = before - self.found.len() - self.found_pieces.len() - self.found_flex.len();
         self.finish();
         out
     }
@@ -218,13 +263,36 @@ impl Mep {
     pub fn finish(&mut self) {
         self.runs =self.found.drain(..).map(|f| f.1).collect();
         self.join_pieces();
+        self.runs.extend(self.found_flex.drain(..).flat_map(|f| f.1));
         if self.curved > 0 {
-            self.notes.push(format!("{} flexible or curved ducts and pipes were left out: only straight runs are read.", self.curved));
+            self.notes.push(format!("{} curved ducts and pipes were left out: only straight and flexible runs are read.", self.curved));
         }
         if self.unread > 0 {
             self.notes.push(format!("{} ducts and pipes are stored in a way this reader does not know and were left out.", self.unread));
         }
     }
+}
+
+/// A flexible duct or pipe as a chain of short straight pieces along its curve.
+fn flexible_pieces(kind: &str, id: i64, e: &Obj, curve: &Obj, objs: &[Obj]) -> Option<Vec<RvtRun>> {
+    let Some(Val::Rows(rows)) = curve.get("m_NodeArray") else { return None };
+    let mut nodes = vec![];
+    for row in rows {
+        let three = |n: &str| row.iter().find(|(k, _)| k == n).and_then(|(_, v)| if let Val::Nums(v) = v { (v.len() == 3 && v.iter().all(|x| x.is_finite() && x.abs() < 1.0e6)).then(|| [v[0], v[1], v[2]]) } else { None });
+        let along = row.iter().find(|(k, _)| k == "m_iParametr").and_then(|(_, v)| if let Val::Num(v) = v { Some(*v) } else { None }).filter(|v| v.is_finite() && v.abs() < 5280.0)?;
+        nodes.push((three("m_iPoint")?, three("m_iTangent")?, along));
+    }
+    let width = e.num("m_dWidthOrDiameter").filter(|w| *w > 0.01 && *w < 20.0)?;
+    let height = e.num("m_dHeight").filter(|h| *h > 0.01 && *h < 20.0).unwrap_or(width);
+    if nodes.len() < 2 || nodes.len() > 500 || nodes.windows(2).any(|p| p[1].2 <= p[0].2) {
+        return None;
+    }
+    let size_text = e.link("m_pDesignPropManager").and_then(|i| objs.get(i)).and_then(|p| p.text("m_sOverallSize")).unwrap_or("");
+    let round = kind == "pipe" || size_text.contains('ø') || size_text.contains('Ø');
+    let system = objs.iter().filter_map(|o| o.int("m_eSystemType")).map(system_name).find(|s| !s.is_empty()).unwrap_or("");
+    let level_id = e.int("m_assocLevelId").unwrap_or(-1);
+    let points = smooth_points(&nodes, FLEX_STEPS);
+    Some(points.windows(2).map(|p| RvtRun { kind: kind.to_string(), from: p[0], to: p[1], width, height, diameter: if round { width } else { 0.0 }, level_id, system: system.to_string(), fitting: false, flex: id }).collect())
 }
 
 #[cfg(test)]
@@ -246,6 +314,15 @@ mod tests {
             // elbows, tees and the ways through units come as short pieces
             let pieces = ducts.iter().filter(|d| d.fitting).count();
             assert!(pieces > 300, "{} fitting pieces", pieces);
+            // all 31 flexible ducts; the first one starts and ends where its record says
+            let flex: std::collections::HashSet<i64> = ducts.iter().filter(|d| d.flex != 0).map(|d| d.flex).collect();
+            assert_eq!(flex.len(), 31);
+            let one: Vec<&&RvtRun> = ducts.iter().filter(|d| d.flex == 1379280).collect();
+            let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.001);
+            assert!(one.len() == 12 && close(one[0].from, [-35.685, -9.927, 17.172]) && close(one[11].to, [-36.180, -11.207, 16.604]) && one[0].diameter == 0.5);
+            // the pieces together are about as long as the curve says it is (1.51 ft)
+            let long: f64 = one.iter().map(|r| (0..3).map(|k| (r.to[k] - r.from[k]).powi(2)).sum::<f64>().sqrt()).sum();
+            assert!((long - 1.51).abs() < 0.06, "{long}");
             if std::env::var("BIMCRAFT_SHOW").is_ok() {
                 println!("ducts {} of which fitting pieces {}; pipes {} of which pieces {}", ducts.len(), pieces, m.runs.iter().filter(|r| r.kind == "pipe").count(), m.runs.iter().filter(|r| r.kind == "pipe" && r.fitting).count());
             }

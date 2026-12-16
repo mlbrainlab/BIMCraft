@@ -23,35 +23,56 @@ without Revit, with the limits listed below.
 - **Drawings:** floor and ceiling plans, elevations, sections, 3D, drafting views and legends,
   with dimensions, tags, notes and filled regions. Sheets come with a title block.
 - **Lists:** schedules, material takeoffs and sheet lists.
-- **Editing:** move, copy, rotate, mirror, align, offset, trim, split, array, pin, and phases
-  (new and demolished work).
-- **Checks:** a list of warnings, and elements that run into each other.
-- **Export:** DXF and SVG drawings, PNG pictures, OBJ 3D models and CSV tables.
-- **Import:** lines from DXF drawings.
+- **Views:** callouts, extra elevations, structural plans, view templates, and colours or line
+  weights of their own for single elements or whole categories.
+- **Editing:** move, copy, rotate, mirror, scale, align, offset, trim, split (also with a
+  joint), array, pin, groups, selection sets, paste to several levels or views, find and
+  replace in notes, and phases (new and demolished work).
+- **Details:** sweeps, gutters, openings, parts, reinforcement, steel connections, fittings,
+  spaces, areas, loads and analytical members.
+- **Checks:** a list of warnings, elements that run into each other, duct, pipe and circuit
+  checks, sizes and pressure loss, heating and cooling loads, a year's energy, carbon, beams,
+  escape routes, daylight and wind. These are simple estimates, not a substitute for an
+  engineer's calculation.
+- **Pictures:** rendered pictures, walkthroughs, solar studies and films.
+- **Working together:** several people share one project through a folder they can all reach,
+  with history, requests and restoring of earlier states. Levels, grids and walls can be
+  copied from another project and watched for changes.
+- **Scripts:** a small language, boxes joined by wires, and studies that try many inputs.
+- **Link and import:** other BIMCraft or Revit projects, IFC, DXF, PDF line work, OBJ, STL,
+  point clouds, ground points, gbXML and pictures.
+- **Export:** PDF, IFC, gbXML, DXF, SVG, PNG, OBJ, STL, CSV tables, and a 3D web page anyone
+  can open in a browser.
 
 Projects can be in millimetres or in feet and inches, and are saved as `.bimcraft` files.
 
 ## Opening Revit files
 
 These come in: levels, grids, walls, floors, ceilings, roofs, rooms, doors, windows, placed
-families, stairs and railings (as shapes), ducts and pipes, phases, views, sheets and most
-schedules.
+families, stairs and railings (as shapes), ducts and pipes (also flexible ones), the colours
+of materials, phases, views, sheets and most schedules.
 
 **BIMCraft cannot save Revit files.** A project opened from one is saved as a `.bimcraft` file.
 
 Known gaps:
 
-- Curved grids and flexible ducts are left out.
-- Curtain panels are all drawn as glass.
+- Curved grids are left out.
+- Materials show as plain colours, without patterns or pictures.
+- Views through a camera are drawn without perspective.
 - Stairs and railings have no step counts or rules.
 - Some measured areas differ from Revit's by up to 7% in the sample project used for testing.
 - Very large projects need a lot of memory: about 2 GB for a 183 MB file.
 
 ## What is not built yet
 
-Many of Revit's commands are missing, among them family editing, rendering, reinforcement,
-energy analysis, worksharing, IFC and DWG. Each tab's **More** menu lists the ones that belong
-there and are not built.
+- Saving Revit files, and reading or writing DWG, DGN, SAT and SKP files. Their formats are
+  not published; save those drawings as DXF, OBJ, STL or IFC first.
+- Everything that needs Autodesk's online services: cloud projects and rendering, the online
+  component library, the parameters service and the assistant.
+- A full family editor. Components can be made in place, or loaded from a family's list of
+  types or a 3D shape.
+
+Each tab lists what it lacks under **Not built**.
 
 ## Build it
 
@@ -63,7 +84,16 @@ You need [Rust](https://rustup.rs).
 | macOS | `sh build-macos.sh` | `dist/BIMCraft.app` |
 | Ubuntu | `sh build-ubuntu.sh` | `target/release/bimcraft` |
 
-So far it has only been tested on Windows.
+GitHub also builds the macOS and Linux versions: open **Actions**, then **Build for macOS and
+Linux**, choose the newest run and download them under **Artifacts**. The workflow runs when
+the source on `main` changes, or by hand with **Run workflow**.
+
+- The macOS app works on Apple silicon and Intel Macs. It is not signed by a registered
+  developer, so macOS blocks it the first time; allow it in System Settings, Privacy &
+  Security.
+- The Linux program is built on Ubuntu 22.04 and needs that version or a newer one.
+
+BIMCraft has only been used by hand on Windows so far.
 
 Run the tests with `cargo test`. The checks that open Revit files use the sample projects that
 come with Revit 2027, and are skipped when those are not on the computer.
@@ -76,6 +106,7 @@ come with Revit 2027, and are skipped when those are not on the computer.
 | `--view <name>` | shows that view first |
 | `--tab <name>` | shows that ribbon tab first |
 | `--zoom <times>` | starts closer in |
+| `--run <command>` | gives a command once the window is there |
 | `--screenshot <file.png>` | saves a picture of the window and exits |
 
 ## More

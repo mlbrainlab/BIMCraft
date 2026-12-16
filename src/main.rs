@@ -3,12 +3,26 @@
 //! BIMCraft: a building design program (plans, elevations, sections, 3D, schedules, sheets).
 
 mod icon;
+mod kit;
+mod links;
+mod look;
+mod panels;
+mod read;
+mod reports;
+mod extras;
+mod run;
+mod script;
+mod steps;
+mod team;
+mod views;
 mod app;
 mod canvas;
 mod catalog;
 mod export;
+mod files_out;
 mod geom;
 mod model;
+mod more;
 mod orig;
 mod render;
 mod rvt;
@@ -55,6 +69,9 @@ fn main() -> eframe::Result<()> {
     // optional: `--zoom <times>` starts that much closer in than the whole drawing
     let zoom: Option<f64> = after("--zoom").and_then(|z| z.parse().ok()).filter(|z: &f64| *z > 0.0);
 
+    // optional: `--run <command>` gives a command once the window is there
+    let first = after("--run");
+
     let mut viewport = egui::ViewportBuilder::default().with_title("BIMCraft - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(egui::IconData { rgba: icon::draw(128), width: 128, height: 128 });
     if shot.is_some() {
         // stay out of the way: no focus, and behind other windows
@@ -78,6 +95,7 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(move |cc| {
             let mut a = app::App::new(cc, shot, None, start_tab);
+            a.first = first;
             if let Some(p) = open {
                 a.open_path(p);
                 if a.shot.is_some() {

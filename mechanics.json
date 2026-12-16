@@ -1,234 +1,2046 @@
 {
-  "version": 1,
-  "values": [
-    {"name": "length snap steps, metric", "group": "snapping", "value": "1000; 100; 20; 5", "unit": "mm", "source": "function 0x180959650 (table 0x181e07bc0)"},
-    {"name": "length snap steps, imperial", "group": "snapping", "value": "4'; 6\"; 1\"; 1/4\"", "unit": "ft-in", "source": "function 0x180959610 (table 0x181e07ba0)"},
-    {"name": "angle snap steps", "group": "snapping", "value": "90; 45; 15; 5; 1", "unit": "degrees", "source": "function 0x1809595d0 (table 0x181e07be0)"},
-    {"name": "length step pixel threshold", "group": "snapping", "value": 5, "unit": "px", "estimated": true},
-    {"name": "angle step pixel threshold", "group": "snapping", "value": 10, "unit": "px", "estimated": true},
-    {"name": "object snap reach", "group": "snapping", "value": 9, "unit": "px", "estimated": true},
-    {"name": "object snaps on by default", "group": "snapping", "value": "endpoints, midpoints, intersections, nearest", "estimated": true},
-
-    {"name": "default view scale, metric", "group": "views", "value": 100, "unit": "1:n", "source": "function 0x1811259f0 (constant 0x181c0d490)"},
-    {"name": "default view scale, imperial", "group": "views", "value": 96, "unit": "1:n", "source": "function 0x1811259f0 (constant 0x181bea790)"},
-    {"name": "detail level bounds, metric", "group": "views", "value": "coarse above 1:50, fine at 1:10 and below", "source": "function 0x1811b57a0 (table 0x181edf768)"},
-    {"name": "detail level bounds, imperial", "group": "views", "value": "coarse above 1:48, fine at 1:12 and below", "source": "function 0x1811b57a0 (table 0x181edf770)"},
-    {"name": "elevation marker body radius", "group": "views", "value": 6.35, "unit": "mm on paper", "source": "function 0x1802a7480 (constant 0x180a18d20)"},
-    {"name": "pen widths 1 to 16", "group": "views", "value": "0.10; 0.18; 0.25; 0.35; 0.50; 0.70; 1.00; 1.40; 2.00; 2.80; 4.00; 5.00; 6.00; 7.00; 8.00; 10.0", "unit": "mm", "estimated": true},
-    {"name": "sheet size, metric", "group": "views", "value": "841 x 594", "unit": "mm", "estimated": true},
-    {"name": "sheet size, imperial", "group": "views", "value": "36 x 24", "unit": "in", "estimated": true},
-    {"name": "wheel zoom per notch", "group": "views", "value": 25, "unit": "%", "estimated": true},
-
-    {"name": "floor thickness", "group": "elements", "value": "total thickness of its type", "source": "function 0x1802e4e00"},
-    {"name": "roof thickness", "group": "elements", "value": "total thickness of its type", "source": "function 0x1803a4010"},
-    {"name": "glazed roof thickness, metric", "group": "elements", "value": 100, "unit": "mm", "source": "function 0x1803a4010 (constant 0x1809fde78)"},
-    {"name": "glazed roof thickness, imperial", "group": "elements", "value": 4, "unit": "in", "source": "function 0x1803a4010 (constant 0x180a4fa70)"},
-    {"name": "wall height", "group": "elements", "value": "read from the wall's own settings", "source": "function 0x1807f5ee0"},
-    {"name": "new wall top", "group": "elements", "value": "the level above", "estimated": true},
-    {"name": "unconnected wall height", "group": "elements", "value": 8000, "unit": "mm", "estimated": true},
-    {"name": "level 2 height, metric", "group": "elements", "value": 4000, "unit": "mm", "source": "the original's default metric template (DefaultMetric.rte), decoded element records"},
-    {"name": "level 2 height, imperial", "group": "elements", "value": 10, "unit": "ft", "source": "the original's default imperial template (default.rte), decoded element records"},
-    {"name": "generic wall width, metric", "group": "elements", "value": 200, "unit": "mm", "source": "the original's default metric template (DefaultMetric.rte), decoded element records (wall type Generic - 200mm)"},
-    {"name": "generic wall width, imperial", "group": "elements", "value": 8, "unit": "in", "source": "the original's default imperial template (default.rte), decoded element records (wall type Generic - 8 in)"},
-    {"name": "views in a new project", "group": "views", "value": "floor plan and ceiling plan for Level 1 and Level 2; North, East, South, West elevations; a Site plan", "source": "the original's default metric template (DefaultMetric.rte), decoded element records"},
-    {"name": "curtain layout fixed number", "group": "elements", "value": 4, "source": "function 0x180ac10e0"},
-    {"name": "curtain layout angle", "group": "elements", "value": 0, "unit": "degrees", "source": "function 0x180ac10d0"},
-    {"name": "curtain layout margin", "group": "elements", "value": 0, "unit": "ft", "source": "function 0x180ac1100"},
-    {"name": "new roof slope", "group": "elements", "value": 30, "unit": "degrees", "estimated": true},
-    {"name": "room area measured at wall faces", "group": "elements", "value": true, "estimated": true},
-
-    {"name": "default stair types", "group": "stairs", "value": "assembled; cast-in-place; precast", "source": "function 0x1802f7d50"},
-    {"name": "stair type rules", "group": "stairs", "value": "maximum riser height, minimum tread depth, minimum run width", "source": "functions 0x1800b56d0, 0x1800b56f0, 0x1800b56e0"},
-    {"name": "maximum riser height, metric", "group": "stairs", "value": "190 mm assembled stair; 180 mm cast-in-place and precast", "source": "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)"},
-    {"name": "maximum riser height, imperial", "group": "stairs", "value": 7, "unit": "in", "source": "the original's default imperial template (default.rte), decoded element records (stair types)"},
-    {"name": "minimum tread depth, metric", "group": "stairs", "value": "250 mm assembled stair; 280 mm cast-in-place and precast", "source": "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)"},
-    {"name": "minimum tread depth, imperial", "group": "stairs", "value": "11 in assembled stair; 12 in cast-in-place and precast", "source": "the original's default imperial template (default.rte), decoded element records (stair types)"},
-    {"name": "minimum run width, metric", "group": "stairs", "value": 1000, "unit": "mm", "source": "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)"},
-    {"name": "minimum run width, imperial", "group": "stairs", "value": 36, "unit": "in", "source": "the original's default imperial template (default.rte), decoded element records (stair types)"},
-    {"name": "number of risers", "group": "stairs", "value": "height / maximum riser, rounded up", "estimated": true},
-
-    {"name": "ramp maximum slope", "group": "ramps", "value": 12, "unit": "1/x", "source": "function 0x18009f450"},
-    {"name": "ramp maximum incline length, metric", "group": "ramps", "value": 10, "unit": "m", "source": "function 0x18009f450 (constant 0x1805f2c28)"},
-    {"name": "ramp maximum incline length, imperial", "group": "ramps", "value": 30, "unit": "ft", "source": "function 0x18009f450 (constant 0x1805f74d8)"},
-    {"name": "ramp thickness, metric", "group": "ramps", "value": 150, "unit": "mm", "source": "function 0x18009f450 (constant 0x1805f74d0)"},
-    {"name": "ramp thickness, imperial", "group": "ramps", "value": 3, "unit": "in", "source": "function 0x18009f450 (constant 0x1805f20a0)"},
-    {"name": "ramp default height", "group": "ramps", "value": 3, "unit": "ft", "source": "function 0x180070db0 (constant 0x1805f17d8)"},
-
-    {"name": "railing height, metric", "group": "railings", "value": 900, "unit": "mm", "source": "function 0x1803cf080 (constant 0x18063ab88)"},
-    {"name": "railing height, imperial", "group": "railings", "value": 3, "unit": "ft", "source": "function 0x1803cf080 (constant 0x1805f17d8)"},
-    {"name": "railing baluster spacing, metric", "group": "railings", "value": 140, "unit": "mm", "source": "function 0x1803cf080 (constant 0x18063ab78)"},
-    {"name": "railing baluster spacing, imperial", "group": "railings", "value": 5.5, "unit": "in", "source": "function 0x1803cf080 (constant 0x18063ab80)"},
-
-    {"name": "left dock width", "group": "layout", "value": 275, "unit": "px", "source": "the original's default layout file (DefaultUILayout.xml)"},
-    {"name": "left dock order", "group": "layout", "value": "Properties above Project Browser", "source": "the original's default layout file (DefaultUILayout.xml)"},
-    {"name": "panel backgrounds", "group": "colours", "value": "#EFEFEF; #E1E1E1; #BBBBBB; #A6A6A6", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "text colour", "group": "colours", "value": "#000000", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "button and field background", "group": "colours", "value": "#FEFEFE", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "selected item", "group": "colours", "value": "#CAE2F7", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "item under the pointer", "group": "colours", "value": "#D1EBFA; #C6E8F7", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "focus border and halo", "group": "colours", "value": "#0160BF; #4195DB", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "disabled", "group": "colours", "value": "#C0C0C0", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "search box background", "group": "colours", "value": "#F2F2F2", "source": "the original's light theme file (LightTheme.xbel)"},
-    {"name": "ribbon tabs", "group": "layout", "value": "Architecture; Structure; Concrete; Steel; Systems; Insert; Annotate; Analyze; Massing & Site; Collaborate; View; Manage; Add-Ins; Modify", "source": "read from the original's open window (controls listing of its running window)"},
-    {"name": "architecture tab panels", "group": "layout", "value": "Select; Build; Circulation; Model; Room & Area; Opening; Datum; Work Plane", "source": "read from the original's open window (controls listing of its running window)"},
-    {"name": "quick bar order", "group": "layout", "value": "open; save; undo; redo; measure; aligned dimension; tag by category; text; default 3D view; section; thin lines; close inactive views", "source": "read from the original's open window (controls listing of its running window); its sync, print and switch-windows buttons are not built"},
-    {"name": "modify tab while working", "group": "layout", "value": "the ribbon jumps to a green tab named Modify | <what is selected or being placed> and returns afterwards", "source": "a picture of the original's window supplied by the person (the greens are judged from that picture)"},
-    {"name": "view bar scale text, imperial", "group": "views", "value": "inches to the foot, e.g. 1/8\" = 1'-0\"", "source": "read from the original's open window (controls listing of its running window)"},
-    {"name": "plan view opens with", "group": "views", "value": "detail level Coarse; visual style Hidden Line", "source": "read from the original's open window (controls listing of its running window)"},
-    {"name": "two-letter keyboard shortcuts", "group": "controls", "value": "WA wall; DR door; WN window; LL level; GR grid; MV move; CO copy; RO rotate; MM mirror; TR trim; DI dimension", "estimated": true},
-    {"name": "project file container", "group": "files", "value": "a compound file of named streams; most streams hold gzip blocks, each followed by its check sum and size", "source": "worked out from the bytes of the original's sample project, template and family files"},
-    {"name": "long stream paging", "group": "files", "value": "64896 bytes of content, then 353 bytes that are not content, repeated", "source": "worked out from the bytes of the original's sample project, template and family files (every packed block passes its check sum only when read this way)"},
-    {"name": "class list numbering", "group": "files", "value": "classes are numbered in order of first appearance, starting at 12", "source": "worked out from the bytes of the original's sample project, template and family files"},
-    {"name": "element table row", "group": "files", "value": 40, "unit": "bytes", "source": "worked out from the bytes of the original's sample project, template and family files (each row starts with the element id)"},
-    {"name": "element record", "group": "files", "value": "id (8 bytes), check value (4), length (4), data, length again (4); the data is the element's own fields in class-list order, parents first, then the objects it points at", "source": "worked out from the bytes of the original's sample project, template and family files"},
-    {"name": "lengths inside project files", "group": "files", "value": "feet", "source": "worked out from the bytes of the original's sample project, template and family files"},
-    {"name": "read from project files", "group": "files", "value": "levels; straight grids; straight walls with bottom, height, type and levels; wall types with layer widths; stair types; plans, 3D views and elevations; sheets with placed views and text notes; straight ducts, pipes, cable trays and conduits; family types and sizes", "source": "worked out from the bytes of the original's sample project, template and family files"},
-    {"name": "duct and pipe record", "group": "files", "value": "straight centre line in 3D (point, direction, two distances), width or diameter, height, level", "source": "worked out from the bytes of the original's services sample projects (all 1053 ducts of the HVAC sample read to their exact end)"},
-    {"name": "system numbers of a run", "group": "files", "value": "1 supply air; 2 return air; 16 sanitary", "source": "worked out from the bytes of the original's services sample projects"},
-    {"name": "view scale as stored", "group": "files", "value": "drawing size over real size (0.0104167 is 1:96)", "source": "worked out from the bytes of the original's sample projects"},
-    {"name": "placing a view on a sheet", "group": "files", "value": "paper point = placed point + (model point along the view's right and up directions - the view's zero point) x scale; measured in feet from the paper's lower left corner", "source": "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (ducts start 0.99 ft from the left edge in both)"},
-    {"name": "text note size", "group": "files", "value": "the height of the note's box divided by its rows; the half points inside the note's formatted text only where that is smaller", "source": "worked out from the bytes of the original's HVAC sample (rows of 0.0182 ft in boxes of 1, 4 and 5 rows, whatever the half points say)"},
-    {"name": "duct colours by system", "group": "views", "value": "supply air blue; return air magenta; exhaust air green", "source": "the person's picture of the original showing the HVAC sample's cover sheet"},
-    {"name": "pipe colours by system", "group": "views", "value": "cold water blue; hot water red; sanitary green; others BIMCraft's own", "estimated": true},
-    {"name": "sheet paper size for opened files without a title block", "group": "files", "value": "smallest of 36x24, 42x30, 48x36 inches (A1, A0 for metric) that holds everything placed on the file's sheets", "estimated": true},
-    {"name": "command count in the original", "group": "commands", "value": 590, "source": "the original's command list (PostableCommand in its programming interface library)"},
-    {"name": "elements of loaded families in a project file", "group": "files", "value": "a partition holds the project's own elements first, then one run of elements per loaded family; each of those names its family", "source": "worked out from the bytes of the original's HVAC sample (the cover title block's 37 lines, 15 texts and 1 picture are found this way)"},
-    {"name": "family of a placed type", "group": "files", "value": "the family element with the nearest id below the type's id", "source": "worked out from the bytes of the original's HVAC sample (cover title block type 1420835 belongs to family 1420529)"},
-    {"name": "title block on a sheet", "group": "files", "value": "a placed family marked as title block; its drawn lines give the paper size, its texts, labels and pictures are drawn on the sheet", "source": "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (sheet width 3 ft 6 in, height 2 ft 6 in in both)"},
-    {"name": "label stand-in texts", "group": "files", "value": "a label stores a sample text naming what it shows (Client Name, Project Name, Organization Name, 2000.01 for the project number, 01 January, 2000 for the issue date, A101 for the sheet number); the shown text comes from the project's details", "source": "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (Autodesk, Snowdon Towers 2.0, Brownsville, PA)"},
-    {"name": "project detail numbers", "group": "files", "value": "-1006321 issue date; -1006320 status; -1006319 client; -1006318 address; -1006317 project name; -1006316 project number; -1019008 organization name; -1019006 building name", "source": "worked out from the bytes of the original's HVAC sample"},
-    {"name": "text alignment bits", "group": "files", "value": "bits 7-8 of a note's flags: 0 left, 1 centre, 2 right; bit 11 set: the text stands on its bottom edge instead of hanging from its top edge", "source": "worked out from the bytes of the original's HVAC sample; the bottom-edge bit is checked against the person's picture (the project name sits above the line under it)"},
-    {"name": "text row height", "group": "files", "value": 1.2, "unit": "letter sizes per row", "estimated": true},
-    {"name": "text box wrapping", "group": "files", "value": "a note with a box width breaks its lines at that width", "source": "the person's picture of the original showing the cover sheet's consultant boxes"},
-    {"name": "letter widths for wrapping", "group": "files", "value": "0.3 narrow letters, 0.5 small letters, 0.56 digits, 0.67 capitals, 0.85 m and w, as shares of the letter size", "estimated": true},
-    {"name": "placed picture", "group": "files", "value": "centre point, direction, a picture type giving width and height in feet, scale factors, and the stored picture file (JPEG, PNG or TIFF)", "source": "worked out from the bytes of the original's HVAC sample (8 pictures on the cover sheet, as in the person's picture)"},
-    {"name": "pictures kept at most", "group": "files", "value": 1400, "unit": "px on the longer side", "estimated": true},
-    {"name": "placed schedule", "group": "files", "value": "sheet, top-left point on the paper, and the schedule it shows", "source": "worked out from the bytes of the original's HVAC sample (Sheet Index at 2.981, 1.257 ft on the cover)"},
-    {"name": "crop box of a view", "group": "files", "value": "a zero point, three directions, and six reaches (high and low for right, up and depth), each with an on/off switch", "source": "worked out from the bytes of the original's HVAC sample (all 786 plan and 107 3D view records read to their exact end)"},
-    {"name": "linked project", "group": "files", "value": "name, position and directions of the link, and the path of the linked file", "source": "worked out from the bytes of the original's HVAC sample (5 links: architectural, structural, plumbing, electrical, site)"},
-    {"name": "linked project in views", "group": "views", "value": "walls of the linked files, drawn in grey under the project's own elements", "estimated": true},
-    {"name": "fitting and equipment record", "group": "files", "value": "a placed family that carries air or water keeps points and pieces between two points, each piece with the area and inner diameter of the opening", "source": "worked out from the bytes of the original's HVAC sample (1565 of 1581 placed families read to their exact end)"},
-    {"name": "fitting piece size", "group": "files", "value": "the size of the straight run it meets (within 0.15 ft); else round when the area equals the circle of the diameter, else a square of the same area", "estimated": true},
-    {"name": "drop-down list of the Component button", "group": "commands", "value": "Place a Component; Model In-Place", "source": "the person's picture of the original's Architecture tab with the Component list open"},
-    {"name": "buttons with a drop-down arrow on the Architecture tab", "group": "commands", "value": "Wall, Component, Column, Roof, Floor, Railing, Model Group, Tag Room, Area, Tag Area, Set", "source": "the person's picture of the original's Architecture tab"},
-    {"name": "entries of the other drop-down lists", "group": "commands", "value": "grouped from the original's command names (Wall: Architectural, Structural, by Face, Sweep, Reveal; Roof: by Footprint, by Extrusion, by Face, Soffit, Fascia, Gutter; and so on)", "estimated": true},
-    {"name": "floor, ceiling and roof record", "group": "files", "value": "level, and outlines as rows of straight lines and arcs in 3D at their real height; a floor also gives its top and bottom", "source": "worked out from the bytes of the original's architecture sample (all 204 floor, 86 ceiling and 30 roof records read to their exact end)"},
-    {"name": "room record", "group": "files", "value": "level, a point inside the room, name under number -1006900 and room number under -1006901", "source": "worked out from the bytes of the original's architecture sample (all 214 room records read to their exact end; names such as Live/Work Unit, Stair, Elevator)"},
-    {"name": "family category numbers", "group": "files", "value": "-2000023 doors; -2000014 windows; -2000080 furniture; -2001000 casework; -2001350 specialty equipment; -2000151 generic models; -2000100 columns; -2001120 lighting fixtures; -2001160 plumbing fixtures; -2001043 food service equipment; -2001360 planting; -2001260 site; -2001180 parking", "source": "worked out from the bytes of the original's architecture sample (each number carried by families with matching names)"},
-    {"name": "family category numbers not seen in a sample", "group": "files", "value": "-2001140 mechanical equipment; -2008013 air terminals; -2001040 electrical equipment; -2001060 electrical fixtures; -2008099 sprinklers; -2001330 structural columns; -2001100 furniture systems; -2001370 entourage", "estimated": true},
-    {"name": "family type record", "group": "files", "value": "its family, its name, the low and high corner of the box around its shape, and for doors and windows the outline of the hole cut in the wall", "source": "worked out from the bytes of the original's architecture sample (3194 of 3275 type records read to their exact end)"},
-    {"name": "hole cut by a 36 x 84 inch door", "group": "files", "value": "40 x 88", "unit": "in", "source": "worked out from the bytes of the original's architecture sample (door type 36\" x 84\")"},
-    {"name": "placed family record", "group": "files", "value": "type, level, host, a point with three directions for its place, and a mark text under number -1001203", "source": "worked out from the bytes of the original's samples (all 9285 placed-family records of the architecture sample read to their exact end)"},
-    {"name": "text style font", "group": "files", "value": "font name, text size and colour are in a font record owned by the text style; a one-row text box is 1.62 text sizes high", "source": "worked out from the bytes of the original's HVAC sample (project name: 1 in text in a 0.135 ft box; client name: 5/8 in text in a 0.0846 ft box)"},
-    {"name": "placed families without a readable shape", "group": "files", "value": "drawn as the box around their type's shape", "estimated": true},
-    {"name": "where a shape is kept", "group": "files", "value": "in a second record under the same number: a placed family's under its type's number in the type's own directions; a floor's, ceiling's or roof's under its own number where it stands", "source": "worked out from the bytes of the original's Architectural sample (door type 1174768: 1615 objects, read to its exact end)"},
-    {"name": "point on a flat face", "group": "files", "value": "origin + u x + v y", "source": "worked out from the bytes of the original's Architectural sample: every edge between two such faces gives the same points on both (288 of 288 in the sample door type)"},
-    {"name": "point on a round face", "group": "files", "value": "centre + radius (cos u x + sin u y) + v z", "source": "worked out from the bytes of the original's Architectural sample: every edge between a round and a flat face gives the same points on both (sample door type, within 0.001 ft)"},
-    {"name": "outward side of a face", "group": "files", "value": "x cross y when exactly one of the surface's switch and the face's own turned-round mark is on; the opposite side otherwise", "source": "worked out from the bytes of the original's Architectural sample: seen from that side the outside outline of all 126 faces of the sample door runs anticlockwise"},
-    {"name": "turning numbers of a placed family", "group": "files", "value": "nine numbers holding the x, y and z directions side by side", "source": "worked out from the bytes of the original's Architectural sample: the x direction of all 302 doors and windows then runs along their wall; the other reading fails for 43"},
-    {"name": "see-through parts", "group": "files", "value": "-2000031 in doors, -2000016 in windows", "source": "worked out from the bytes of the original's Architectural sample: the solids of these parts are thin sheets inside door panels and window frames"},
-    {"name": "shape parts kept for 3D", "group": "files", "value": "solids not under a cut condition, a selected condition or a direction condition other than comparison 8", "estimated": true},
-    {"name": "round faces as strips", "group": "views", "value": 22.5, "unit": "degrees per flat strip, at most", "estimated": true},
-    {"name": "faces kept per shape", "group": "views", "value": 160, "unit": "faces, largest first", "estimated": true},
-    {"name": "smallest face kept in a detailed shape", "group": "views", "value": 0.02, "unit": "sq ft (beyond the first 24 faces)", "estimated": true},
-    {"name": "pieces skipped when painting", "group": "views", "value": 1.2, "unit": "pixels across, and smaller", "estimated": true},
-    {"name": "heavy view painted as one mesh", "group": "views", "value": 40000, "unit": "drawn pieces and more", "estimated": true},
-    {"name": "finding the wall of a door or window", "group": "files", "value": 0.75, "unit": "ft from the wall face, at most", "estimated": true},
-    {"name": "face turned round", "group": "files", "value": 2, "unit": "value of the mark in a face's own switches", "source": "worked out from the bytes of the original's Architectural sample: with it, the outside outline of all 126 faces of the sample door and of 31,309 of 31,314 faces of stairs, railings, trims, panels and mullions runs anticlockwise seen from outside"},
-    {"name": "helper groups in a shape", "group": "files", "value": "0x0A000000", "unit": "switches of a group whose faces are never drawn", "source": "worked out from the bytes of the original's Architectural sample: all 5,680 solids under such groups are single open faces"},
-    {"name": "face no longer in a solid", "group": "files", "value": "names no outline (and an edge: no next and no previous edge)", "source": "worked out from the bytes of the original's Architectural sample: a stair support keeps the faces a cut took away this way; 9,360 such faces in its stairs, railings and trims"},
-    {"name": "following an outline", "group": "files", "value": "face names first outline; outline names first edge; each edge names the next edge on each of its two faces; ends at the outline", "source": "worked out from the bytes of the original's Architectural sample: all 126 faces of the sample door are followed this way"},
-    {"name": "mirror-image solid", "group": "files", "value": "kept inside out as a whole; turned round when its faces enclose a volume below zero", "source": "worked out from the bytes of the original's Architectural sample: the sample door's far-side handle, and 12 of 1,555 closed solids of stairs, railings, trims, panels and mullions"},
-    {"name": "curtain panel category", "group": "files", "value": -2000170, "unit": "category number", "source": "read from the original's Architectural sample: placed families whose type is of the system panel class"},
-    {"name": "curtain wall mullion category", "group": "files", "value": -2000171, "unit": "category number", "source": "read from the original's Architectural sample: placed families whose type is of the system mullion class"},
-    {"name": "shapes shown inside shapes", "group": "files", "value": 3, "unit": "steps deep, at most", "estimated": true},
-    {"name": "curtain panels drawn as", "group": "views", "value": "glass (what they are made of is not read)", "estimated": true},
-    {"name": "own record of a placed thing read for faces", "group": "files", "value": 1200, "unit": "bytes and more (sample: at most 2,604 without faces, at least 4,446 with)", "estimated": true},
-    {"name": "kept picture of a very large view", "group": "views", "value": 2000000, "unit": "corner points at most; smallest pieces left out beyond", "estimated": true},
-    {"name": "large file read one step at a time", "group": "files", "value": 96, "unit": "MB and more", "estimated": true},
-    {"name": "linked files read side by side", "group": "files", "value": 2, "unit": "at a time", "estimated": true},
-    {"name": "top of a plan's view range", "group": "views", "value": 7.5, "unit": "ft above the level", "estimated": true},
-    {"name": "turned surface", "group": "files", "value": "centre + (p.x cos u - p.y sin u) x + (p.x sin u + p.y cos u) y + p.z z, p the point at v of a curve given in the surface's own directions", "source": "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points"},
-    {"name": "cone surface", "group": "files", "value": "centre + v (sin a (cos u x + sin u y) + cos a z), a the half angle at the tip", "source": "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points"},
-    {"name": "ruled surface", "group": "files", "value": "(1 - v) first(u) + v second(u), each curve run from its start at u = 0 to its end at u = 1", "source": "worked out from the bytes of the original's Architectural sample (record 782193); all edges shared with neighbouring faces give the same points"},
-    {"name": "free-form surface", "group": "files", "value": "a grid of points written row by row (u runs fastest), each with its slope along u, its slope along v and their change together; smooth cubic blend between neighbours", "source": "worked out from the bytes of the original's Architectural sample (record 1208963); all edges shared with neighbouring faces give the same points"},
-    {"name": "edges checked on both of their faces", "group": "files", "value": 179763, "unit": "edges in the sample's shapes, all agreeing within 0.001 ft", "source": "counted over the original's Architectural sample by the shape study test"},
-    {"name": "outline through a point without an edge", "group": "files", "value": 0.002, "unit": "ft: two ends this close in space count as joined (top of a dome, tip of a cone)", "estimated": true},
-    {"name": "flat cells per turn of a curved face", "group": "views", "value": 22.5, "unit": "degrees each; at most 24 round and 8 along a turned curve", "estimated": true},
-    {"name": "flat cells of a free-form face", "group": "views", "value": 2, "unit": "per stretch between two of its points; at most 12 each way", "estimated": true},
-    {"name": "what a schedule record keeps", "group": "files", "value": "the category listed, the columns in order (heading, number of the value shown, hidden or not), the columns sorted by, filters, and the words of title, heading, group and total cells; not the values of ordinary rows", "source": "worked out from the bytes of the original's Architectural sample (120 schedule records read to their exact end; record 510933 'Door Schedule')"},
-    {"name": "schedule column values by number", "group": "files", "value": "-1152353 Count, -1002050 Type, -1002051 Family, -1002052 Family and Type, -1002062/-1006916 Level, -1001203 Mark, -1010106 Comments, -1001301 Width, -1001300 Height, -1004005 Length, -1006900 Name, -1006901 Number, -1006902 Area, -1006917 Perimeter, -1007400 Sheet Name, -1007401 Sheet Number, -1007102 Elevation", "source": "read off the columns of the Architectural sample's schedules that carry the original's own headings"},
-    {"name": "revision lists inside title blocks", "group": "files", "value": -2006070, "unit": "category of schedules that are skipped (72 of the sample's 120)", "source": "counted over the original's Architectural sample"},
-    {"name": "rows of a schedule from a file", "group": "views", "value": "filtered, then sorted by the columns the schedule names (numbers inside words read as numbers), then shared rows, group rows and the grand total", "source": "read off the rows the original last showed, kept in the Architectural sample's schedule records (WV_Wall Schedule, Room Schedule, Room Finish Schedule)"},
-    {"name": "schedule switch: every element has a row", "group": "files", "value": "on: one row per element; off: elements agreeing in all sorted columns share a row, counts and totalled columns add up", "source": "read off the stored rows of the Architectural sample's 'WV_Wall Schedule' (one row per wall type with its count)"},
-    {"name": "schedule group switches of a sorted column", "group": "files", "value": "2 heading row, 4 total row, 16 empty row between groups, 32 and 64 the group's name and count in the total row", "source": "read off the stored rows of the Architectural sample's schedules whose sorted columns carry 2, 6, 16, 22 and 118"},
-    {"name": "which of 32 and 64 is the name and which the count", "group": "files", "value": "32 name, 64 count", "estimated": true},
-    {"name": "order of rows where a group ends", "group": "views", "value": "total rows (innermost group first), an empty row, then the next group's heading rows; no empty row after the last group", "source": "read off the stored rows of the Architectural sample's 'Room Finish Schedule'"},
-    {"name": "grand total row", "group": "views", "value": "title, colon and count in the first cell, sums under the totalled columns", "source": "read off the stored last row of the Architectural sample's schedules with the grand total switch on"},
-    {"name": "schedule filter: equal", "group": "files", "value": 2, "unit": "way of comparing", "source": "the Architectural sample's 'Room Schedule' filters its level column this way to one level and every stored row shows that level"},
-    {"name": "schedule filter: other ways", "group": "files", "value": "3 not equal, 8 contains, 9 does not contain, 10 begins with, 11 does not begin with, 12 ends with, 13 does not end with", "estimated": true},
-    {"name": "capitals in schedule filters", "group": "views", "value": "do not count", "estimated": true},
-    {"name": "word for differing values in a shared row", "group": "views", "value": "<varies>", "source": "seen in a stored cell of the Architectural sample's schedules"},
-    {"name": "curved wall in a file", "group": "files", "value": "a level arc (centre, two directions, radius, start and end angle); bottom and top from its upright round side faces", "source": "worked out from the bytes of the original's Architectural sample (32 of its 33 curved walls read this way)"},
-    {"name": "straight pieces of a curved wall", "group": "files", "value": 7.5, "unit": "degrees of turn each at most, at most 48 pieces", "estimated": true},
-    {"name": "phases of work in a file", "group": "files", "value": "one record per phase with its name, one record with their order; every element names the phase it was made in and taken down in, a room the one phase it belongs to", "source": "worked out from the bytes of the original's Architectural sample (phases Legends, Existing, New Construction, Retail Space 108)"},
-    {"name": "phase a schedule shows", "group": "files", "value": -1012102, "unit": "number of the view setting that holds the phase", "source": "read in the Architectural sample's 'Door Schedule' record (510933): it names the phase New Construction"},
-    {"name": "what a schedule lists by phase", "group": "views", "value": "things made in its phase or earlier; rooms of its own phase only", "source": "the Architectural sample's 'Room Schedule' and 'Room Finish Schedule': BIMCraft's rows per level equal the rows the original stored (8 on L5; 6, 5, 5, 2, 7, 8, 10, 8 per level)"},
-    {"name": "things taken down in any phase", "group": "views", "value": "left out altogether", "estimated": true},
-    {"name": "main design option", "group": "files", "value": "each set of design options names its main one; things in any other option are left out", "source": "worked out from the bytes of the original's Architectural sample (3 sets, 9 options); with them left out the room counts equal the original's stored tables"},
-    {"name": "rooms, areas and spaces", "group": "files", "value": "one kind of record: an area names an area scheme, a space a scheme of zones, a room neither", "source": "counted over the original's Architectural sample: 214 records, 101 with an area scheme, 46 with a scheme of zones (the 'Space Schedule' stores 46 rows)"},
-    {"name": "doors in the sample's 'Door Schedule'", "group": "views", "value": 132, "unit": "rows, in BIMCraft and in the original's stored table (136 rows less three of headings and one left empty)", "source": "counted in the Architectural sample's 'Door Schedule' record (510933) and checked by BIMCraft's test"},
-    {"name": "doors in the sample's 'WV_Door Schedule'", "group": "views", "value": 141, "unit": "grand total, in BIMCraft and in the original's stored table", "source": "read off the stored last row of the Architectural sample's 'WV_Door Schedule'"},
-    {"name": "where a door keeps its mark", "group": "files", "value": "with the door's own details (the object a placed door points at), not among its typed-in values", "source": "worked out from the bytes of the original's Architectural sample (door 631690: 'S15'); with these marks the door schedule's filter leaves the original's 132 rows"},
-    {"name": "typed-in words of elements and types", "group": "files", "value": "a list of pairs: the number of the kind of value, the words; schedule columns name the same numbers", "source": "worked out from the bytes of the original's Architectural sample (doors 631690 and 881711: frame material -1001210 'HM', finish -1001208 'PNT')"},
-    {"name": "room boundary in a file", "group": "files", "value": "the outline of the bottom of the room's own solid, kept under the room's number; rings inside it are islands taken off the area", "source": "the eight rooms of the Architectural sample's 'Room Schedule' come to the areas in the original's stored table: 204, 304, 593, 804, 812, 915, 1105, 2234 SF"},
-    {"name": "phase a drawing shows", "group": "files", "value": -1012102, "unit": "number of the view setting, the same for plans, sections, 3D views and schedules; kept in the first of the view's lists of typed-in values", "source": "read over the views of the original's Architectural sample: 245 show New Construction, 27 Retail Space 108, 2 Existing, 1 Legends"},
-    {"name": "what a drawing shows by phase", "group": "views", "value": "things made in its phase or earlier (rooms: of its own phase only); a drawing or element without a phase is not limited", "estimated": true},
-    {"name": "words for no phase in the properties panel", "group": "ui", "value": "None (element), Show All (drawing)", "estimated": true},
-    {"name": "decimals of areas in a project of BIMCraft's own", "group": "views", "value": 2, "unit": "decimals", "estimated": true},
-    {"name": "the project's units in a file", "group": "files", "value": "one record: for each kind of measure the unit it is written in and the step it is rounded to", "source": "worked out from the bytes of the original's Architectural sample (record 44139, 142 kinds of measure)"},
-    {"name": "rounding of areas in the Architectural sample", "group": "files", "value": 1, "unit": "square feet", "source": "read from the sample's units record; its schedules show whole square feet ('2234 SF') and BIMCraft's test checks the same words"},
-    {"name": "titles above groups of schedule columns", "group": "files", "value": "kept only in the heading rows the original last showed: the rows before the first empty row of the stored table, counted over the shown columns", "source": "read in the Architectural sample's 'Door Schedule' record (510933): 'Door' over column 1, 'Frame' over column 8, 'Size' over column 2"},
-    {"name": "where a title above columns stands", "group": "views", "value": "over the first column of its group (the span is not read)", "estimated": true},
-    {"name": "title of typed-in words in the properties panel", "group": "ui", "value": "From the File", "estimated": true},
-    {"name": "rounding of lengths in the Architectural sample", "group": "files", "value": 0.0026041666666666665, "unit": "ft (1/32 inch), written in feet and fractional inches", "source": "read from the sample's units record"},
-    {"name": "how an element stands in a view's phase", "group": "views", "value": "new: made in it; existing: made earlier; demolished: made earlier and taken down in it; temporary: made and taken down in it; not there: made later or taken down earlier", "source": "the seven standings a phase filter record keeps (none, past, existing, demolished, new, temporary, future) and the filters' names in the Architectural sample"},
-    {"name": "phase filter record", "group": "files", "value": "name, one yes/no byte, a count of 7, then 7 whole numbers for none, past, existing, demolished, new, temporary, future: 0 not shown, 1 as they are, 2 drawn differently", "source": "read in the Architectural sample's phase filter records 22793-22797, 49481 and 51107: Show Complete has existing 1 and new 1, Show Previous + Demo existing 2 and demolished 2, Show All new 1 and the others 2"},
-    {"name": "setting that names a view's phase filter", "group": "files", "value": -1012103, "source": "the 'Phase Filter' column of the sample's list of views and the settings of its view records"},
-    {"name": "things taken down in the Architectural sample", "group": "files", "value": 105, "unit": "elements (99 in New Construction)", "source": "counted while opening the sample"},
-    {"name": "look of existing things a phase filter draws differently", "group": "views", "value": "thin grey lines (127, 127, 127), fills halfway to white", "estimated": true},
-    {"name": "look of demolished and temporary things a phase filter draws differently", "group": "views", "value": "thin dashed lines without fill; temporary ones blue (0, 0, 255)", "estimated": true},
-    {"name": "families of views by number", "group": "files", "value": "102 3D View, 103 Walkthrough, 104 Rendering, 108 Drafting View, 109 Floor Plan, 111 Ceiling Plan, 112 Section, 113 Detail View, 114 Elevation; area plans are a record type of their own", "source": "the kinds of view of the Architectural sample against the group headings its list of views last showed ('3D View: 3D Coordination', 'Area Plan: Gross Building', 'Elevation: Interior Elevation', 'Section: Wall Section' ...)"},
-    {"name": "families of views not seen in a list", "group": "files", "value": "105 Schedule, 107 Sheet, 117 Legend, 120 Structural Plan", "estimated": true},
-    {"name": "where an elevation's kind is kept", "group": "files", "value": "on the marker that made it: the marker names the kind and its arrows, each arrow names its view", "source": "read in the Architectural sample: marker 854986 (kind 75910 'Building Elevation') with arrow 854987 of view 854988 'North'"},
-    {"name": "settings for a view's detail level and discipline", "group": "files", "value": "-1011002 (1 coarse, 2 medium, 3 fine) and -1005163 (1 architectural)", "source": "the settings of the sample's view records against the 'Detail Level' and 'Discipline' cells its list of views last showed (Coarse, Medium, Fine; Architectural)"},
-    {"name": "other disciplines of a view", "group": "files", "value": "2 structural, 4 mechanical, 8 electrical, 16 plumbing, 4095 coordination", "estimated": true},
-    {"name": "columns of a list of views by number", "group": "files", "value": "family and type -1139998, sheet number -1005206, sheet name -1005207, view name -1005112, view template -1005199, title on sheet -1005114, level -1005166, detail level -1011002, discipline -1005163, phase -1012102, phase filter -1012103, scale -1005150", "source": "the columns of 'WV_View List' in the Architectural sample with the original's own headings"},
-    {"name": "words for no view template and for a wall's top", "group": "views", "value": "<None>; Up to level: <name> or Unconnected", "estimated": true},
-    {"name": "typed-in numbers of the Architectural sample", "group": "files", "value": "only walls carry them (389 walls; base offset -1001108 and six more); doors, windows and lights keep theirs in their family's own table", "source": "counted while opening the sample: the sets of numbers and whole numbers each element points at"},
-    {"name": "a value the project defines itself", "group": "files", "value": "a record with a name and the long name of its measure", "source": "read in the Architectural sample: record 510977 'Ceiling Height' with measure 'autodesk.spec.aec:length-1.0.0'"},
-    {"name": "typed-in numbers written out without a definition", "group": "files", "value": "lengths: -1001108 base offset, -1001109, -1001105, -1001362 head height, -1001360, -1001302 thickness; power: -1150103 wattage; yes/no: -1007111, -1007112; all others dropped", "estimated": true},
-    {"name": "file units of power to the watt", "group": "files", "value": 10.763910416709722, "source": "the wattages of the Architectural sample's light types: 1076.391, 1614.587 and 430.556 are 100, 150 and 40 watts"},
-    {"name": "rounding of wattage in the Architectural sample", "group": "files", "value": 1, "unit": "W", "source": "read from the sample's units record"},
-    {"name": "where a family's sizes and ratings are kept", "group": "files", "value": "a table each family type points at, and one each placed family points at (its own values go first): number of the value, words, number, whole number, element", "source": "read in the Architectural sample's family type and placed family records"},
-    {"name": "family values by number", "group": "files", "value": "width -1001301, height -1001300, thickness -1001302, fire rating -1001206, wattage -1150103, model -1010109, description -1010103", "source": "the columns of the sample's door and lighting schedules with the original's own headings; description (heading 'Type' in the window schedule) by the words kept there"},
-    {"name": "thickness of the sample's usual door", "group": "files", "value": 0.14583333333333334, "unit": "ft (1 3/4 inch, 125 doors)", "source": "read from the door types of the Architectural sample"},
-    {"name": "stated size of a door against the hole in the wall", "group": "elements", "value": "schedules show the stated size; the hole is larger by the frame", "source": "cells the original last showed in the sample's 'Door Schedule': 6' - 0\" x 7' - 10\" once, 6' - 0\" x 8' - 8\" twice, 6' - 0\" x 9' - 1 3/4\" once"},
-    {"name": "largest difference taken for a frame", "group": "elements", "value": 1.5, "unit": "ft", "estimated": true},
-    {"name": "head height of a door or window", "group": "elements", "value": "top of the opening above the level its wall stands on", "estimated": true},
-    {"name": "room height columns by number", "group": "files", "value": "unbounded height -1006920, upper limit -1006922, limit offset -1006924, base offset -1006925", "source": "the columns of the sample's 'Room Schedule'; its stored table shows 12' - 10\" for five rooms of L5 and 25' - 0\" for three, the heights BIMCraft reads"},
-    {"name": "area boundary lines", "group": "files", "value": "each stretch counts after being moved by its shift to the right of its direction", "source": "the sample's boundary lines; 7 of 14 gross areas within 1 SF and all 87 rentable areas within 7 SF of the original's stored tables"},
-    {"name": "reach that joins ends of area boundary lines", "group": "files", "value": 1.6, "unit": "ft", "estimated": true},
-    {"name": "placed groups listed", "group": "files", "value": "those in the building, without drawings' groups and other design alternatives", "source": "the stored table of the sample's 'WV_Groups': Grand total 107, the same per level"},
-    {"name": "group columns by number", "group": "files", "value": "origin level offset -1133501, type mark -1001405, category -2000095", "source": "the columns of the sample's group schedules"},
-    {"name": "order of levels in schedules", "group": "files", "value": "by height, not by name", "source": "the stored tables of the sample's 'Space Schedule' (Parking, L1, M1, L2 ... R2) and 'WV_Groups' (R1, Block 39 - Parapet, R2)"},
-    {"name": "rows of a schedule by material", "group": "files", "value": "one for each thing and each material of its type's layers", "source": "the stored table of the sample's 'Green Roof Materials': 36 rows"},
-    {"name": "columns of area, level and material schedules by number", "group": "files", "value": "material -1140355, category -1140362, elevation at top -1001598, sheet collection -1007421, scope box -1012201, story above -1007110, structural -1007112", "source": "the columns of the sample's schedules, which carry the original's own headings"},
-    {"name": "curtain panel columns by number", "group": "files", "value": "width -1010301, height -1010300, area -1012805", "source": "the columns of the sample's 'Solar Panel Schedule'; its stored table shows 3' - 2\" x 6' - 4\", 582 SF, 29 pieces, the same as BIMCraft"},
-    {"name": "varied twins of a family type", "group": "files", "value": "take name and values from the type they name", "source": "the sample's planting (117) and parking (18) tables, the same as BIMCraft"},
-    {"name": "elevation base words", "group": "files", "value": "0 Project Base Point, 1 Survey Point", "estimated": true},
-    {"name": "story above when none is named", "group": "files", "value": "Default", "estimated": true},
-    {"name": "from room of a door", "group": "files", "value": "the room on the side away from the way the door faces, swapped where the file says so", "estimated": true},
-    {"name": "box of entourage without a size", "group": "files", "value": "18 x 12", "unit": "in", "estimated": true}
-  ]
+   "values" : [
+      {
+         "group" : "snapping",
+         "name" : "length snap steps, metric",
+         "source" : "function 0x180959650 (table 0x181e07bc0)",
+         "unit" : "mm",
+         "value" : "1000; 100; 20; 5"
+      },
+      {
+         "group" : "snapping",
+         "name" : "length snap steps, imperial",
+         "source" : "function 0x180959610 (table 0x181e07ba0)",
+         "unit" : "ft-in",
+         "value" : "4'; 6\"; 1\"; 1/4\""
+      },
+      {
+         "group" : "snapping",
+         "name" : "angle snap steps",
+         "source" : "function 0x1809595d0 (table 0x181e07be0)",
+         "unit" : "degrees",
+         "value" : "90; 45; 15; 5; 1"
+      },
+      {
+         "estimated" : true,
+         "group" : "snapping",
+         "name" : "length step pixel threshold",
+         "unit" : "px",
+         "value" : 5
+      },
+      {
+         "estimated" : true,
+         "group" : "snapping",
+         "name" : "angle step pixel threshold",
+         "unit" : "px",
+         "value" : 10
+      },
+      {
+         "estimated" : true,
+         "group" : "snapping",
+         "name" : "object snap reach",
+         "unit" : "px",
+         "value" : 9
+      },
+      {
+         "estimated" : true,
+         "group" : "snapping",
+         "name" : "object snaps on by default",
+         "value" : "endpoints, midpoints, intersections, nearest"
+      },
+      {
+         "group" : "views",
+         "name" : "default view scale, metric",
+         "source" : "function 0x1811259f0 (constant 0x181c0d490)",
+         "unit" : "1:n",
+         "value" : 100
+      },
+      {
+         "group" : "views",
+         "name" : "default view scale, imperial",
+         "source" : "function 0x1811259f0 (constant 0x181bea790)",
+         "unit" : "1:n",
+         "value" : 96
+      },
+      {
+         "group" : "views",
+         "name" : "detail level bounds, metric",
+         "source" : "function 0x1811b57a0 (table 0x181edf768)",
+         "value" : "coarse above 1:50, fine at 1:10 and below"
+      },
+      {
+         "group" : "views",
+         "name" : "detail level bounds, imperial",
+         "source" : "function 0x1811b57a0 (table 0x181edf770)",
+         "value" : "coarse above 1:48, fine at 1:12 and below"
+      },
+      {
+         "group" : "views",
+         "name" : "elevation marker body radius",
+         "source" : "function 0x1802a7480 (constant 0x180a18d20)",
+         "unit" : "mm on paper",
+         "value" : 6.35
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "pen widths 1 to 16",
+         "unit" : "mm",
+         "value" : "0.10; 0.18; 0.25; 0.35; 0.50; 0.70; 1.00; 1.40; 2.00; 2.80; 4.00; 5.00; 6.00; 7.00; 8.00; 10.0"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "sheet size, metric",
+         "unit" : "mm",
+         "value" : "841 x 594"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "sheet size, imperial",
+         "unit" : "in",
+         "value" : "36 x 24"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "wheel zoom per notch",
+         "unit" : "%",
+         "value" : 25
+      },
+      {
+         "group" : "elements",
+         "name" : "floor thickness",
+         "source" : "function 0x1802e4e00",
+         "value" : "total thickness of its type"
+      },
+      {
+         "group" : "elements",
+         "name" : "roof thickness",
+         "source" : "function 0x1803a4010",
+         "value" : "total thickness of its type"
+      },
+      {
+         "group" : "elements",
+         "name" : "glazed roof thickness, metric",
+         "source" : "function 0x1803a4010 (constant 0x1809fde78)",
+         "unit" : "mm",
+         "value" : 100
+      },
+      {
+         "group" : "elements",
+         "name" : "glazed roof thickness, imperial",
+         "source" : "function 0x1803a4010 (constant 0x180a4fa70)",
+         "unit" : "in",
+         "value" : 4
+      },
+      {
+         "group" : "elements",
+         "name" : "wall height",
+         "source" : "function 0x1807f5ee0",
+         "value" : "read from the wall's own settings"
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "new wall top",
+         "value" : "the level above"
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "unconnected wall height",
+         "unit" : "mm",
+         "value" : 8000
+      },
+      {
+         "group" : "elements",
+         "name" : "level 2 height, metric",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records",
+         "unit" : "mm",
+         "value" : 4000
+      },
+      {
+         "group" : "elements",
+         "name" : "level 2 height, imperial",
+         "source" : "the original's default imperial template (default.rte), decoded element records",
+         "unit" : "ft",
+         "value" : 10
+      },
+      {
+         "group" : "elements",
+         "name" : "generic wall width, metric",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records (wall type Generic - 200mm)",
+         "unit" : "mm",
+         "value" : 200
+      },
+      {
+         "group" : "elements",
+         "name" : "generic wall width, imperial",
+         "source" : "the original's default imperial template (default.rte), decoded element records (wall type Generic - 8 in)",
+         "unit" : "in",
+         "value" : 8
+      },
+      {
+         "group" : "views",
+         "name" : "views in a new project",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records",
+         "value" : "floor plan and ceiling plan for Level 1 and Level 2; North, East, South, West elevations; a Site plan"
+      },
+      {
+         "group" : "elements",
+         "name" : "curtain layout fixed number",
+         "source" : "function 0x180ac10e0",
+         "value" : 4
+      },
+      {
+         "group" : "elements",
+         "name" : "curtain layout angle",
+         "source" : "function 0x180ac10d0",
+         "unit" : "degrees",
+         "value" : 0
+      },
+      {
+         "group" : "elements",
+         "name" : "curtain layout margin",
+         "source" : "function 0x180ac1100",
+         "unit" : "ft",
+         "value" : 0
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "new roof slope",
+         "unit" : "degrees",
+         "value" : 30
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "room area measured at wall faces",
+         "value" : true
+      },
+      {
+         "group" : "stairs",
+         "name" : "default stair types",
+         "source" : "function 0x1802f7d50",
+         "value" : "assembled; cast-in-place; precast"
+      },
+      {
+         "group" : "stairs",
+         "name" : "stair type rules",
+         "source" : "functions 0x1800b56d0, 0x1800b56f0, 0x1800b56e0",
+         "value" : "maximum riser height, minimum tread depth, minimum run width"
+      },
+      {
+         "group" : "stairs",
+         "name" : "maximum riser height, metric",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)",
+         "value" : "190 mm assembled stair; 180 mm cast-in-place and precast"
+      },
+      {
+         "group" : "stairs",
+         "name" : "maximum riser height, imperial",
+         "source" : "the original's default imperial template (default.rte), decoded element records (stair types)",
+         "unit" : "in",
+         "value" : 7
+      },
+      {
+         "group" : "stairs",
+         "name" : "minimum tread depth, metric",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)",
+         "value" : "250 mm assembled stair; 280 mm cast-in-place and precast"
+      },
+      {
+         "group" : "stairs",
+         "name" : "minimum tread depth, imperial",
+         "source" : "the original's default imperial template (default.rte), decoded element records (stair types)",
+         "value" : "11 in assembled stair; 12 in cast-in-place and precast"
+      },
+      {
+         "group" : "stairs",
+         "name" : "minimum run width, metric",
+         "source" : "the original's default metric template (DefaultMetric.rte), decoded element records (stair types)",
+         "unit" : "mm",
+         "value" : 1000
+      },
+      {
+         "group" : "stairs",
+         "name" : "minimum run width, imperial",
+         "source" : "the original's default imperial template (default.rte), decoded element records (stair types)",
+         "unit" : "in",
+         "value" : 36
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "number of risers",
+         "value" : "height / maximum riser, rounded up"
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp maximum slope",
+         "source" : "function 0x18009f450",
+         "unit" : "1/x",
+         "value" : 12
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp maximum incline length, metric",
+         "source" : "function 0x18009f450 (constant 0x1805f2c28)",
+         "unit" : "m",
+         "value" : 10
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp maximum incline length, imperial",
+         "source" : "function 0x18009f450 (constant 0x1805f74d8)",
+         "unit" : "ft",
+         "value" : 30
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp thickness, metric",
+         "source" : "function 0x18009f450 (constant 0x1805f74d0)",
+         "unit" : "mm",
+         "value" : 150
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp thickness, imperial",
+         "source" : "function 0x18009f450 (constant 0x1805f20a0)",
+         "unit" : "in",
+         "value" : 3
+      },
+      {
+         "group" : "ramps",
+         "name" : "ramp default height",
+         "source" : "function 0x180070db0 (constant 0x1805f17d8)",
+         "unit" : "ft",
+         "value" : 3
+      },
+      {
+         "group" : "railings",
+         "name" : "railing height, metric",
+         "source" : "function 0x1803cf080 (constant 0x18063ab88)",
+         "unit" : "mm",
+         "value" : 900
+      },
+      {
+         "group" : "railings",
+         "name" : "railing height, imperial",
+         "source" : "function 0x1803cf080 (constant 0x1805f17d8)",
+         "unit" : "ft",
+         "value" : 3
+      },
+      {
+         "group" : "railings",
+         "name" : "railing baluster spacing, metric",
+         "source" : "function 0x1803cf080 (constant 0x18063ab78)",
+         "unit" : "mm",
+         "value" : 140
+      },
+      {
+         "group" : "railings",
+         "name" : "railing baluster spacing, imperial",
+         "source" : "function 0x1803cf080 (constant 0x18063ab80)",
+         "unit" : "in",
+         "value" : 5.5
+      },
+      {
+         "group" : "layout",
+         "name" : "left dock width",
+         "source" : "the original's default layout file (DefaultUILayout.xml)",
+         "unit" : "px",
+         "value" : 275
+      },
+      {
+         "group" : "layout",
+         "name" : "left dock order",
+         "source" : "the original's default layout file (DefaultUILayout.xml)",
+         "value" : "Properties above Project Browser"
+      },
+      {
+         "group" : "colours",
+         "name" : "panel backgrounds",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#EFEFEF; #E1E1E1; #BBBBBB; #A6A6A6"
+      },
+      {
+         "group" : "colours",
+         "name" : "text colour",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#000000"
+      },
+      {
+         "group" : "colours",
+         "name" : "button and field background",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#FEFEFE"
+      },
+      {
+         "group" : "colours",
+         "name" : "selected item",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#CAE2F7"
+      },
+      {
+         "group" : "colours",
+         "name" : "item under the pointer",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#D1EBFA; #C6E8F7"
+      },
+      {
+         "group" : "colours",
+         "name" : "focus border and halo",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#0160BF; #4195DB"
+      },
+      {
+         "group" : "colours",
+         "name" : "disabled",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#C0C0C0"
+      },
+      {
+         "group" : "colours",
+         "name" : "search box background",
+         "source" : "the original's light theme file (LightTheme.xbel)",
+         "value" : "#F2F2F2"
+      },
+      {
+         "group" : "layout",
+         "name" : "ribbon tabs",
+         "source" : "read from the original's open window (controls listing of its running window)",
+         "value" : "Architecture; Structure; Concrete; Steel; Systems; Insert; Annotate; Analyze; Massing & Site; Collaborate; View; Manage; Add-Ins; Modify"
+      },
+      {
+         "group" : "layout",
+         "name" : "architecture tab panels",
+         "source" : "read from the original's open window (controls listing of its running window)",
+         "value" : "Select; Build; Circulation; Model; Room & Area; Opening; Datum; Work Plane"
+      },
+      {
+         "group" : "layout",
+         "name" : "quick bar order",
+         "source" : "read from the original's open window (controls listing of its running window); its sync, print and switch-windows buttons are not built",
+         "value" : "open; save; undo; redo; measure; aligned dimension; tag by category; text; default 3D view; section; thin lines; close inactive views"
+      },
+      {
+         "group" : "layout",
+         "name" : "modify tab while working",
+         "source" : "a picture of the original's window supplied by the person (the greens are judged from that picture)",
+         "value" : "the ribbon jumps to a green tab named Modify | <what is selected or being placed> and returns afterwards"
+      },
+      {
+         "group" : "views",
+         "name" : "view bar scale text, imperial",
+         "source" : "read from the original's open window (controls listing of its running window)",
+         "value" : "inches to the foot, e.g. 1/8\" = 1'-0\""
+      },
+      {
+         "group" : "views",
+         "name" : "plan view opens with",
+         "source" : "read from the original's open window (controls listing of its running window)",
+         "value" : "detail level Coarse; visual style Hidden Line"
+      },
+      {
+         "estimated" : true,
+         "group" : "controls",
+         "name" : "two-letter keyboard shortcuts",
+         "value" : "WA wall; DR door; WN window; LL level; GR grid; MV move; CO copy; RO rotate; MM mirror; TR trim; DI dimension"
+      },
+      {
+         "group" : "files",
+         "name" : "project file container",
+         "source" : "worked out from the bytes of the original's sample project, template and family files",
+         "value" : "a compound file of named streams; most streams hold gzip blocks, each followed by its check sum and size"
+      },
+      {
+         "group" : "files",
+         "name" : "long stream paging",
+         "source" : "worked out from the bytes of the original's sample project, template and family files (every packed block passes its check sum only when read this way)",
+         "value" : "64896 bytes of content, then 353 bytes that are not content, repeated"
+      },
+      {
+         "group" : "files",
+         "name" : "class list numbering",
+         "source" : "worked out from the bytes of the original's sample project, template and family files",
+         "value" : "classes are numbered in order of first appearance, starting at 12"
+      },
+      {
+         "group" : "files",
+         "name" : "element table row",
+         "source" : "worked out from the bytes of the original's sample project, template and family files (each row starts with the element id)",
+         "unit" : "bytes",
+         "value" : 40
+      },
+      {
+         "group" : "files",
+         "name" : "element record",
+         "source" : "worked out from the bytes of the original's sample project, template and family files",
+         "value" : "id (8 bytes), check value (4), length (4), data, length again (4); the data is the element's own fields in class-list order, parents first, then the objects it points at"
+      },
+      {
+         "group" : "files",
+         "name" : "lengths inside project files",
+         "source" : "worked out from the bytes of the original's sample project, template and family files",
+         "value" : "feet"
+      },
+      {
+         "group" : "files",
+         "name" : "read from project files",
+         "source" : "worked out from the bytes of the original's sample project, template and family files",
+         "value" : "levels; straight grids; straight walls with bottom, height, type and levels; wall types with layer widths; stair types; plans, 3D views and elevations; sheets with placed views and text notes; straight ducts, pipes, cable trays and conduits; family types and sizes"
+      },
+      {
+         "group" : "files",
+         "name" : "duct and pipe record",
+         "source" : "worked out from the bytes of the original's services sample projects (all 1053 ducts of the HVAC sample read to their exact end)",
+         "value" : "straight centre line in 3D (point, direction, two distances), width or diameter, height, level"
+      },
+      {
+         "group" : "files",
+         "name" : "system numbers of a run",
+         "source" : "worked out from the bytes of the original's services sample projects",
+         "value" : "1 supply air; 2 return air; 16 sanitary"
+      },
+      {
+         "group" : "files",
+         "name" : "view scale as stored",
+         "source" : "worked out from the bytes of the original's sample projects",
+         "value" : "drawing size over real size (0.0104167 is 1:96)"
+      },
+      {
+         "group" : "files",
+         "name" : "placing a view on a sheet",
+         "source" : "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (ducts start 0.99 ft from the left edge in both)",
+         "value" : "paper point = placed point + (model point along the view's right and up directions - the view's zero point) x scale; measured in feet from the paper's lower left corner"
+      },
+      {
+         "group" : "files",
+         "name" : "text note size",
+         "source" : "worked out from the bytes of the original's HVAC sample (rows of 0.0182 ft in boxes of 1, 4 and 5 rows, whatever the half points say)",
+         "value" : "the height of the note's box divided by its rows; the half points inside the note's formatted text only where that is smaller"
+      },
+      {
+         "group" : "views",
+         "name" : "duct colours by system",
+         "source" : "the person's picture of the original showing the HVAC sample's cover sheet",
+         "value" : "supply air blue; return air magenta; exhaust air green"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "pipe colours by system",
+         "value" : "cold water blue; hot water red; sanitary green; others BIMCraft's own"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "sheet paper size for opened files without a title block",
+         "value" : "smallest of 36x24, 42x30, 48x36 inches (A1, A0 for metric) that holds everything placed on the file's sheets"
+      },
+      {
+         "group" : "commands",
+         "name" : "command count in the original",
+         "source" : "the original's command list (PostableCommand in its programming interface library)",
+         "value" : 590
+      },
+      {
+         "group" : "files",
+         "name" : "elements of loaded families in a project file",
+         "source" : "worked out from the bytes of the original's HVAC sample (the cover title block's 37 lines, 15 texts and 1 picture are found this way)",
+         "value" : "a partition holds the project's own elements first, then one run of elements per loaded family; each of those names its family"
+      },
+      {
+         "group" : "files",
+         "name" : "family of a placed type",
+         "source" : "worked out from the bytes of the original's HVAC sample (cover title block type 1420835 belongs to family 1420529)",
+         "value" : "the family element with the nearest id below the type's id"
+      },
+      {
+         "group" : "files",
+         "name" : "title block on a sheet",
+         "source" : "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (sheet width 3 ft 6 in, height 2 ft 6 in in both)",
+         "value" : "a placed family marked as title block; its drawn lines give the paper size, its texts, labels and pictures are drawn on the sheet"
+      },
+      {
+         "group" : "files",
+         "name" : "label stand-in texts",
+         "source" : "worked out from the bytes of the original's HVAC sample and checked against the person's picture of its cover sheet (Autodesk, Snowdon Towers 2.0, Brownsville, PA)",
+         "value" : "a label stores a sample text naming what it shows (Client Name, Project Name, Organization Name, 2000.01 for the project number, 01 January, 2000 for the issue date, A101 for the sheet number); the shown text comes from the project's details"
+      },
+      {
+         "group" : "files",
+         "name" : "project detail numbers",
+         "source" : "worked out from the bytes of the original's HVAC sample",
+         "value" : "-1006321 issue date; -1006320 status; -1006319 client; -1006318 address; -1006317 project name; -1006316 project number; -1019008 organization name; -1019006 building name"
+      },
+      {
+         "group" : "files",
+         "name" : "text alignment bits",
+         "source" : "worked out from the bytes of the original's HVAC sample; the bottom-edge bit is checked against the person's picture (the project name sits above the line under it)",
+         "value" : "bits 7-8 of a note's flags: 0 left, 1 centre, 2 right; bit 11 set: the text stands on its bottom edge instead of hanging from its top edge"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "text row height",
+         "unit" : "letter sizes per row",
+         "value" : 1.2
+      },
+      {
+         "group" : "files",
+         "name" : "text box wrapping",
+         "source" : "the person's picture of the original showing the cover sheet's consultant boxes",
+         "value" : "a note with a box width breaks its lines at that width"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "letter widths for wrapping",
+         "value" : "0.3 narrow letters, 0.5 small letters, 0.56 digits, 0.67 capitals, 0.85 m and w, as shares of the letter size"
+      },
+      {
+         "group" : "files",
+         "name" : "placed picture",
+         "source" : "worked out from the bytes of the original's HVAC sample (8 pictures on the cover sheet, as in the person's picture)",
+         "value" : "centre point, direction, a picture type giving width and height in feet, scale factors, and the stored picture file (JPEG, PNG or TIFF)"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "pictures kept at most",
+         "unit" : "px on the longer side",
+         "value" : 1400
+      },
+      {
+         "group" : "files",
+         "name" : "placed schedule",
+         "source" : "worked out from the bytes of the original's HVAC sample (Sheet Index at 2.981, 1.257 ft on the cover)",
+         "value" : "sheet, top-left point on the paper, and the schedule it shows"
+      },
+      {
+         "group" : "files",
+         "name" : "crop box of a view",
+         "source" : "worked out from the bytes of the original's HVAC sample (all 786 plan and 107 3D view records read to their exact end)",
+         "value" : "a zero point, three directions, and six reaches (high and low for right, up and depth), each with an on/off switch"
+      },
+      {
+         "group" : "files",
+         "name" : "linked project",
+         "source" : "worked out from the bytes of the original's HVAC sample (5 links: architectural, structural, plumbing, electrical, site)",
+         "value" : "name, position and directions of the link, and the path of the linked file"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "linked project in views",
+         "value" : "walls of the linked files, drawn in grey under the project's own elements"
+      },
+      {
+         "group" : "files",
+         "name" : "fitting and equipment record",
+         "source" : "worked out from the bytes of the original's HVAC sample (1565 of 1581 placed families read to their exact end)",
+         "value" : "a placed family that carries air or water keeps points and pieces between two points, each piece with the area and inner diameter of the opening"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "fitting piece size",
+         "value" : "the size of the straight run it meets (within 0.15 ft); else round when the area equals the circle of the diameter, else a square of the same area"
+      },
+      {
+         "group" : "commands",
+         "name" : "drop-down list of the Component button",
+         "source" : "the person's picture of the original's Architecture tab with the Component list open",
+         "value" : "Place a Component; Model In-Place"
+      },
+      {
+         "group" : "commands",
+         "name" : "buttons with a drop-down arrow on the Architecture tab",
+         "source" : "the person's picture of the original's Architecture tab",
+         "value" : "Wall, Component, Column, Roof, Floor, Railing, Model Group, Tag Room, Area, Tag Area, Set"
+      },
+      {
+         "estimated" : true,
+         "group" : "commands",
+         "name" : "entries of the other drop-down lists",
+         "value" : "grouped from the original's command names (Wall: Architectural, Structural, by Face, Sweep, Reveal; Roof: by Footprint, by Extrusion, by Face, Soffit, Fascia, Gutter; and so on)"
+      },
+      {
+         "group" : "files",
+         "name" : "floor, ceiling and roof record",
+         "source" : "worked out from the bytes of the original's architecture sample (all 204 floor, 86 ceiling and 30 roof records read to their exact end)",
+         "value" : "level, and outlines as rows of straight lines and arcs in 3D at their real height; a floor also gives its top and bottom"
+      },
+      {
+         "group" : "files",
+         "name" : "room record",
+         "source" : "worked out from the bytes of the original's architecture sample (all 214 room records read to their exact end; names such as Live/Work Unit, Stair, Elevator)",
+         "value" : "level, a point inside the room, name under number -1006900 and room number under -1006901"
+      },
+      {
+         "group" : "files",
+         "name" : "family category numbers",
+         "source" : "worked out from the bytes of the original's architecture sample (each number carried by families with matching names)",
+         "value" : "-2000023 doors; -2000014 windows; -2000080 furniture; -2001000 casework; -2001350 specialty equipment; -2000151 generic models; -2000100 columns; -2001120 lighting fixtures; -2001160 plumbing fixtures; -2001043 food service equipment; -2001360 planting; -2001260 site; -2001180 parking"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "family category numbers not seen in a sample",
+         "value" : "-2001140 mechanical equipment; -2008013 air terminals; -2001040 electrical equipment; -2001060 electrical fixtures; -2008099 sprinklers; -2001330 structural columns; -2001100 furniture systems; -2001370 entourage"
+      },
+      {
+         "group" : "files",
+         "name" : "family type record",
+         "source" : "worked out from the bytes of the original's architecture sample (3194 of 3275 type records read to their exact end)",
+         "value" : "its family, its name, the low and high corner of the box around its shape, and for doors and windows the outline of the hole cut in the wall"
+      },
+      {
+         "group" : "files",
+         "name" : "hole cut by a 36 x 84 inch door",
+         "source" : "worked out from the bytes of the original's architecture sample (door type 36\" x 84\")",
+         "unit" : "in",
+         "value" : "40 x 88"
+      },
+      {
+         "group" : "files",
+         "name" : "placed family record",
+         "source" : "worked out from the bytes of the original's samples (all 9285 placed-family records of the architecture sample read to their exact end)",
+         "value" : "type, level, host, a point with three directions for its place, and a mark text under number -1001203"
+      },
+      {
+         "group" : "files",
+         "name" : "text style font",
+         "source" : "worked out from the bytes of the original's HVAC sample (project name: 1 in text in a 0.135 ft box; client name: 5/8 in text in a 0.0846 ft box)",
+         "value" : "font name, text size and colour are in a font record owned by the text style; a one-row text box is 1.62 text sizes high"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "placed families without a readable shape",
+         "value" : "drawn as the box around their type's shape"
+      },
+      {
+         "group" : "files",
+         "name" : "where a shape is kept",
+         "source" : "worked out from the bytes of the original's Architectural sample (door type 1174768: 1615 objects, read to its exact end)",
+         "value" : "in a second record under the same number: a placed family's under its type's number in the type's own directions; a floor's, ceiling's or roof's under its own number where it stands"
+      },
+      {
+         "group" : "files",
+         "name" : "point on a flat face",
+         "source" : "worked out from the bytes of the original's Architectural sample: every edge between two such faces gives the same points on both (288 of 288 in the sample door type)",
+         "value" : "origin + u x + v y"
+      },
+      {
+         "group" : "files",
+         "name" : "point on a round face",
+         "source" : "worked out from the bytes of the original's Architectural sample: every edge between a round and a flat face gives the same points on both (sample door type, within 0.001 ft)",
+         "value" : "centre + radius (cos u x + sin u y) + v z"
+      },
+      {
+         "group" : "files",
+         "name" : "outward side of a face",
+         "source" : "worked out from the bytes of the original's Architectural sample: seen from that side the outside outline of all 126 faces of the sample door runs anticlockwise",
+         "value" : "x cross y when exactly one of the surface's switch and the face's own turned-round mark is on; the opposite side otherwise"
+      },
+      {
+         "group" : "files",
+         "name" : "turning numbers of a placed family",
+         "source" : "worked out from the bytes of the original's Architectural sample: the x direction of all 302 doors and windows then runs along their wall; the other reading fails for 43",
+         "value" : "nine numbers holding the x, y and z directions side by side"
+      },
+      {
+         "group" : "files",
+         "name" : "see-through parts",
+         "source" : "worked out from the bytes of the original's Architectural sample: the solids of these parts are thin sheets inside door panels and window frames",
+         "value" : "-2000031 in doors, -2000016 in windows"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "shape parts kept for 3D",
+         "value" : "solids not under a cut condition, a selected condition or a direction condition other than comparison 8"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "round faces as strips",
+         "unit" : "degrees per flat strip, at most",
+         "value" : 22.5
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "faces kept per shape",
+         "unit" : "faces, largest first",
+         "value" : 160
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "smallest face kept in a detailed shape",
+         "unit" : "sq ft (beyond the first 24 faces)",
+         "value" : 0.02
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "pieces skipped when painting",
+         "unit" : "pixels across, and smaller",
+         "value" : 1.2
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "heavy view painted as one mesh",
+         "unit" : "drawn pieces and more",
+         "value" : 40000
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "finding the wall of a door or window",
+         "unit" : "ft from the wall face, at most",
+         "value" : 0.75
+      },
+      {
+         "group" : "files",
+         "name" : "face turned round",
+         "source" : "worked out from the bytes of the original's Architectural sample: with it, the outside outline of all 126 faces of the sample door and of 31,309 of 31,314 faces of stairs, railings, trims, panels and mullions runs anticlockwise seen from outside",
+         "unit" : "value of the mark in a face's own switches",
+         "value" : 2
+      },
+      {
+         "group" : "files",
+         "name" : "helper groups in a shape",
+         "source" : "worked out from the bytes of the original's Architectural sample: all 5,680 solids under such groups are single open faces",
+         "unit" : "switches of a group whose faces are never drawn",
+         "value" : "0x0A000000"
+      },
+      {
+         "group" : "files",
+         "name" : "face no longer in a solid",
+         "source" : "worked out from the bytes of the original's Architectural sample: a stair support keeps the faces a cut took away this way; 9,360 such faces in its stairs, railings and trims",
+         "value" : "names no outline (and an edge: no next and no previous edge)"
+      },
+      {
+         "group" : "files",
+         "name" : "following an outline",
+         "source" : "worked out from the bytes of the original's Architectural sample: all 126 faces of the sample door are followed this way",
+         "value" : "face names first outline; outline names first edge; each edge names the next edge on each of its two faces; ends at the outline"
+      },
+      {
+         "group" : "files",
+         "name" : "mirror-image solid",
+         "source" : "worked out from the bytes of the original's Architectural sample: the sample door's far-side handle, and 12 of 1,555 closed solids of stairs, railings, trims, panels and mullions",
+         "value" : "kept inside out as a whole; turned round when its faces enclose a volume below zero"
+      },
+      {
+         "group" : "files",
+         "name" : "curtain panel category",
+         "source" : "read from the original's Architectural sample: placed families whose type is of the system panel class",
+         "unit" : "category number",
+         "value" : -2000170
+      },
+      {
+         "group" : "files",
+         "name" : "curtain wall mullion category",
+         "source" : "read from the original's Architectural sample: placed families whose type is of the system mullion class",
+         "unit" : "category number",
+         "value" : -2000171
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "shapes shown inside shapes",
+         "unit" : "steps deep, at most",
+         "value" : 3
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "curtain panels drawn as",
+         "value" : "glass (what they are made of is not read)"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "own record of a placed thing read for faces",
+         "unit" : "bytes and more (sample: at most 2,604 without faces, at least 4,446 with)",
+         "value" : 1200
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "kept picture of a very large view",
+         "unit" : "corner points at most; smallest pieces left out beyond",
+         "value" : 2000000
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "large file read one step at a time",
+         "unit" : "MB and more",
+         "value" : 96
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "linked files read side by side",
+         "unit" : "at a time",
+         "value" : 2
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "top of a plan's view range",
+         "unit" : "ft above the level",
+         "value" : 7.5
+      },
+      {
+         "group" : "files",
+         "name" : "turned surface",
+         "source" : "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points",
+         "value" : "centre + (p.x cos u - p.y sin u) x + (p.x sin u + p.y cos u) y + p.z z, p the point at v of a curve given in the surface's own directions"
+      },
+      {
+         "group" : "files",
+         "name" : "cone surface",
+         "source" : "worked out from the bytes of the original's Architectural sample (record 470033); all edges shared with neighbouring faces give the same points",
+         "value" : "centre + v (sin a (cos u x + sin u y) + cos a z), a the half angle at the tip"
+      },
+      {
+         "group" : "files",
+         "name" : "ruled surface",
+         "source" : "worked out from the bytes of the original's Architectural sample (record 782193); all edges shared with neighbouring faces give the same points",
+         "value" : "(1 - v) first(u) + v second(u), each curve run from its start at u = 0 to its end at u = 1"
+      },
+      {
+         "group" : "files",
+         "name" : "free-form surface",
+         "source" : "worked out from the bytes of the original's Architectural sample (record 1208963); all edges shared with neighbouring faces give the same points",
+         "value" : "a grid of points written row by row (u runs fastest), each with its slope along u, its slope along v and their change together; smooth cubic blend between neighbours"
+      },
+      {
+         "group" : "files",
+         "name" : "edges checked on both of their faces",
+         "source" : "counted over the original's Architectural sample by the shape study test",
+         "unit" : "edges in the sample's shapes, all agreeing within 0.001 ft",
+         "value" : 179763
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "outline through a point without an edge",
+         "unit" : "ft: two ends this close in space count as joined (top of a dome, tip of a cone)",
+         "value" : 0.002
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "flat cells per turn of a curved face",
+         "unit" : "degrees each; at most 24 round and 8 along a turned curve",
+         "value" : 22.5
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "flat cells of a free-form face",
+         "unit" : "per stretch between two of its points; at most 12 each way",
+         "value" : 2
+      },
+      {
+         "group" : "files",
+         "name" : "what a schedule record keeps",
+         "source" : "worked out from the bytes of the original's Architectural sample (120 schedule records read to their exact end; record 510933 'Door Schedule')",
+         "value" : "the category listed, the columns in order (heading, number of the value shown, hidden or not), the columns sorted by, filters, and the words of title, heading, group and total cells; not the values of ordinary rows"
+      },
+      {
+         "group" : "files",
+         "name" : "schedule column values by number",
+         "source" : "read off the columns of the Architectural sample's schedules that carry the original's own headings",
+         "value" : "-1152353 Count, -1002050 Type, -1002051 Family, -1002052 Family and Type, -1002062/-1006916 Level, -1001203 Mark, -1010106 Comments, -1001301 Width, -1001300 Height, -1004005 Length, -1006900 Name, -1006901 Number, -1006902 Area, -1006917 Perimeter, -1007400 Sheet Name, -1007401 Sheet Number, -1007102 Elevation"
+      },
+      {
+         "group" : "files",
+         "name" : "revision lists inside title blocks",
+         "source" : "counted over the original's Architectural sample",
+         "unit" : "category of schedules that are skipped (72 of the sample's 120)",
+         "value" : -2006070
+      },
+      {
+         "group" : "views",
+         "name" : "rows of a schedule from a file",
+         "source" : "read off the rows the original last showed, kept in the Architectural sample's schedule records (WV_Wall Schedule, Room Schedule, Room Finish Schedule)",
+         "value" : "filtered, then sorted by the columns the schedule names (numbers inside words read as numbers), then shared rows, group rows and the grand total"
+      },
+      {
+         "group" : "files",
+         "name" : "schedule switch: every element has a row",
+         "source" : "read off the stored rows of the Architectural sample's 'WV_Wall Schedule' (one row per wall type with its count)",
+         "value" : "on: one row per element; off: elements agreeing in all sorted columns share a row, counts and totalled columns add up"
+      },
+      {
+         "group" : "files",
+         "name" : "schedule group switches of a sorted column",
+         "source" : "read off the stored rows of the Architectural sample's schedules whose sorted columns carry 2, 6, 16, 22 and 118",
+         "value" : "2 heading row, 4 total row, 16 empty row between groups, 32 and 64 the group's name and count in the total row"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "which of 32 and 64 is the name and which the count",
+         "value" : "32 name, 64 count"
+      },
+      {
+         "group" : "views",
+         "name" : "order of rows where a group ends",
+         "source" : "read off the stored rows of the Architectural sample's 'Room Finish Schedule'",
+         "value" : "total rows (innermost group first), an empty row, then the next group's heading rows; no empty row after the last group"
+      },
+      {
+         "group" : "views",
+         "name" : "grand total row",
+         "source" : "read off the stored last row of the Architectural sample's schedules with the grand total switch on",
+         "value" : "title, colon and count in the first cell, sums under the totalled columns"
+      },
+      {
+         "group" : "files",
+         "name" : "schedule filter: equal",
+         "source" : "the Architectural sample's 'Room Schedule' filters its level column this way to one level and every stored row shows that level",
+         "unit" : "way of comparing",
+         "value" : 2
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "schedule filter: other ways",
+         "value" : "3 not equal, 8 contains, 9 does not contain, 10 begins with, 11 does not begin with, 12 ends with, 13 does not end with"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "capitals in schedule filters",
+         "value" : "do not count"
+      },
+      {
+         "group" : "views",
+         "name" : "word for differing values in a shared row",
+         "source" : "seen in a stored cell of the Architectural sample's schedules",
+         "value" : "<varies>"
+      },
+      {
+         "group" : "files",
+         "name" : "curved wall in a file",
+         "source" : "worked out from the bytes of the original's Architectural sample (32 of its 33 curved walls read this way)",
+         "value" : "a level arc (centre, two directions, radius, start and end angle); bottom and top from its upright round side faces"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "straight pieces of a curved wall",
+         "unit" : "degrees of turn each at most, at most 48 pieces",
+         "value" : 7.5
+      },
+      {
+         "group" : "files",
+         "name" : "phases of work in a file",
+         "source" : "worked out from the bytes of the original's Architectural sample (phases Legends, Existing, New Construction, Retail Space 108)",
+         "value" : "one record per phase with its name, one record with their order; every element names the phase it was made in and taken down in, a room the one phase it belongs to"
+      },
+      {
+         "group" : "files",
+         "name" : "phase a schedule shows",
+         "source" : "read in the Architectural sample's 'Door Schedule' record (510933): it names the phase New Construction",
+         "unit" : "number of the view setting that holds the phase",
+         "value" : -1012102
+      },
+      {
+         "group" : "views",
+         "name" : "what a schedule lists by phase",
+         "source" : "the Architectural sample's 'Room Schedule' and 'Room Finish Schedule': BIMCraft's rows per level equal the rows the original stored (8 on L5; 6, 5, 5, 2, 7, 8, 10, 8 per level)",
+         "value" : "things made in its phase or earlier; rooms of its own phase only"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "things taken down in any phase",
+         "value" : "left out altogether"
+      },
+      {
+         "group" : "files",
+         "name" : "main design option",
+         "source" : "worked out from the bytes of the original's Architectural sample (3 sets, 9 options); with them left out the room counts equal the original's stored tables",
+         "value" : "each set of design options names its main one; things in any other option are left out"
+      },
+      {
+         "group" : "files",
+         "name" : "rooms, areas and spaces",
+         "source" : "counted over the original's Architectural sample: 214 records, 101 with an area scheme, 46 with a scheme of zones (the 'Space Schedule' stores 46 rows)",
+         "value" : "one kind of record: an area names an area scheme, a space a scheme of zones, a room neither"
+      },
+      {
+         "group" : "views",
+         "name" : "doors in the sample's 'Door Schedule'",
+         "source" : "counted in the Architectural sample's 'Door Schedule' record (510933) and checked by BIMCraft's test",
+         "unit" : "rows, in BIMCraft and in the original's stored table (136 rows less three of headings and one left empty)",
+         "value" : 132
+      },
+      {
+         "group" : "views",
+         "name" : "doors in the sample's 'WV_Door Schedule'",
+         "source" : "read off the stored last row of the Architectural sample's 'WV_Door Schedule'",
+         "unit" : "grand total, in BIMCraft and in the original's stored table",
+         "value" : 141
+      },
+      {
+         "group" : "files",
+         "name" : "where a door keeps its mark",
+         "source" : "worked out from the bytes of the original's Architectural sample (door 631690: 'S15'); with these marks the door schedule's filter leaves the original's 132 rows",
+         "value" : "with the door's own details (the object a placed door points at), not among its typed-in values"
+      },
+      {
+         "group" : "files",
+         "name" : "typed-in words of elements and types",
+         "source" : "worked out from the bytes of the original's Architectural sample (doors 631690 and 881711: frame material -1001210 'HM', finish -1001208 'PNT')",
+         "value" : "a list of pairs: the number of the kind of value, the words; schedule columns name the same numbers"
+      },
+      {
+         "group" : "files",
+         "name" : "room boundary in a file",
+         "source" : "the eight rooms of the Architectural sample's 'Room Schedule' come to the areas in the original's stored table: 204, 304, 593, 804, 812, 915, 1105, 2234 SF",
+         "value" : "the outline of the bottom of the room's own solid, kept under the room's number; rings inside it are islands taken off the area"
+      },
+      {
+         "group" : "files",
+         "name" : "phase a drawing shows",
+         "source" : "read over the views of the original's Architectural sample: 245 show New Construction, 27 Retail Space 108, 2 Existing, 1 Legends",
+         "unit" : "number of the view setting, the same for plans, sections, 3D views and schedules; kept in the first of the view's lists of typed-in values",
+         "value" : -1012102
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "what a drawing shows by phase",
+         "value" : "things made in its phase or earlier (rooms: of its own phase only); a drawing or element without a phase is not limited"
+      },
+      {
+         "estimated" : true,
+         "group" : "ui",
+         "name" : "words for no phase in the properties panel",
+         "value" : "None (element), Show All (drawing)"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "decimals of areas in a project of BIMCraft's own",
+         "unit" : "decimals",
+         "value" : 2
+      },
+      {
+         "group" : "files",
+         "name" : "the project's units in a file",
+         "source" : "worked out from the bytes of the original's Architectural sample (record 44139, 142 kinds of measure)",
+         "value" : "one record: for each kind of measure the unit it is written in and the step it is rounded to"
+      },
+      {
+         "group" : "files",
+         "name" : "rounding of areas in the Architectural sample",
+         "source" : "read from the sample's units record; its schedules show whole square feet ('2234 SF') and BIMCraft's test checks the same words",
+         "unit" : "square feet",
+         "value" : 1
+      },
+      {
+         "group" : "files",
+         "name" : "titles above groups of schedule columns",
+         "source" : "read in the Architectural sample's 'Door Schedule' record (510933): 'Door' over column 1, 'Frame' over column 8, 'Size' over column 2",
+         "value" : "kept only in the heading rows the original last showed: the rows before the first empty row of the stored table, counted over the shown columns"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "where a title above columns stands",
+         "value" : "over the first column of its group (the span is not read)"
+      },
+      {
+         "estimated" : true,
+         "group" : "ui",
+         "name" : "title of typed-in words in the properties panel",
+         "value" : "From the File"
+      },
+      {
+         "group" : "files",
+         "name" : "rounding of lengths in the Architectural sample",
+         "source" : "read from the sample's units record",
+         "unit" : "ft (1/32 inch), written in feet and fractional inches",
+         "value" : 0.00260416666666667
+      },
+      {
+         "group" : "views",
+         "name" : "how an element stands in a view's phase",
+         "source" : "the seven standings a phase filter record keeps (none, past, existing, demolished, new, temporary, future) and the filters' names in the Architectural sample",
+         "value" : "new: made in it; existing: made earlier; demolished: made earlier and taken down in it; temporary: made and taken down in it; not there: made later or taken down earlier"
+      },
+      {
+         "group" : "files",
+         "name" : "phase filter record",
+         "source" : "read in the Architectural sample's phase filter records 22793-22797, 49481 and 51107: Show Complete has existing 1 and new 1, Show Previous + Demo existing 2 and demolished 2, Show All new 1 and the others 2",
+         "value" : "name, one yes/no byte, a count of 7, then 7 whole numbers for none, past, existing, demolished, new, temporary, future: 0 not shown, 1 as they are, 2 drawn differently"
+      },
+      {
+         "group" : "files",
+         "name" : "setting that names a view's phase filter",
+         "source" : "the 'Phase Filter' column of the sample's list of views and the settings of its view records",
+         "value" : -1012103
+      },
+      {
+         "group" : "files",
+         "name" : "things taken down in the Architectural sample",
+         "source" : "counted while opening the sample",
+         "unit" : "elements (99 in New Construction)",
+         "value" : 105
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "look of existing things a phase filter draws differently",
+         "value" : "thin grey lines (127, 127, 127), fills halfway to white"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "look of demolished and temporary things a phase filter draws differently",
+         "value" : "thin dashed lines without fill; temporary ones blue (0, 0, 255)"
+      },
+      {
+         "group" : "files",
+         "name" : "families of views by number",
+         "source" : "the kinds of view of the Architectural sample against the group headings its list of views last showed ('3D View: 3D Coordination', 'Area Plan: Gross Building', 'Elevation: Interior Elevation', 'Section: Wall Section' ...)",
+         "value" : "102 3D View, 103 Walkthrough, 104 Rendering, 108 Drafting View, 109 Floor Plan, 111 Ceiling Plan, 112 Section, 113 Detail View, 114 Elevation; area plans are a record type of their own"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "families of views not seen in a list",
+         "value" : "105 Schedule, 107 Sheet, 117 Legend, 120 Structural Plan"
+      },
+      {
+         "group" : "files",
+         "name" : "where an elevation's kind is kept",
+         "source" : "read in the Architectural sample: marker 854986 (kind 75910 'Building Elevation') with arrow 854987 of view 854988 'North'",
+         "value" : "on the marker that made it: the marker names the kind and its arrows, each arrow names its view"
+      },
+      {
+         "group" : "files",
+         "name" : "settings for a view's detail level and discipline",
+         "source" : "the settings of the sample's view records against the 'Detail Level' and 'Discipline' cells its list of views last showed (Coarse, Medium, Fine; Architectural)",
+         "value" : "-1011002 (1 coarse, 2 medium, 3 fine) and -1005163 (1 architectural)"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "other disciplines of a view",
+         "value" : "2 structural, 4 mechanical, 8 electrical, 16 plumbing, 4095 coordination"
+      },
+      {
+         "group" : "files",
+         "name" : "columns of a list of views by number",
+         "source" : "the columns of 'WV_View List' in the Architectural sample with the original's own headings",
+         "value" : "family and type -1139998, sheet number -1005206, sheet name -1005207, view name -1005112, view template -1005199, title on sheet -1005114, level -1005166, detail level -1011002, discipline -1005163, phase -1012102, phase filter -1012103, scale -1005150"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "words for no view template and for a wall's top",
+         "value" : "<None>; Up to level: <name> or Unconnected"
+      },
+      {
+         "group" : "files",
+         "name" : "typed-in numbers of the Architectural sample",
+         "source" : "counted while opening the sample: the sets of numbers and whole numbers each element points at",
+         "value" : "only walls carry them (389 walls; base offset -1001108 and six more); doors, windows and lights keep theirs in their family's own table"
+      },
+      {
+         "group" : "files",
+         "name" : "a value the project defines itself",
+         "source" : "read in the Architectural sample: record 510977 'Ceiling Height' with measure 'autodesk.spec.aec:length-1.0.0'",
+         "value" : "a record with a name and the long name of its measure"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "typed-in numbers written out without a definition",
+         "value" : "lengths: -1001108 base offset, -1001109, -1001105, -1001362 head height, -1001360, -1001302 thickness; power: -1150103 wattage; yes/no: -1007111, -1007112; all others dropped"
+      },
+      {
+         "group" : "files",
+         "name" : "file units of power to the watt",
+         "source" : "the wattages of the Architectural sample's light types: 1076.391, 1614.587 and 430.556 are 100, 150 and 40 watts",
+         "value" : 10.7639104167097
+      },
+      {
+         "group" : "files",
+         "name" : "rounding of wattage in the Architectural sample",
+         "source" : "read from the sample's units record",
+         "unit" : "W",
+         "value" : 1
+      },
+      {
+         "group" : "files",
+         "name" : "where a family's sizes and ratings are kept",
+         "source" : "read in the Architectural sample's family type and placed family records",
+         "value" : "a table each family type points at, and one each placed family points at (its own values go first): number of the value, words, number, whole number, element"
+      },
+      {
+         "group" : "files",
+         "name" : "family values by number",
+         "source" : "the columns of the sample's door and lighting schedules with the original's own headings; description (heading 'Type' in the window schedule) by the words kept there",
+         "value" : "width -1001301, height -1001300, thickness -1001302, fire rating -1001206, wattage -1150103, model -1010109, description -1010103"
+      },
+      {
+         "group" : "files",
+         "name" : "thickness of the sample's usual door",
+         "source" : "read from the door types of the Architectural sample",
+         "unit" : "ft (1 3/4 inch, 125 doors)",
+         "value" : 0.145833333333333
+      },
+      {
+         "group" : "elements",
+         "name" : "stated size of a door against the hole in the wall",
+         "source" : "cells the original last showed in the sample's 'Door Schedule': 6' - 0\" x 7' - 10\" once, 6' - 0\" x 8' - 8\" twice, 6' - 0\" x 9' - 1 3/4\" once",
+         "value" : "schedules show the stated size; the hole is larger by the frame"
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "largest difference taken for a frame",
+         "unit" : "ft",
+         "value" : 1.5
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "head height of a door or window",
+         "value" : "top of the opening above the level its wall stands on"
+      },
+      {
+         "group" : "files",
+         "name" : "room height columns by number",
+         "source" : "the columns of the sample's 'Room Schedule'; its stored table shows 12' - 10\" for five rooms of L5 and 25' - 0\" for three, the heights BIMCraft reads",
+         "value" : "unbounded height -1006920, upper limit -1006922, limit offset -1006924, base offset -1006925"
+      },
+      {
+         "group" : "files",
+         "name" : "area boundary lines",
+         "source" : "the sample's boundary lines; 7 of 14 gross areas within 1 SF and all 87 rentable areas within 7 SF of the original's stored tables",
+         "value" : "each stretch counts after being moved by its shift to the right of its direction"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "reach that joins ends of area boundary lines",
+         "unit" : "ft",
+         "value" : 1.6
+      },
+      {
+         "group" : "files",
+         "name" : "placed groups listed",
+         "source" : "the stored table of the sample's 'WV_Groups': Grand total 107, the same per level",
+         "value" : "those in the building, without drawings' groups and other design alternatives"
+      },
+      {
+         "group" : "files",
+         "name" : "group columns by number",
+         "source" : "the columns of the sample's group schedules",
+         "value" : "origin level offset -1133501, type mark -1001405, category -2000095"
+      },
+      {
+         "group" : "files",
+         "name" : "order of levels in schedules",
+         "source" : "the stored tables of the sample's 'Space Schedule' (Parking, L1, M1, L2 ... R2) and 'WV_Groups' (R1, Block 39 - Parapet, R2)",
+         "value" : "by height, not by name"
+      },
+      {
+         "group" : "files",
+         "name" : "rows of a schedule by material",
+         "source" : "the stored table of the sample's 'Green Roof Materials': 36 rows",
+         "value" : "one for each thing and each material of its type's layers"
+      },
+      {
+         "group" : "files",
+         "name" : "columns of area, level and material schedules by number",
+         "source" : "the columns of the sample's schedules, which carry the original's own headings",
+         "value" : "material -1140355, category -1140362, elevation at top -1001598, sheet collection -1007421, scope box -1012201, story above -1007110, structural -1007112"
+      },
+      {
+         "group" : "files",
+         "name" : "curtain panel columns by number",
+         "source" : "the columns of the sample's 'Solar Panel Schedule'; its stored table shows 3' - 2\" x 6' - 4\", 582 SF, 29 pieces, the same as BIMCraft",
+         "value" : "width -1010301, height -1010300, area -1012805"
+      },
+      {
+         "group" : "files",
+         "name" : "varied twins of a family type",
+         "source" : "the sample's planting (117) and parking (18) tables, the same as BIMCraft",
+         "value" : "take name and values from the type they name"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "elevation base words",
+         "value" : "0 Project Base Point, 1 Survey Point"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "story above when none is named",
+         "value" : "Default"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "from room of a door",
+         "value" : "the room on the side away from the way the door faces, swapped where the file says so"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "box of entourage without a size",
+         "unit" : "in",
+         "value" : "18 x 12"
+      },
+      {
+         "group" : "files",
+         "name" : "material colour",
+         "source" : "the architectural sample's materials: the solar infill is 100, 100, 100",
+         "value" : "one number: red lowest, then green, then blue"
+      },
+      {
+         "group" : "files",
+         "name" : "display styles of a view",
+         "source" : "the original's published list for add-ins (RevitAPI.dll, DisplayStyle), evidence ev_72f1b2b28225cb131bbb845b06e46e3e32091d4e721bc84d64ad9408252e8ad4",
+         "value" : "1 wireframe, 2 hidden line, 3 shaded, 4 shaded with edges, 5 rendering, 6 realistic, 7 consistent colours, 8 realistic with edges, 9 textures"
+      },
+      {
+         "group" : "files",
+         "name" : "types of area",
+         "source" : "the original's words (en-US/RevitRes.dll) and the names of the sample's areas",
+         "value" : "0 gross building, 1 and 3 exterior, 2 building common, 4 floor, 5 major vertical penetration, 6 office, 7 store"
+      },
+      {
+         "group" : "files",
+         "name" : "worked-out column, adding and dividing",
+         "source" : "the sample's occupancy schedules; the results equal its stored tables",
+         "value" : "1 adds, 4 divides"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "worked-out column, subtracting and multiplying",
+         "value" : "2 subtracts, 3 multiplies"
+      },
+      {
+         "group" : "files",
+         "name" : "worked-out column, rounding up and down",
+         "source" : "the sample's occupancy schedules: 51.9 shows 52, 15.36 shows 15",
+         "value" : "19 up, 20 down"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "worked-out column, plain rounding",
+         "value" : "18"
+      },
+      {
+         "group" : "files",
+         "name" : "line of a flexible duct",
+         "source" : "the 31 flexible ducts of the services sample; the ends and length of one were checked against its record",
+         "value" : "smooth cubic through points with directions"
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "pieces of a flexible duct between two points",
+         "value" : 6
+      },
+      {
+         "estimated" : true,
+         "group" : "files",
+         "name" : "see-through from which a material is drawn as glass",
+         "value" : 0.55
+      },
+      {
+         "estimated" : true,
+         "group" : "analysis",
+         "name" : "walking speed of a path of travel",
+         "unit" : "ft/s",
+         "value" : 4.4
+      },
+      {
+         "estimated" : true,
+         "group" : "structure",
+         "name" : "beam system spacing to begin with",
+         "unit" : "mm",
+         "value" : 1800
+      },
+      {
+         "estimated" : true,
+         "group" : "editing",
+         "name" : "joint of a split with gap to begin with",
+         "unit" : "mm",
+         "value" : 25
+      },
+      {
+         "estimated" : true,
+         "group" : "systems",
+         "name" : "parallel runs spacing to begin with",
+         "unit" : "mm",
+         "value" : 300
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "scale of a callout",
+         "value" : "twice the size of its drawing"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "line weights to start with",
+         "value" : "1 0.10; 2 0.18; 3 0.25; 4 0.35; 5 0.50; 6 0.70; 7 1.00; 8 1.40; 9 2.00; 10 2.80; 11 4.00; 12 5.00; 13 6.00; 14 7.00; 15 8.00; 16 10.00"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "line styles to start with",
+         "value" : "Thin Lines 1 0,0,0 Solid; Medium Lines 3 0,0,0 Solid; Wide Lines 6 0,0,0 Solid; Hidden 2 0,0,0 Dash; Centre 1 0,0,0 Centre; Demolished 2 180,40,40 Dash; Overhead 1 0,0,0 Overhead"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "line patterns to start with",
+         "value" : "Solid; Dash 4 2; Centre 12 3 2 3; Overhead 6 3; Dot 0.5 1.5; Dash dot dot 8 2 1 2 1 2"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "fill patterns to start with",
+         "value" : "Diagonal up 2 45 No 0,0,0; Diagonal down 2 135 No 0,0,0; Crosshatch 2.5 45 Yes 0,0,0; Vertical 2 90 No 0,0,0; Earth 1.2 30 Yes 110,80,50; Grid 5 0 Yes 120,120,120"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "material assets to start with",
+         "value" : "Concrete 170,170,168 2400 1.75 180 300; Reinforced concrete 165,165,163 2500 2.0 320 370; Brick 178,92,70 1800 0.72 420 390; Brick and block 185,110,85 1600 0.6 380 300; Concrete block 175,175,172 1400 0.5 220 190; Gypsum board on studs 238,236,230 300 0.12 260 110; Timber 186,140,92 500 0.13 650 130; Steel 140,148,158 7850 50 14000 12200; Glass 150,200,230 2500 1.0 3200 3600; Galvanised steel 150,156,164 7850 50 16000 20000; Copper 184,115,60 8960 390 75000 36000; Plaster 240,238,232 1200 0.5 300 140; Insulation 245,225,120 30 0.035 150 60"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "halftone / underlay: Halftone brightness",
+         "unit" : "%",
+         "value" : 50
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "callout tags: Head radius",
+         "unit" : "mm",
+         "value" : 6
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "callout tags: Corner radius",
+         "unit" : "mm",
+         "value" : 3
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "elevation tags: Body radius",
+         "unit" : "mm",
+         "value" : 6.35
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "section tags: Head radius",
+         "unit" : "mm",
+         "value" : 4
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "temporary dimensions: Show for the selected element",
+         "value" : "Yes"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "temporary dimensions: Measure walls from",
+         "value" : "Faces"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "temporary dimensions: Text size",
+         "unit" : "points",
+         "value" : 12
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "detail level table to start with",
+         "value" : "Fine 10; Medium 50; Coarse 100000"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "keynotes by type to start with",
+         "value" : "Brick 04.1; Concrete 03.1; Steel 05.1; Timber 06.1"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "dimension types to start with",
+         "value" : "Diagonal 2.5 mm 2.5 Diagonal; Arrow 2.5 mm 2.5 Arrow; Dot 2.5 mm 2.5 Dot"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "loaded tags and symbols to start with",
+         "value" : "Doors 2.5; Windows 2.5; Rooms 2.5; Walls 2.5; Everything else 2.5"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "title block: Margin",
+         "unit" : "mm",
+         "value" : 10
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "title block: Title strip width",
+         "unit" : "mm",
+         "value" : 110
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "site settings: Contour interval",
+         "unit" : "mm",
+         "value" : 500
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "load cases to start with",
+         "value" : "Dead Permanent 1; Live Variable 0; Snow Variable 0; Wind Variable 0; Earthquake Accidental 0"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "load combinations to start with",
+         "value" : "Strength 1 1.35 1.5 0.75 0 0; Strength 2 1.35 1.05 0.75 1.5 0; Service 1 1 0.5 0 0"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "structural settings: Steel strength",
+         "unit" : "N/mm²",
+         "value" : 235
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "structural settings: Steel stiffness",
+         "unit" : "N/mm²",
+         "value" : 210000
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "structural settings: Largest deflection, span /",
+         "value" : 300
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "structural settings: Join members closer than",
+         "unit" : "mm",
+         "value" : 300
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "reinforcement settings: Bar strength",
+         "unit" : "N/mm²",
+         "value" : 500
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "reinforcement settings: Lap length, times the diameter",
+         "value" : 50
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "reinforcement settings: Stock length",
+         "unit" : "mm",
+         "value" : 12000
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "reinforcement settings: Bar weight",
+         "unit" : "kg/m³",
+         "value" : 7850
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "rebar cover to start with",
+         "value" : "Usual cover 40; Inside, dry 25; Foundations 75"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "connection settings: Bolt size",
+         "unit" : "mm",
+         "value" : 20
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "connection settings: Plate thickness",
+         "unit" : "mm",
+         "value" : 12
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Air density",
+         "unit" : "kg/m³",
+         "value" : 1.2
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Duct roughness",
+         "unit" : "mm",
+         "value" : 0.09
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Duct friction",
+         "unit" : "Pa/m",
+         "value" : 0.8
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Pipe roughness",
+         "unit" : "mm",
+         "value" : 0.0015
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Water velocity, at most",
+         "unit" : "m/s",
+         "value" : 1.5
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "mechanical settings: Duct velocity, at most",
+         "unit" : "m/s",
+         "value" : 6
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "electrical settings: Voltage",
+         "unit" : "V",
+         "value" : 230
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "electrical settings: Breaker",
+         "unit" : "A",
+         "value" : 16
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "electrical settings: Circuit load, at most",
+         "unit" : "%",
+         "value" : 80
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "electrical settings: Ways in a panel",
+         "value" : 24
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "load classifications to start with",
+         "value" : "Lighting Lighting Fixtures 60; Receptacles Electrical Fixtures 180; Motors Mechanical Equipment 1500; Heating Plumbing Fixtures 0"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "demand factors to start with",
+         "value" : "Lighting 100; Receptacles 50; Motors 80; Heating 100"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Winter outside",
+         "unit" : "°C",
+         "value" : -10
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Summer outside",
+         "unit" : "°C",
+         "value" : 32
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Inside, heating",
+         "unit" : "°C",
+         "value" : 21
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Inside, cooling",
+         "unit" : "°C",
+         "value" : 24
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Outside air",
+         "unit" : "changes an hour",
+         "value" : 0.5
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Wall U-value",
+         "unit" : "W/m²K",
+         "value" : 0.35
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Roof U-value",
+         "unit" : "W/m²K",
+         "value" : 0.25
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Floor U-value",
+         "unit" : "W/m²K",
+         "value" : 0.3
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Window U-value",
+         "unit" : "W/m²K",
+         "value" : 1.6
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Window solar share",
+         "value" : 0.5
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Heating degree days",
+         "value" : 3100
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Cooling degree days",
+         "value" : 400
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Energy price per kWh",
+         "value" : 0.25
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "energy settings: Carbon of energy",
+         "unit" : "kg/kWh",
+         "value" : 0.3
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "building and space types to start with",
+         "value" : "Office 10 9 12; Meeting 40 10 8; Classroom 35 10 6; Dwelling 4 5 5; Shop 20 14 6; Corridor 0 5 0; Storage 1 5 0"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "area and volume computations: Room height",
+         "unit" : "Level above/Own height",
+         "value" : "Level above"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "area and volume computations: Round areas to",
+         "unit" : "m² or SF",
+         "value" : 0.01
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "analysis display styles to start with",
+         "value" : "Coloured surface, fine 300; Coloured surface, coarse 1000"
+      },
+      {
+         "estimated" : true,
+         "group" : "tool settings",
+         "name" : "property line data to start with",
+         "value" : "30 90; 20 0; 30 270; 20 180"
+      },
+      {
+         "estimated" : true,
+         "group" : "energy",
+         "name" : "heat a person gives off",
+         "unit" : "W",
+         "value" : 130
+      },
+      {
+         "estimated" : true,
+         "group" : "energy",
+         "name" : "heat a cubic metre of air carries",
+         "unit" : "Wh per degree",
+         "value" : 0.33
+      },
+      {
+         "estimated" : true,
+         "group" : "energy",
+         "name" : "strongest sun on glass: sunny side, side, away",
+         "unit" : "W/m²",
+         "value" : "400; 550; 120"
+      },
+      {
+         "estimated" : true,
+         "group" : "linked files",
+         "name" : "points kept of a point cloud",
+         "value" : 60000
+      },
+      {
+         "estimated" : true,
+         "group" : "linked files",
+         "name" : "points kept of ground from a file",
+         "value" : 2000
+      },
+      {
+         "estimated" : true,
+         "group" : "linked files",
+         "name" : "lines kept of a drawing",
+         "value" : 25000
+      },
+      {
+         "estimated" : true,
+         "group" : "linked files",
+         "name" : "distance from which a linked file is moved to the middle",
+         "unit" : "ft",
+         "value" : 20000
+      },
+      {
+         "estimated" : true,
+         "group" : "teamwork",
+         "name" : "numbers each person may give in a shared project",
+         "value" : 1000000000
+      },
+      {
+         "estimated" : true,
+         "group" : "teamwork",
+         "name" : "earlier states of a central project kept",
+         "value" : 40
+      },
+      {
+         "estimated" : true,
+         "group" : "teamwork",
+         "name" : "safety copies kept beside a project",
+         "value" : 10
+      },
+      {
+         "estimated" : true,
+         "group" : "teamwork",
+         "name" : "a lock left behind counts as gone after",
+         "unit" : "s",
+         "value" : 120
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "most steps of a script",
+         "value" : 300000
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "most things one script makes",
+         "value" : 20000
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "longest time for a study",
+         "unit" : "s",
+         "value" : 20
+      },
+      {
+         "estimated" : true,
+         "group" : "numbering",
+         "name" : "depth of a row when numbering in reading order",
+         "unit" : "mm",
+         "value" : 2000
+      },
+      {
+         "estimated" : true,
+         "group" : "finishes",
+         "name" : "room finishes to start with: walls, floor, ceiling, height",
+         "unit" : "mm",
+         "value" : "15; 20; 12; 2600"
+      },
+      {
+         "estimated" : true,
+         "group" : "colours",
+         "name" : "dark canvas",
+         "value" : "#212830"
+      }
+   ],
+   "version" : 1
 }

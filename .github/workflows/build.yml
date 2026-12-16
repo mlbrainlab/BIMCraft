@@ -1,0 +1,72 @@
+name: Build for macOS and Linux
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "build-macos.sh"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS (Apple silicon and Intel)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app
+        run: sh build-macos.sh --universal
+      - name: Pack it (keeps the app's signature and permissions)
+        run: ditto -c -k --keepParent dist/BIMCraft.app BIMCraft-macOS.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BIMCraft-macOS
+          path: BIMCraft-macOS.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux (64-bit Intel and AMD)
+    # an older system on purpose: the program then also starts on newer ones
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the window and graphics libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libgl1-mesa-dev libx11-6 libxcursor1 libxi6 libxrandr2 xvfb libgl1-mesa-dri libegl1
+      - name: Build the program
+        run: cargo build --release --locked
+      - name: Pack it
+        run: |
+          mkdir -p dist/BIMCraft
+          cp target/release/bimcraft assets/bimcraft.png README.md dist/BIMCraft/
+          tar -czf BIMCraft-Linux-x86_64.tar.gz -C dist BIMCraft
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BIMCraft-Linux
+          path: BIMCraft-Linux-x86_64.tar.gz
+          if-no-files-found: error
+      - name: Start it once and take a picture
+        run: |
+          timeout 180 xvfb-run -a -s "-screen 0 1600x900x24" target/release/bimcraft --screenshot linux.png
+          test -s linux.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: picture-of-the-Linux-version
+          path: linux.png
+      - name: Run the tests
+        run: cargo test --locked

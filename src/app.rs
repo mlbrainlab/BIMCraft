@@ -26,6 +26,10 @@ pub enum Tool {
     Align,
     Measure,
     Match,
+    /// the tools of `more.rs`
+    More(crate::more::Extra),
+    /// a tool of `steps.rs`, by its place in the list
+    Step(usize),
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +62,10 @@ pub enum Dlg {
     Discard(u8),
     /// What was read from one of the original program's files.
     Original,
+    /// a window of `more.rs`, by its title
+    More(&'static str),
+    /// a window of the added tools, by its title
+    Kit(&'static str),
 }
 
 pub enum Drag {
@@ -132,6 +140,8 @@ pub struct App {
     pub canvas_rect: egui::Rect,
     pub img_export: Option<PathBuf>,
     pub last_edit: f64,
+    /// a command to give once the window is there
+    pub first: Option<String>,
     pub text_buf: String,
     pub sched_kind: Kind,
     pub type_kind: Kind,
@@ -146,6 +156,12 @@ pub struct App {
     pub orig_png: Option<Vec<u8>>,
     pub orig_tex: Option<egui::TextureHandle>,
     pub hover_text: String,
+    /// what the tools of `more.rs` remember
+    pub more: crate::more::MoreState,
+    /// the tool of `steps.rs` in use
+    pub step: crate::steps::StepState,
+    /// what the windows of the added tools remember
+    pub kit: crate::panels::KitState,
 }
 
 pub fn mirror_pt(p: P2, a: P2, b: P2) -> P2 {
@@ -194,7 +210,21 @@ fn clean_file_name(s: &str) -> String {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, shot: Option<PathBuf>, start_view: Option<String>, start_tab: Option<String>) -> App {
         crate::ui::apply_theme(&cc.egui_ctx);
-        let doc = Doc::sample();
+        let mut app = App::with(Doc::sample(), shot);
+        app.kit.opts = crate::panels::Opts::load();
+        if let Some(name) = start_view {
+            app.show_view_named(&name);
+        }
+        if let Some(name) = start_tab {
+            if let Some(i) = crate::catalog::TABS.iter().position(|t| t.name.eq_ignore_ascii_case(&name)) {
+                app.tab = i;
+            }
+        }
+        app
+    }
+
+    /// The program's state around a project, before any window is drawn.
+    pub fn with(doc: Doc, shot: Option<PathBuf>) -> App {
         let mut app = App {
             doc,
             undo: vec![],
@@ -248,6 +278,7 @@ impl App {
             canvas_rect: egui::Rect::NOTHING,
             img_export: None,
             last_edit: -10.0,
+            first: None,
             text_buf: String::new(),
             sched_kind: Kind::Door,
             type_kind: Kind::Wall,
@@ -261,16 +292,11 @@ impl App {
             orig_png: None,
             orig_tex: None,
             hover_text: String::new(),
+            more: Default::default(),
+            step: Default::default(),
+            kit: Default::default(),
         };
         app.open_defaults();
-        if let Some(name) = start_view {
-            app.show_view_named(&name);
-        }
-        if let Some(name) = start_tab {
-            if let Some(i) = crate::catalog::TABS.iter().position(|t| t.name.eq_ignore_ascii_case(&name)) {
-                app.tab = i;
-            }
-        }
         app
     }
 
@@ -293,6 +319,11 @@ impl App {
             if let Some(v) = self.doc.views.first() {
                 self.open.push(v.id);
             }
+        }
+        let first = self.doc.start_view;
+        if self.doc.view(first).is_some() {
+            self.open.retain(|i| *i != first);
+            self.open.insert(0, first);
         }
         self.active = self.open.first().copied().unwrap_or(0);
     }
@@ -334,7 +365,8 @@ impl App {
     /// For panels that edit the model directly: remember the state before, and file an undo step if it changed.
     pub fn track_end(&mut self, before: Doc, now: f64) {
         if before != self.doc {
-            if now - self.last_edit > 0.7 {
+            // (a window that keeps its own step, or after which steps back make no sense, has seen to it)
+            if now - self.last_edit > 0.7 && self.undo.last() != Some(&before) {
                 self.undo.push(before);
                 if self.undo.len() > 80 {
                     self.undo.remove(0);
@@ -510,10 +542,14 @@ impl App {
             Tool::Align => "Align: click the line to align to, then the edge that should move onto it.".into(),
             Tool::Measure => "Measure: click two points.".into(),
             Tool::Match => "Match Type: click the element to copy the type from, then the ones to change.".into(),
+            Tool::More(t) => t.prompt(need_sel, self.align_ref.is_none()).into(),
+            Tool::Step(i) => self.step_prompt(i),
         }
     }
     pub fn escape(&mut self) {
-        if !self.pts.is_empty() || !self.typed.is_empty() || self.pick1.is_some() || self.align_ref.is_some() {
+        if !self.pts.is_empty() || !self.typed.is_empty() || self.pick1.is_some() || self.align_ref.is_some() || self.step.stage > 0 {
+            self.step.stage = 0;
+            self.step.got = Default::default();
             self.pts.clear();
             self.typed.clear();
             self.pick1 = None;
@@ -552,18 +588,27 @@ impl App {
                 self.finish_poly(k);
             }
         }
+        if self.tool == Tool::More(crate::more::Extra::BeamSystem) && self.pts.len() >= 3 {
+            self.finish_beams();
+        }
+        if let Tool::Step(i) = self.tool {
+            self.step_enter(i);
+        }
     }
 
     // ---------- changing elements ----------
     pub fn xform(&mut self, ids: &[Id], xf: Xf, v: &View, stretch: bool) {
         let set: HashSet<Id> = ids.iter().copied().collect();
+        // trims, bars, plates, parts and openings go along with what they sit on
+        let riders: Vec<Id> = self.doc.elems.iter().filter(|e| !set.contains(&e.id) && !e.kind.is_anno() && e.kind.geo() != Geo::Hosted && e.host.map(|h| set.contains(&h) && self.doc.get(h).map(|h| !h.pinned).unwrap_or(false)).unwrap_or(false)).map(|e| e.id).collect();
+        let ids: Vec<Id> = ids.iter().copied().chain(riders).collect();
         let f = |p: P2| match xf {
             Xf::Move(d) => p + d,
             Xf::Rot(c, a) => p.rot_about(c, a),
             Xf::Mirror(a, b) => mirror_pt(p, a, b),
         };
         let mut old_ends: Vec<(Id, P2)> = vec![];
-        for id in ids {
+        for id in &ids {
             if let Some(i) = self.doc.elems.iter().position(|e| e.id == *id) {
                 let e = self.doc.elems[i].clone();
                 if e.pinned {
@@ -592,6 +637,13 @@ impl App {
                     }
                     for p in &mut n.pts {
                         *p = f(*p);
+                    }
+                    for p in n.cuts.iter_mut().flat_map(|c| c.pts.iter_mut()) {
+                        *p = f(*p);
+                    }
+                    for p in &mut n.p3 {
+                        let q = f(p2(p[0], p[1]));
+                        (p[0], p[1]) = (q.x, q.y);
                     }
                     match xf {
                         Xf::Rot(_, a) => n.rot += a,
@@ -657,7 +709,7 @@ impl App {
     /// Copies elements (and the doors and windows they carry); returns the new ids.
     pub fn duplicate(&mut self, ids: &[Id]) -> Vec<Id> {
         let mut src: Vec<Element> = self.doc.elems.iter().filter(|e| ids.contains(&e.id)).cloned().collect();
-        let kids: Vec<Element> = self.doc.elems.iter().filter(|e| e.kind.geo() == Geo::Hosted && e.host.map(|h| ids.contains(&h)).unwrap_or(false) && !ids.contains(&e.id)).cloned().collect();
+        let kids: Vec<Element> = self.doc.elems.iter().filter(|e| (e.kind.geo() == Geo::Hosted || (!e.kind.is_anno() && crate::kit::KIT_KINDS.contains(&e.kind))) && e.host.map(|h| ids.contains(&h)).unwrap_or(false) && !ids.contains(&e.id)).cloned().collect();
         src.extend(kids);
         let mut out = self.insert_copies(src, None);
         let grids: Vec<Grid> = self.doc.grids.iter().filter(|g| ids.contains(&g.id)).cloned().collect();
@@ -675,8 +727,13 @@ impl App {
             map.insert(e.id, self.doc.new_id());
         }
         let mut out = vec![];
+        // a copied group is a group of its own
+        let mut groups: HashMap<Id, Id> = HashMap::new();
         for mut e in src {
             e.id = map[&e.id];
+            if e.group != 0 {
+                e.group = *groups.entry(e.group).or_insert_with(|| self.doc.new_id());
+            }
             if let Some(h) = e.host {
                 if let Some(n) = map.get(&h) {
                     e.host = Some(*n);
@@ -856,6 +913,9 @@ impl App {
             }
             return;
         }
+        if self.more_cmd(id) || self.kit_cmd(id, ctx) {
+            return;
+        }
         let v = self.av();
         match id {
             "undo" => self.do_undo(),
@@ -869,6 +929,10 @@ impl App {
             "export_dxf" => self.export("dxf", ctx),
             "export_svg" => self.export("svg", ctx),
             "export_obj" => self.export("obj", ctx),
+            "export_pdf" => self.export("pdf", ctx),
+            "export_sheets" => self.export("sheets", ctx),
+            "export_stl" => self.export("stl", ctx),
+            "export_ifc" => self.export("ifc", ctx),
             "export_csv" => self.export("csv", ctx),
             "export_png" => self.export("png", ctx),
             "import_dxf" => self.import_dxf(),
@@ -1200,6 +1264,7 @@ impl App {
     }
     pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
         self.doc = doc;
+        self.last_edit = f64::INFINITY;
         self.undo.clear();
         self.redo.clear();
         self.sel.clear();
@@ -1277,7 +1342,8 @@ impl App {
             return;
         }
         match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Doc>(&s).map_err(|e| e.to_string())) {
-            Ok(doc) if !doc.views.is_empty() && !doc.levels.is_empty() => {
+            Ok(mut doc) if !doc.views.is_empty() && !doc.levels.is_empty() => {
+                crate::links::beside(&mut doc, &path);
                 self.load_doc(doc, Some(path.clone()));
                 self.status = format!("Opened {}", path.display());
             }
@@ -1316,7 +1382,22 @@ impl App {
             self.status = "Open a schedule first, then export it as a table.".into();
             return;
         }
+        let sheets: Vec<View> = if what == "sheets" {
+            let mut s: Vec<View> = self.doc.views.iter().filter(|x| x.kind == ViewKind::Sheet).cloned().collect();
+            s.sort_by(|a, b| natural_cmp(&a.sheet_no, &b.sheet_no));
+            s
+        } else {
+            vec![]
+        };
+        if what == "sheets" && sheets.is_empty() {
+            self.status = "This project has no sheets yet. Add one with Sheet on the View tab.".into();
+            return;
+        }
         let (ext, label, base) = match what {
+            "pdf" => ("pdf", "PDF document", v.name.clone()),
+            "sheets" => ("pdf", "PDF document", format!("{} sheets", self.doc.info.name)),
+            "stl" => ("stl", "STL 3D model", self.doc.info.name.clone()),
+            "ifc" => ("ifc", "IFC building model", self.doc.info.name.clone()),
             "dxf" => ("dxf", "DXF drawing", v.name.clone()),
             "svg" => ("svg", "SVG drawing", v.name.clone()),
             "obj" => ("obj", "OBJ 3D model", self.doc.info.name.clone()),
@@ -1325,13 +1406,17 @@ impl App {
         };
         let Some(path) = rfd::FileDialog::new().add_filter(label, &[ext]).set_file_name(format!("{}.{}", clean_file_name(&base), ext)).save_file() else { return };
         let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
-        let data = match what {
-            "dxf" => export::dxf(&view_prims(&self.doc, &v, &hide), self.doc.units),
-            "svg" => export::svg(&view_prims(&self.doc, &v, &hide), self.doc.units),
-            "obj" => export::obj(&self.doc),
+        let data: Vec<u8> = match what {
+            "dxf" => export::dxf(&view_prims(&self.doc, &v, &hide), self.doc.units).into_bytes(),
+            "svg" => export::svg(&view_prims(&self.doc, &v, &hide), self.doc.units).into_bytes(),
+            "obj" => export::obj(&self.doc).into_bytes(),
+            "pdf" => crate::files_out::pdf(&self.doc, &[v.clone()], &self.hides),
+            "sheets" => crate::files_out::pdf(&self.doc, &sheets, &self.hides),
+            "stl" => crate::files_out::stl(&self.doc),
+            "ifc" => crate::files_out::ifc(&self.doc).into_bytes(),
             "csv" => {
                 let (h, r) = self.doc.schedule(&v);
-                export::csv(&h, &r)
+                export::csv(&h, &r).into_bytes()
             }
             _ => {
                 self.img_export = Some(path);
@@ -1504,6 +1589,13 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame += 1;
         self.fix_views();
+        if self.frame == 8 {
+            if let Some(id) = self.first.take() {
+                self.cmd(&id, ctx);
+            }
+        }
+        self.look_tick(ctx);
+        self.team_tick(ctx.input(|i| i.time));
         self.shots(ctx);
         self.keys(ctx);
         self.top_bars(ctx);
