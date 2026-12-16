@@ -1,4 +1,4 @@
-name: Build for macOS and Linux
+name: Build for Windows, macOS and Linux
 
 on:
   workflow_dispatch:
@@ -21,12 +21,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # the program brings Microsoft's C library along, so nothing else has to be installed
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the program
+        run: cargo build --release --locked
+      - name: Pack it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist/BIMCraft | Out-Null
+          Copy-Item target/release/bimcraft.exe, README.md dist/BIMCraft
+          Compress-Archive -Path dist/BIMCraft -DestinationPath BIMCraft-Windows.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BIMCraft-Windows
+          path: BIMCraft-Windows.zip
+          if-no-files-found: error
+      - name: Start it once and take a picture
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $p = Start-Process target/release/bimcraft.exe -ArgumentList '--screenshot', 'windows.png' -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'It did not finish in three minutes.' }
+          if (-not (Test-Path windows.png)) { throw 'It made no picture.' }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: picture-of-the-Windows-version
+          path: windows.png
+
   macos:
     name: macOS (Apple silicon and Intel)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+      - name: What this Mac has
+        run: |
+          sw_vers
+          xcode-select -p
+          xcrun --show-sdk-version
+          rustc -V
       - name: Build the app
         run: sh build-macos.sh --universal
       - name: Pack it (keeps the app's signature and permissions)
@@ -70,3 +110,67 @@ jobs:
           path: linux.png
       - name: Run the tests
         run: cargo test --locked
+
+  # Publishes the Windows version once for every version number in Cargo.toml.
+  release:
+    name: Release for Windows
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: BIMCraft-Windows
+      - name: Publish it
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "$version is published already. Raise the version in Cargo.toml to publish a new one."
+            exit 0
+          fi
+          cat > notes.md <<'EOF'
+          BIMCraft for Windows (64-bit). Unpack the zip file and start `bimcraft.exe`; nothing has to be installed.
+
+          The program is not signed, so Windows may warn the first time it starts.
+
+          BIMCraft opens Revit files but cannot save them. The README lists what else is missing.
+          EOF
+          gh release create "$version" BIMCraft-Windows.zip --target "$GITHUB_SHA" --title "BIMCraft $version for Windows" --notes-file notes.md
+
+  # Writes how each part went to the branch "build-report", with the end of the log of what failed.
+  report:
+    name: Report
+    needs: [windows, macos, linux, release]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Collect the results
+        run: |
+          mkdir report && cd report
+          api="repos/$GITHUB_REPOSITORY/actions"
+          echo "Build of $GITHUB_SHA" > report.txt
+          gh api "$api/runs/$GITHUB_RUN_ID/jobs?per_page=50" > ../jobs.json
+          jq -r '.jobs[] | select(.name != "Report") | "\(.name): \(.conclusion // .status)", (.steps[]? | "    \(.name): \(.conclusion // .status)")' ../jobs.json >> report.txt
+          for id in $(jq -r '.jobs[] | select(.conclusion == "failure") | .id' ../jobs.json); do
+            { echo; echo "===== log of job $id ====="; } >> report.txt
+            gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" --jq '.[].message' >> report.txt || true
+            gh api "$api/jobs/$id/logs" | tail -n 400 >> report.txt || echo "(it has no log)" >> report.txt
+          done
+      - name: Keep them in the branch build-report
+        run: |
+          cd report
+          git init -q -b build-report
+          git add report.txt
+          git -c user.name="BIMCraft builder" -c user.email="builder@bimcraft.invalid" commit -q -m "Report of the build of $GITHUB_SHA"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" build-report

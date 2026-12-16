@@ -84,13 +84,16 @@ You need [Rust](https://rustup.rs).
 | macOS | `sh build-macos.sh` | `dist/BIMCraft.app` |
 | Ubuntu | `sh build-ubuntu.sh` | `target/release/bimcraft` |
 
-GitHub also builds the macOS and Linux versions: open **Actions**, then **Build for macOS and
+GitHub builds all three versions: open **Actions**, then **Build for Windows, macOS and
 Linux**, choose the newest run and download them under **Artifacts**. The workflow runs when
-the source on `main` changes, or by hand with **Run workflow**.
+the source on `main` changes, or by hand with **Run workflow**. It also publishes the Windows
+version under **Releases**, once for each version number in `Cargo.toml`, and writes how the
+build went to the branch `build-report`.
 
 - The macOS app works on Apple silicon and Intel Macs. It is not signed by a registered
   developer, so macOS blocks it the first time; allow it in System Settings, Privacy &
   Security.
+- The Windows program is not signed either, so Windows may warn the first time.
 - The Linux program is built on Ubuntu 22.04 and needs that version or a newer one.
 
 BIMCraft has only been used by hand on Windows so far.

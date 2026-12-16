@@ -17,13 +17,13 @@ fi
 if [ "$1" = "--universal" ]; then
     # one program for both kinds of Mac (Apple silicon and Intel)
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
-    cargo build --release --target aarch64-apple-darwin
-    cargo build --release --target x86_64-apple-darwin
+    cargo build --release --locked --target aarch64-apple-darwin
+    cargo build --release --locked --target x86_64-apple-darwin
     mkdir -p target/universal
     lipo -create -output target/universal/bimcraft target/aarch64-apple-darwin/release/bimcraft target/x86_64-apple-darwin/release/bimcraft
     PROGRAM="target/universal/bimcraft"
 else
-    cargo build --release
+    cargo build --release --locked
     PROGRAM="target/release/bimcraft"
 fi
 
