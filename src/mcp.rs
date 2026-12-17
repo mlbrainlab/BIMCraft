@@ -17,7 +17,7 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 /// have to be asked).
 const LINE_MOST: u64 = 4 << 20;
 const WAIT: Duration = Duration::from_secs(15 * 60);
-const GUIDE: &str = "BIMCraft is a building design program. Begin with project_summary. All lengths are millimetres with x to the east and y to the north. Look before you change: check_space shows what is in the way, dry_run shows what a change would do, try_start opens a copy for longer work, render_view shows the result as a picture. A change may have to be allowed by the person, so group what belongs together into one request.";
+const GUIDE: &str = "BIMCraft is a building design program. Begin with project_summary. All lengths are millimetres with x to the east and y to the north. Look before you change: check_space shows what is in the way, dry_run shows what a change would do, try_start opens a copy for longer work, render_view shows the result as a picture. Whatever has no tool of its own is done with list_buttons and press_button. A change may have to be allowed by the person, so group what belongs together into one request.";
 
 /// Answers one message; nothing for those that want no answer.
 pub fn reply(m: &Value, ask: &mut dyn FnMut(&str, &Value) -> Result<Answer, String>) -> Option<Value> {
@@ -36,7 +36,7 @@ pub fn reply(m: &Value, ask: &mut dyn FnMut(&str, &Value) -> Result<Answer, Stri
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": agent::tools().iter().map(|t| json!({"name": t.name, "description": format!("{}: {}", t.group, t.about), "inputSchema": t.schema,
-            "annotations": {"readOnlyHint": !t.changes && !matches!(t.name, "try_keep" | "undo_last" | "save_project"), "destructiveHint": matches!(t.name, "delete_elements" | "run_script" | "run_javascript" | "try_keep" | "undo_last"), "openWorldHint": false}})).collect::<Vec<_>>()})),
+            "annotations": {"readOnlyHint": !t.changes && !matches!(t.name, "try_keep" | "undo_last" | "save_project"), "destructiveHint": matches!(t.name, "delete_elements" | "run_script" | "run_javascript" | "press_button" | "try_keep" | "undo_last"), "openWorldHint": false}})).collect::<Vec<_>>()})),
         "tools/call" => match p["name"].as_str() {
             Some(n) if agent::tools().iter().any(|t| t.name == n) => Ok(match ask(n, p.get("arguments").unwrap_or(&Value::Null)) {
                 Ok(a) => {

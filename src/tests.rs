@@ -540,7 +540,7 @@ fn every_view_draws_and_exports() {
     }
     assert!(export::obj(&d).lines().filter(|l| l.starts_with("f ")).count() > 100);
     let roof = d.elems.iter().find(|e| e.kind == Kind::Roof).unwrap();
-    assert_eq!(roof_parts(roof).len(), 4);
+    assert_eq!(crate::roof::parts(roof).len(), 4);
     let back = export::import_dxf("0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1000\n21\n0\n0\nEOF\n", UnitSys::Metric);
     assert_eq!(back.len(), 1);
     assert!((back[0].1.x - mm(1000.0)).abs() < 1e-9);
@@ -556,6 +556,58 @@ fn schedules_and_save_round_trip() {
     let text = serde_json::to_string(&d).unwrap();
     let back: Doc = serde_json::from_str(&text).unwrap();
     assert!(back == d);
+}
+
+/// The sizes of a project of feet and inches are the customary ones, and so are their names.
+#[test]
+fn types_have_sizes_in_feet_and_inches() {
+    for (metric, feet) in [
+        ("Single Door 900 x 2100", "Single Door 3'-0\" x 7'-0\""),
+        ("Generic Floor 300 mm", "Generic Floor 12\""),
+        ("Person 1750 mm", "Person 5'-6\""),
+        ("Glass 6 mm", "Glass 1/4\""),
+        ("Level 2", "Level 2"),
+        ("Type 4 x 2", "Type 4 x 2"),
+        ("No number", "No number"),
+    ] {
+        assert_eq!(name_in_feet(metric), feet);
+    }
+    let (m, i) = (Doc::new(UnitSys::Metric), Doc::new(UnitSys::Imperial));
+    assert_eq!(m.types.len(), i.types.len());
+    let mut names = std::collections::BTreeSet::new();
+    for t in &i.types {
+        assert!(!t.name.contains(" mm"), "{}", t.name);
+        assert!(names.insert((t.kind.label(), t.name.clone())), "{} is there twice", t.name);
+    }
+    for (a, b) in m.types.iter().zip(&i.types) {
+        assert!(a.w == 0.0 && b.w == 0.0 || (b.w / a.w - 1.0).abs() < 0.35, "{} {} and {} {}", a.name, a.w, b.name, b.w);
+    }
+    // the metric name still finds the type
+    assert!(i.find_type(Kind::Door, "Single Door 900 x 2100").is_some() && i.find_type(Kind::Door, "Single Door 901 x 2100x").is_none());
+}
+
+/// Closing the window with changes that are not saved asks first.
+#[test]
+fn closing_asks_to_save() {
+    use crate::app::{App, Dlg, LEAVE};
+    use eframe::egui::{Context, RawInput, ViewportCommand, ViewportEvent, ViewportId};
+    let ctx = Context::default();
+    let close = |app: &mut App| {
+        let mut raw = RawInput::default();
+        raw.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
+        let o = ctx.run(raw, |ctx| app.closing(ctx));
+        o.viewport_output.into_values().flat_map(|v| v.commands).any(|c| matches!(c, ViewportCommand::CancelClose))
+    };
+    let mut app = App::with(Doc::sample(), None);
+    assert!(!close(&mut app) && app.dlg == Dlg::None);
+    app.dirty = true;
+    assert!(close(&mut app) && app.dlg == Dlg::Discard(LEAVE) && !app.kit.leave);
+    // without being asked to close nothing happens; "Don't Save" lets it go
+    app.dlg = Dlg::None;
+    let _ = ctx.run(RawInput::default(), |ctx| app.closing(ctx));
+    assert!(app.dlg == Dlg::None);
+    app.run_file_action(LEAVE);
+    assert!(app.kit.leave && !close(&mut app));
 }
 
 #[test]

@@ -138,7 +138,15 @@ jobs:
 
           The program is not signed, so Windows may warn the first time it starts.
 
-          BIMCraft opens Revit files but cannot save them. The README lists what else is missing.
+          New in this version:
+
+          - Roofs over any outline with hips, valleys and gable ends; stairs that turn, with landings or winders.
+          - Dimensions can be locked or kept evenly spaced, and measure round things.
+          - Components can hold other components and have their own symbol on plans.
+          - Scripts in JavaScript and TypeScript, and AI assistants that can work in the project and press its buttons.
+          - Some changes can be saved into a copy of a Revit file: names, numbers, room details, notes, view settings and things that were moved. Please check the result. Everything else is listed as not written.
+
+          The README lists what is still missing.
           EOF
           gh release create "$version" BIMCraft-Windows.zip --target "$GITHUB_SHA" --title "BIMCraft $version for Windows" --notes-file notes.md
 

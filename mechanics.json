@@ -2400,6 +2400,76 @@
          "name" : "length of a corner that resizes both ways",
          "unit" : "px",
          "value" : 14
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "thickness of the steps of a turning stair",
+         "unit" : "mm",
+         "value" : 250
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "sharpest turn of a stair",
+         "unit" : "rad",
+         "value" : 2.4
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "families inside one another, at most",
+         "unit" : "",
+         "value" : 6
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "points of an arc in a plan symbol, one every",
+         "unit" : "degrees",
+         "value" : 7.5
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "how far an assistant's click reaches",
+         "unit" : "mm",
+         "value" : 9
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "steps in one request for a button, at most",
+         "unit" : "",
+         "value" : 300
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "controls told about a window, at most",
+         "unit" : "",
+         "value" : 400
+      },
+      {
+         "estimated" : true,
+         "group" : "units",
+         "name" : "step of customary sizes above 1200 mm",
+         "unit" : "in",
+         "value" : 6
+      },
+      {
+         "estimated" : true,
+         "group" : "units",
+         "name" : "step of customary sizes from 600 to 1200 mm",
+         "unit" : "in",
+         "value" : 2
+      },
+      {
+         "estimated" : true,
+         "group" : "units",
+         "name" : "step of customary sizes from 150 to 600 mm",
+         "unit" : "in",
+         "value" : 1
       }
    ],
    "version" : 1

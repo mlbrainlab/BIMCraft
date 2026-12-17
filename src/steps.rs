@@ -223,7 +223,7 @@ impl App {
     /// Makes sure a type exists (sizes in millimetres).
     pub fn need_type(&mut self, kind: Kind, name: &str, w: f64, h: f64, d: f64, material: &str) {
         if self.doc.find_type(kind, name).is_none() {
-            self.doc.types.push(ElemType { kind, name: name.into(), w: mm(w), h: mm(h), d: mm(d), material: material.into() });
+            self.doc.add_type(kind, name, w, h, d, material);
         }
     }
 
@@ -293,6 +293,13 @@ impl App {
                 self.step.got.face = face_under(&self.doc, v, raw, id);
             }
             Get::Pts(n, _) => {
+                // on a round edge one click tells both its middle and its size
+                let round = if self.pts.is_empty() && matches!(s.id, "dim_radial" | "dim_diameter") { self.doc.round_at(v, raw, tol * 1.5) } else { None };
+                if let Some((c, r)) = round {
+                    self.pts = vec![c, c + (raw - c).norm() * r];
+                    self.status = format!("{}: now click where the words go.", s.title);
+                    return;
+                }
                 self.pts.push(p);
                 if self.pts.len() < n {
                     return;
@@ -363,7 +370,12 @@ impl App {
                 self.grow_groups();
             }
             Err(why) => {
-                self.undo.pop();
+                // a tool that refuses leaves everything as it was
+                if let Some(d) = self.undo.pop() {
+                    self.doc = d;
+                    let doc = &self.doc;
+                    self.sel.retain(|id| doc.get(*id).is_some());
+                }
                 self.status = why;
             }
         }
@@ -430,7 +442,7 @@ impl Doc {
     pub fn ensure_types(&mut self, kind: Kind) {
         if !self.types.iter().any(|t| t.kind == kind) {
             for (k, name, w, h, d, material) in KIT_TYPES.iter().filter(|t| t.0 == kind) {
-                self.types.push(ElemType { kind: *k, name: name.to_string(), w: mm(*w), h: mm(*h), d: mm(*d), material: material.to_string() });
+                self.add_type(*k, name, *w, *h, *d, material);
             }
         }
     }
@@ -618,6 +630,30 @@ fn by_face(a: &mut App, g: &Got) -> Out {
             Ok(format!("Added {} floor(s), {} in all.", n, a.doc.area_text(area)))
         }
     }
+}
+/// Makes the side of a roof next to the click a gable, or lets it slope again.
+fn gable(a: &mut App, g: &Got) -> Out {
+    let e = a.doc.get(g.ids[0]).ok_or("The roof is gone.")?;
+    if !e.prop("Profile").is_empty() {
+        return no("This roof was drawn by its profile, which already has gable ends.");
+    }
+    if e.slope.abs() < 1e-6 {
+        return no("This roof is flat. Give it a slope in Properties first.");
+    }
+    let side = near_side(&e.pts, g.at[0]);
+    let at = (0..e.pts.len()).find(|i| (e.pts[*i], e.pts[(i + 1) % e.pts.len()]) == side).unwrap_or(0);
+    let mut up = crate::roof::gables(e);
+    let was = up.contains(&at);
+    if was { up.retain(|i| *i != at) } else { up.push(at) }
+    up.sort();
+    let mut new = e.clone();
+    new.set_prop("Gable Sides", up.iter().map(|i| (i + 1).to_string()).collect::<Vec<_>>().join(" "));
+    if crate::roof::parts(&new).is_empty() {
+        return no("The sides that are left can't close the roof. Keep at least one side sloping, and sides in one line alike.");
+    }
+    a.sel = vec![new.id];
+    *a.doc.get_mut(g.ids[0]).unwrap() = new;
+    Ok(if was { "That side slopes again." } else { "That side is a gable now. Click it once more to let it slope again." }.into())
 }
 fn roof_extrusion(a: &mut App, g: &Got) -> Out {
     let (shape, rise, width) = (a.word("Profile"), a.num("Rise"), a.num("Width"));
@@ -920,6 +956,21 @@ fn stair_rails(a: &mut App, g: &Got) -> Out {
     let d = (s.pts[1] - s.pts[0]).norm();
     let run = if s.kind == Kind::Stair { a.doc.stair_calc(&s).run } else { s.pts[0].dist(s.pts[1]) };
     let mut ids = vec![];
+    if s.kind == Kind::Stair && s.pts.len() > 2 {
+        let rise = a.doc.stair_calc(&s).riser;
+        for (p, q, lo, hi) in a.doc.stair_plan(&s).rails.into_iter().filter(|r| r.0.dist(r.1) > mm(20.0)) {
+            ids.push(a.put(Kind::Railing, None, s.level, vec![p, q], |e| {
+                e.off = s.off + lo as f64 * rise;
+                if hi > lo {
+                    e.set_prop("Rise (mm)", ((hi - lo) as f64 * rise / MM).round());
+                }
+                e.host = Some(s.id);
+            }));
+        }
+        a.group_up(&ids);
+        a.sel = ids;
+        return Ok("Added railings along the flights and round the turns.".into());
+    }
     for side in [-1.0, 1.0] {
         let o = d.perp() * (s.w * 0.5 * side - mm(40.0) * side);
         ids.push(a.put(Kind::Railing, None, s.level, vec![s.pts[0] + o, s.pts[0] + d * run + o], |e| {
@@ -2160,6 +2211,9 @@ pub const STEPS: &[Step] = &[
     Step { id: "glass_face", title: "Curtain System by Face", place: 'a', gets: &[Get::Elem(is_body, FACE)], opts: &[Opt::Type(Kind::GlassRoof)], run: by_face },
     Step { id: "mass_floors", title: "Mass Floors", place: 'a', gets: &[Get::Elem(is_body, FACE)], opts: &[Opt::Type(Kind::Floor)], run: by_face },
     Step { id: "roof_extrusion", title: "Roof by Extrusion", place: 'p', gets: &[Get::Pts(2, "click the two ends of the roof's middle line.")], opts: &[Opt::Pick("Profile", &["Gable", "Shed", "Curved", "Butterfly"]), Opt::Len("Width", 8000.0), Opt::Len("Rise", 1500.0)], run: roof_extrusion },
+    Step { id: "roof_gable", title: "Gable End", place: 'p', gets: &[Get::Elem(is_roof, "click a roof next to the side that should stand up as a gable (a gable: lets it slope again).")], opts: &[], run: gable },
+    Step { id: "stair_turns", title: "Stair with Turns", place: 'p', gets: &[Get::Path("click the start, every corner and the end.")], opts: &[Opt::Type(Kind::Stair), Opt::Pick("Turns", &["Landing", "Winders"])], run: crate::stairs::by_path },
+    Step { id: "stair_u", title: "Stair: U-Shape", place: 'p', gets: &[Get::Pts(2, "click the start, then the way the first flight goes.")], opts: &[Opt::Type(Kind::Stair), Opt::Pick("Turns to the", &["Left", "Right"]), Opt::Len("Gap", 100.0), Opt::Pick("Turns", &["Landing", "Winders"])], run: crate::stairs::u_shape },
     Step { id: "soffit", title: "Roof: Soffit", place: 'a', gets: &[Get::Elem(is_roof, "click a roof.")], opts: &[Opt::Len("Width from the edge", 600.0)], run: edges },
     Step { id: "fascia", title: "Roof: Fascia", place: 'a', gets: &[Get::Elem(is_roof, "click a roof.")], opts: &[], run: edges },
     Step { id: "gutter", title: "Roof: Gutter", place: 'a', gets: &[Get::Elem(is_roof, "click a roof.")], opts: &[], run: edges },
@@ -2229,8 +2283,9 @@ pub const STEPS: &[Step] = &[
     Step { id: "fabrication", title: "Fabrication Part", place: 'p', gets: &[Get::Elem(is_duct_pipe, "click a duct or pipe.")], opts: &[Opt::Len("Section length", 1200.0)], run: fabricate },
     Step { id: "multi_route", title: "Multi-Point Routing", place: 'p', gets: &[Get::Elem(is_run, "click the main run."), Get::Path("click every point to connect.")], opts: &[], run: multi_route },
     Step { id: "zone", title: "Zone", place: 'p', gets: &[Get::Elem(is_space, "click a space to put it in the zone.")], opts: &[Opt::Text("Zone", "Zone 1")], run: zone },
-    Step { id: "dim_radial", title: "Radial Dimension", place: 'f', gets: &[Get::Pts(3, "click the middle of the arc, a point on it, then where the words go.")], opts: &[], run: radial },
-    Step { id: "dim_diameter", title: "Diameter Dimension", place: 'f', gets: &[Get::Pts(3, "click the middle of the circle, a point on it, then where the words go.")], opts: &[], run: radial },
+    Step { id: "dim_equal", title: "Equal Spacing", place: 'p', gets: &[Get::Path("click the things in a row, one after another."), Get::Pts(1, "click where the dimension goes.")], opts: &[], run: crate::tie::equal },
+    Step { id: "dim_radial", title: "Radial Dimension", place: 'f', gets: &[Get::Pts(3, "click a round edge (or its middle and then a point on it), then where the words go.")], opts: &[], run: radial },
+    Step { id: "dim_diameter", title: "Diameter Dimension", place: 'f', gets: &[Get::Pts(3, "click a round edge (or its middle and then a point on it), then where the words go.")], opts: &[], run: radial },
     Step { id: "dim_arc", title: "Arc Length Dimension", place: 'f', gets: &[Get::Pts(4, "click the middle, the arc's start, its end (against the clock), then where the dimension goes.")], opts: &[], run: radial },
     Step { id: "station", title: "Alignment Station", place: 'p', gets: &[Get::Elem(is_line, "click the line to measure along."), Get::Pts(1, "click a place along it.")], opts: &[], run: note_point },
     Step { id: "detail_item", title: "Detail Component", place: 'f', gets: &[Get::Pts(1, "click to place.")], opts: &[Opt::Type(Kind::DetailItem), Opt::Num("Angle (°)", 0.0)], run: note_point },
@@ -2410,6 +2465,33 @@ mod tests {
                         app.start_step(s.id);
                         let got = Got { ids: vec![w], at: vec![p2(0.0, 0.0)], pts: vec![p2(1.0, 1.0)], view: app.av(), ..Default::default() };
                         said.push(("by hand".into(), (s.run)(&mut app, &got).is_ok() && app.doc.tag_text(app.doc.elems.last().unwrap()) == "03.1"));
+                        continue;
+                    }
+                    "dim_equal" => {
+                        // three walls where a path gets clicked, the middle one not in the middle
+                        for x in [103.0, 108.0, 115.0] {
+                            let mut w = app.doc.make(Kind::Wall, app.doc.views.iter().find(|v| v.id == plan).unwrap().level, None);
+                            w.pts = vec![p2(x, 50.0), p2(x, 70.0)];
+                            app.doc.elems.push(w);
+                        }
+                        let walls: Vec<Id> = app.doc.elems.iter().rev().take(3).map(|e| e.id).collect();
+                        let v = app.av();
+                        let go = |app: &mut App, p: &[P2]| {
+                            app.start_step("dim_equal");
+                            let Tool::Step(i) = app.tool else { panic!() };
+                            app.step.got.view = v.clone();
+                            app.pts = p.to_vec();
+                            app.step_enter(i);
+                            app.step_click(i, p2(109.0, 75.0), p2(109.0, 75.0), &view_prims(&app.doc.clone(), &v, &Hide::default()), &v, Cam { c: p2(0.0, 0.0), z: 20.0 }, false);
+                        };
+                        // clicked beside everything: it says no and leaves no trace
+                        let was = app.doc.elems.clone();
+                        go(&mut app, &[p2(300.0, 300.0), p2(305.0, 300.0), p2(315.0, 300.0)]);
+                        assert!(app.doc.elems == was && app.undo.is_empty(), "{}", app.status);
+                        go(&mut app, &[p2(103.0, 60.0), p2(108.0, 60.0), p2(115.0, 60.0)]);
+                        let x = app.doc.get(walls[1]).unwrap().pts[0].x;
+                        assert!((x - 109.0).abs() < 1e-3 && app.undo.len() == 1, "{} {}", x, app.status);
+                        said.push((app.status.clone(), true));
                         continue;
                     }
                     "unpaint" => drop(use_tool(&mut app, "paint")),

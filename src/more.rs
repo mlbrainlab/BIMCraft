@@ -288,7 +288,7 @@ impl Doc {
         match e.kind {
             Kind::Ramp | Kind::Stair if e.pts.len() >= 2 => {
                 let (lo, hi) = self.z_range(e);
-                let run = if e.kind == Kind::Stair { self.stair_calc(e).run } else { e.pts[0].dist(e.pts[1]) };
+                let run = if e.kind == Kind::Stair { let c = self.stair_calc(e); c.run.max(c.tread) } else { e.pts[0].dist(e.pts[1]) };
                 if run > 1e-6 { (hi - lo) / run } else { 0.0 }
             }
             Kind::Roof => e.slope,
@@ -711,7 +711,7 @@ impl App {
             self.status = "Open a plan, elevation, drafting view or sheet to bring a picture into.".into();
             return;
         }
-        let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "bmp"]).pick_file() else { return };
+        let Some(path) = crate::buttons::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg", "bmp"]).pick_file() else { return };
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let img = match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| image::load_from_memory(&b).map_err(|e| e.to_string())) {
             Ok(i) => i,

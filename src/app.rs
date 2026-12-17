@@ -214,6 +214,9 @@ pub fn detail_for_scale(u: UnitSys, scale: f64) -> u8 {
     }
 }
 
+/// What to do once the changes are seen to: close the window.
+pub const LEAVE: u8 = 9;
+
 fn clean_file_name(s: &str) -> String {
     s.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
 }
@@ -616,7 +619,11 @@ impl App {
     // ---------- changing elements ----------
     /// Dimensions go along with what they measure, whatever changed it.
     fn dims_follow(&mut self, ctx: &egui::Context) {
-        let (changed, gone) = self.doc.follow_dims();
+        let (mut changed, mut gone) = self.doc.follow_dims();
+        if self.hold_ties() {
+            changed = true;
+            gone += self.doc.follow_dims().1;
+        }
         if gone > 0 {
             let doc = &self.doc;
             self.sel.retain(|i| doc.get(*i).is_some() || doc.grids.iter().any(|g| g.id == *i) || doc.level(*i).is_some() || doc.views.iter().any(|v| v.id == *i || v.placed.iter().any(|p| p.id == *i)));
@@ -911,7 +918,8 @@ impl App {
             self.linear_dim = id == "dim_linear";
             self.place_structural = matches!(id, "struct_wall" | "struct_floor" | "found_slab");
             if let Some(t) = ty {
-                self.cur_type.insert(k, t.to_string());
+                let t = self.doc.find_type(k, t).map(|t| t.name.clone()).unwrap_or(t.to_string());
+                self.cur_type.insert(k, t);
             }
             self.set_tool(Tool::Place(k));
             self.tool_cmd = id.to_string();
@@ -1292,7 +1300,17 @@ impl App {
             0 => self.load_doc(Doc::new(UnitSys::Metric), None),
             1 => self.load_doc(Doc::new(UnitSys::Imperial), None),
             2 => self.open_file(),
+            LEAVE => self.kit.leave = true,
             _ => self.load_doc(Doc::sample(), None),
+        }
+    }
+    /// The window is asked to close: with changes that are not saved it stays until the person
+    /// has said what to do with them.
+    pub fn closing(&mut self, ctx: &egui::Context) {
+        if self.shot.is_none() && self.dirty && !self.kit.leave && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            self.dlg = Dlg::Discard(LEAVE);
         }
     }
     pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
@@ -1315,7 +1333,7 @@ impl App {
         if self.shot.is_some() {
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
+        let Some(path) = crate::buttons::FileDialog::new()
             .add_filter("All supported files", &["bimcraft", "atrium", "json", "rvt", "rte", "rfa", "rft"])
             .add_filter("BIMCraft project", &["bimcraft", "atrium", "json"])
             .add_filter("Original program's project or template", &["rvt", "rte"])
@@ -1405,7 +1423,7 @@ impl App {
         let source = match self.orig_path.clone().filter(fits) {
             Some(p) => p,
             None => {
-                let Some(p) = rfd::FileDialog::new().set_title(format!("Where is the file this project came from ({})?", from.file)).add_filter("Project or template", &["rvt", "rte"]).pick_file() else { return };
+                let Some(p) = crate::buttons::FileDialog::new().set_title(format!("Where is the file this project came from ({})?", from.file)).add_filter("Project or template", &["rvt", "rte"]).pick_file() else { return };
                 if !fits(&p) {
                     self.status = format!("That is not the {} this project was opened from, or it was changed since. Nothing was saved.", from.file);
                     return;
@@ -1415,7 +1433,7 @@ impl App {
         };
         let ext = source.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "rvt".into());
         let stem = source.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-        let Some(to) = rfd::FileDialog::new().set_title("Save a Revit Copy").add_filter("Project or template", &[ext.as_str()]).set_file_name(format!("{stem} - BIMCraft copy.{ext}")).save_file() else { return };
+        let Some(to) = crate::buttons::FileDialog::new().set_title("Save a Revit Copy").add_filter("Project or template", &[ext.as_str()]).set_file_name(format!("{stem} - BIMCraft copy.{ext}")).save_file() else { return };
         self.orig_path = Some(source.clone());
         let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         // (a large file takes a minute: it is read again, compared, written and checked)
@@ -1463,7 +1481,7 @@ impl App {
             return;
         }
         let path = if as_new || self.path.is_none() {
-            rfd::FileDialog::new().add_filter("BIMCraft project", &["bimcraft"]).set_file_name(format!("{}.bimcraft", clean_file_name(&self.doc.info.name))).save_file()
+            crate::buttons::FileDialog::new().add_filter("BIMCraft project", &["bimcraft"]).set_file_name(format!("{}.bimcraft", clean_file_name(&self.doc.info.name))).save_file()
         } else {
             self.path.clone()
         };
@@ -1511,7 +1529,7 @@ impl App {
             "csv" => ("csv", "Table (CSV)", v.name.clone()),
             _ => ("png", "PNG image", v.name.clone()),
         };
-        let Some(path) = rfd::FileDialog::new().add_filter(label, &[ext]).set_file_name(format!("{}.{}", clean_file_name(&base), ext)).save_file() else { return };
+        let Some(path) = crate::buttons::FileDialog::new().add_filter(label, &[ext]).set_file_name(format!("{}.{}", clean_file_name(&base), ext)).save_file() else { return };
         let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
         let data: Vec<u8> = match what {
             "dxf" => export::dxf(&view_prims(&self.doc, &v, &hide), self.doc.units).into_bytes(),
@@ -1545,7 +1563,7 @@ impl App {
             self.status = "Open a plan, drafting view or sheet to bring lines into.".into();
             return;
         }
-        let Some(path) = rfd::FileDialog::new().add_filter("DXF drawing", &["dxf"]).pick_file() else { return };
+        let Some(path) = crate::buttons::FileDialog::new().add_filter("DXF drawing", &["dxf"]).pick_file() else { return };
         match std::fs::read_to_string(&path) {
             Ok(text) => {
                 let lines = export::import_dxf(&text, self.doc.units);
@@ -1714,6 +1732,7 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame += 1;
+        self.closing(ctx);
         crate::ui::follow_theme(ctx, self.kit.opts.theme);
         self.copy_done(ctx);
         if crate::ui::follow_paper(self.kit.opts.paper) {
@@ -1750,6 +1769,9 @@ impl eframe::App for App {
         self.view_bar(ctx);
         self.canvas(ctx);
         self.dialogs(ctx);
+        if self.kit.leave {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if self.doc.families_follow() {
             ctx.request_repaint();
         }

@@ -20,6 +20,8 @@ pub enum Hold {
     Centre,
     /// The height of a level.
     Level,
+    /// One of the circles of a round thing (see `tie.rs`).
+    Round(u32),
 }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Link {
@@ -206,6 +208,7 @@ impl Doc {
                         return Some(p2(old.x, l.elev));
                     }
                 }
+                Hold::Round(_) => {}
             }
         }
         let first = *lines.first()?;
@@ -224,6 +227,14 @@ impl Doc {
     /// lost something it measured goes, as in the original. Tells whether anything changed, and
     /// how many went.
     pub fn follow_dims(&mut self) -> (bool, usize) {
+        let (round, lost) = self.follow_rounds();
+        if !lost.is_empty() {
+            self.remove(&lost);
+        }
+        let (any, gone) = self.follow_straight();
+        (any || round || !lost.is_empty(), gone + lost.len())
+    }
+    fn follow_straight(&mut self) -> (bool, usize) {
         let dims: Vec<usize> = (0..self.elems.len()).filter(|i| {
             let e = &self.elems[*i];
             // (dimensions read from the original's files keep their places)
@@ -311,10 +322,14 @@ impl Doc {
     pub fn free_from(&self, e: &Element, moving: &HashSet<Id>) -> usize {
         let Some(l) = e.links.as_ref().filter(|l| l.of == e.id) else { return 0 };
         let goes = |id: Id| moving.contains(&id) || self.get(id).and_then(|x| x.host).is_some_and(|h| moving.contains(&h));
-        if l.to.iter().all(|t| goes(t.id)) { 0 } else { measured_points(e.kind) }
+        if l.to.iter().all(|t| goes(t.id)) { 0 } else if e.kind == Kind::RadDim { 2 } else { measured_points(e.kind) }
     }
     /// After one measured point of a dimension was dragged: it belongs to what it lies on now.
     pub fn take_hold(&mut self, id: Id, at: usize) {
+        if let Some(e) = self.get_mut(id).filter(|e| e.kind == Kind::RadDim && at < 2) {
+            e.links = None;
+            return;
+        }
         let Some(e) = self.get(id).filter(|e| at < measured_points(e.kind) && at < e.pts.len()) else { return };
         let found = e.view.and_then(|v| self.view(v)).map(|v| self.holds_at(v, e.pts[at])).unwrap_or_default();
         if let Some(l) = self.get_mut(id).and_then(|e| e.links.as_mut()) {
@@ -371,6 +386,9 @@ impl crate::app::App {
     /// Moves what one end of a dimension measures (the first or the second) so that the
     /// dimension says `want`. Nothing is changed when that can't be done; the words say why.
     pub fn drive_dim(&mut self, id: Id, want: f64, first: bool) -> Result<String, String> {
+        if self.doc.get(id).is_some_and(|e| e.kind == Kind::RadDim) {
+            return self.drive_round(id, want);
+        }
         let e = self.doc.get(id).filter(|e| e.kind == Kind::Dim && e.pts.len() >= 3).ok_or("This is not a dimension between two points.")?;
         if e.file_id != 0 || e.linked {
             return Err("This dimension came from a file and stays as it is. Draw a new one at the same place to move things with it.".into());
@@ -527,6 +545,16 @@ impl crate::app::App {
         let u = self.doc.units;
         let Some(e) = self.doc.get(id) else { return true };
         let now = self.doc.dim_value(e);
+        let (round, even, mut kept) = (e.kind == Kind::RadDim, !e.prop(crate::tie::EQUAL).is_empty(), !e.prop(crate::tie::LOCK).is_empty());
+        if even {
+            ui.add_space(6.0);
+            ui.add(egui::Label::new("This is one of a row that stays evenly apart. Move the first or last thing to change the spacing.").wrap());
+            if ui.button("Let the Row Go").clicked() {
+                self.let_go(id);
+                return true;
+            }
+            return false;
+        }
         let ends = self.doc.dim_ends(id);
         let s = &mut self.kit.dim;
         let new = s.id != id;
@@ -545,8 +573,10 @@ impl crate::app::App {
             go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             go |= ui.button("Move").clicked();
         });
-        ui.label("What moves:");
-        for (k, end) in ends.iter().enumerate() {
+        if !round {
+            ui.label("What moves:");
+        }
+        for (k, end) in ends.iter().enumerate().filter(|_| !round) {
             let words = format!("{} ({} point)", if end.is_empty() { "Nothing" } else { end }, if k == 0 { "first" } else { "second" });
             if ui.add_enabled(!end.is_empty(), egui::RadioButton::new(s.first == (k == 0), words)).clicked() {
                 s.first = k == 0;
@@ -554,6 +584,14 @@ impl crate::app::App {
         }
         if !s.said.is_empty() {
             ui.add(egui::Label::new(egui::RichText::new(&s.said).color(crate::ui::pick(0xB3261E, 0xFFB4AB))).wrap());
+        }
+        let holds = ends.iter().all(|e| !e.is_empty());
+        if !round && ui.add_enabled(holds || kept, egui::Checkbox::new(&mut kept, "Locked")).on_hover_text("It keeps this length: when one end moves, the other comes along").on_disabled_hover_text("Both ends have to be on a wall, door, column, grid line or level").changed() {
+            if let Some(e) = self.doc.get_mut(id) {
+                e.set_prop(crate::tie::LOCK, if kept { format!("{now}") } else { String::new() });
+            }
+            self.status = if kept { "Locked: both ends keep this distance." } else { "Unlocked." }.into();
+            return false;
         }
         if !go {
             return false;
@@ -565,6 +603,10 @@ impl crate::app::App {
         };
         match said {
             Ok(w) => {
+                let now = self.doc.get(id).map(|e| self.doc.dim_value(e)).unwrap_or(0.0);
+                if let Some(e) = self.doc.get_mut(id).filter(|_| kept) {
+                    e.set_prop(crate::tie::LOCK, now);
+                }
                 self.status = w;
                 self.kit.dim.said.clear();
                 true

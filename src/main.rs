@@ -3,6 +3,11 @@
 //! BIMCraft: a building design program (plans, elevations, sections, 3D, schedules, sheets).
 
 mod frame;
+mod buttons;
+mod tie;
+mod ts;
+mod roof;
+mod stairs;
 mod agent;
 mod assist;
 mod js;

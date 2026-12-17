@@ -16,16 +16,18 @@ without Revit, with the limits listed below.
 
 ## What it does
 
-- **Architecture:** walls, curtain walls, doors, windows, columns, floors, ceilings, roofs,
-  stairs, ramps, railings, shafts, rooms, levels and grids.
+- **Architecture:** walls, curtain walls, doors, windows, columns, floors, ceilings, roofs
+  over any outline with hips, valleys and gable ends, straight and turning stairs, ramps,
+  railings, shafts, rooms, levels and grids.
 - **Structure and systems:** beams, braces and foundations; ducts, pipes, cable trays,
   conduits, fixtures and equipment.
 - **Drawings:** floor and ceiling plans, elevations, sections, 3D, drafting views and legends,
   with dimensions, tags, notes and filled regions. Dimensions follow the walls, doors, grid
-  lines and levels they measure, and typing a new value on one moves what it measures. Sheets come with a title block.
+  lines and levels they measure, and typing a new value on one moves what it measures. A dimension can be
+  locked, and a row of things can be kept evenly apart. Sheets come with a title block.
 - **Your own components:** make furniture, doors, windows, lights and other things with
-  named sizes, types, formulas and shapes, and cut shapes out of them. Placed ones follow
-  every change. (Component, then Make or Edit a Family.)
+  named sizes, types, formulas and shapes, and cut shapes out of them. Put one inside
+  another, and give them a symbol of their own for plans. Placed ones follow every change. (Component, then Make or Edit a Family.)
 - **Lists:** schedules, material takeoffs and sheet lists. Click a cell to change the model
   from the table; choose columns, filters, sorting, groups, totals and calculated columns.
 - **Views:** callouts, extra elevations, structural plans, view templates, and colours or line
@@ -43,10 +45,10 @@ without Revit, with the limits listed below.
 - **Working together:** several people share one project through a folder they can all reach,
   with history, requests and restoring of earlier states. Levels, grids and walls can be
   copied from another project and watched for changes.
-- **Scripts:** a small language or JavaScript, boxes joined by wires, and studies that try many
+- **Scripts:** a small language, JavaScript or TypeScript, boxes joined by wires, and studies that try many
   inputs. A script can also run by itself whenever something is added, changed or deleted.
 - **AI assistants:** an assistant that speaks MCP can look at the open project, measure it,
-  make pictures of it and change it. You choose how far it may go and when you are asked;
+  make pictures of it and change it, also with the program's own buttons. You choose how far it may go and when you are asked;
   every change can be undone and is written down. (Manage, Macros and Scripts, AI Assistant.)
 - **Link and import:** other BIMCraft or Revit projects, IFC, DXF, PDF line work, OBJ, STL,
   point clouds, ground points, gbXML and pictures.
@@ -100,11 +102,12 @@ Known gaps when opening Revit files:
   as DXF, OBJ, STL or IFC first.
 - Everything that needs Autodesk's online services: cloud projects and rendering, the online
   component library, the parameters service and the assistant.
-- Python and TypeScript for scripts, and giving an assistant every button of the window: it
-  has its own set of tools.
-- Families inside families, symbols of their own for plans, and reading the shapes out of the
-  original's family files. Components can be made in place, or loaded from a family's list of
-  types or a 3D shape.
+- Python for scripts. TypeScript runs, but its types are not checked.
+- Reading the shapes out of the original's family files. Components can be made here, or
+  loaded from a family's list of types or a 3D shape.
+- Curved and spiral stairs, and roofs whose sides have different slopes.
+- Assistants can press the buttons that work on the project, but not those for files,
+  printing, sharing and the program's own options.
 
 Each tab lists what it lacks under **Not built**.
 

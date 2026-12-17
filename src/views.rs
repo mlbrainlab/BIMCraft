@@ -529,6 +529,15 @@ pub fn tag_shape(c: &mut Ctx, e: &Element, words: &str, h_mm: f64) -> bool {
             let s = c.doc.stair_calc(&h);
             let d = (h.pts[1] - h.pts[0]).norm();
             let o = d.perp() * (p - h.pts[0]).dot(d.perp());
+            if h.pts.len() > 2 {
+                let way = c.doc.stair_plan(&h).path;
+                c.push(id, Shape::Circle(way[0], 0.8 * pm), 1, BLACK, Some([0, 0, 0, 255]), false);
+                for k in 1..way.len() {
+                    if k + 1 < way.len() { c.line(id, way[k - 1], way[k], 2) } else { c.arrow(id, way[k - 1], way[k], 2) }
+                }
+                c.text(id, way[0] - d * (4.0 * pm), "UP", 2.5, true, 0.0);
+                return true;
+            }
             c.push(id, Shape::Circle(h.pts[0] + o, 0.8 * pm), 1, BLACK, Some([0, 0, 0, 255]), false);
             c.arrow(id, h.pts[0] + o, h.pts[0] + o + d * s.run, 2);
             c.text(id, h.pts[0] + o - d * (4.0 * pm), "UP", 2.5, true, 0.0);
@@ -538,6 +547,12 @@ pub fn tag_shape(c: &mut Ctx, e: &Element, words: &str, h_mm: f64) -> bool {
             let s = c.doc.stair_calc(&h);
             let d = (h.pts[1] - h.pts[0]).norm();
             let o = d.perp() * (p - h.pts[0]).dot(d.perp());
+            if h.pts.len() > 2 {
+                for t in c.doc.stair_plan(&h).treads {
+                    c.text(id, poly_centroid(&t.poly), &format!("{}", t.step), 2.0, true, 0.0);
+                }
+                return true;
+            }
             for i in 0..s.n.saturating_sub(1) {
                 c.text(id, h.pts[0] + o + d * ((i as f64 + 0.5) * s.tread), &format!("{}", i + 1), 2.0, true, 0.0);
             }

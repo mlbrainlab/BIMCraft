@@ -642,7 +642,7 @@ impl App {
 
     // ---------- clicks ----------
     #[allow(clippy::too_many_arguments)]
-    fn click(&mut self, p: P2, raw: P2, prims: &[Prim], v: &View, cam: Cam, mods: egui::Modifiers, fill_first: bool) {
+    pub fn click(&mut self, p: P2, raw: P2, prims: &[Prim], v: &View, cam: Cam, mods: egui::Modifiers, fill_first: bool) {
         let tol = 6.0 / cam.z;
         let u = self.doc.units;
         match self.tool {
@@ -1110,7 +1110,7 @@ impl App {
         id
     }
 
-    fn dbl_click(&mut self, raw: P2, prims: &[Prim], _v: &View, cam: Cam, fill_first: bool) {
+    pub fn dbl_click(&mut self, raw: P2, prims: &[Prim], _v: &View, cam: Cam, fill_first: bool) {
         if let Tool::Place(k) = self.tool {
             if k.geo() == Geo::Poly && !self.rect_mode && self.pts.len() >= 3 {
                 self.finish_poly(k);
@@ -1139,7 +1139,7 @@ impl App {
                     self.text_buf = e.text.clone();
                     self.dlg = Dlg::EditText(id);
                 }
-                Kind::Dim => {
+                Kind::Dim | Kind::RadDim => {
                     self.sel = vec![id];
                     self.kit.dim = crate::follow::DimEdit { focus: true, ..Default::default() };
                     self.dlg = Dlg::DimValue(id);
@@ -1762,6 +1762,14 @@ impl App {
         if self.tool == Tool::Select && self.sel.len() == 1 {
             for g in self.grips(self.sel[0], v) {
                 painter.circle(s(g), 4.0, Color32::WHITE, Stroke::new(1.6, sel_color()));
+            }
+            // a locked dimension shows a padlock while it is chosen
+            if let Some(e) = self.doc.get(self.sel[0]).filter(|e| !e.prop(crate::tie::LOCK).is_empty() && e.pts.len() > 2) {
+                let at = s(e.pts[2]) + egui::vec2(0.0, 18.0);
+                let k = Stroke::new(1.6, sel_color());
+                let arc: Vec<Pos2> = (0..=12).map(|i| (i as f32 / 12.0 * std::f32::consts::PI).sin_cos()).map(|(y, x)| at + egui::vec2(x * 4.0, -4.0 - y * 5.0)).collect();
+                painter.add(egui::Shape::line(arc, k));
+                painter.rect_filled(egui::Rect::from_center_size(at + egui::vec2(0.0, 1.0), egui::vec2(13.0, 10.0)), 1.5, sel_color());
             }
         }
         // selection box

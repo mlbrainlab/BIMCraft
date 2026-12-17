@@ -62,6 +62,35 @@ pub enum Body {
     Sweep(Outline, Vec<Corner>, bool),
     /// the same, changing into a second outline on the way
     SweptBlend(Outline, Outline, Vec<Corner>),
+    /// another family of the project: its name, its type, and sums for those of its sizes
+    /// that this one sets
+    Nested(String, String, BTreeMap<String, String>),
+}
+/// A line or area of a plan symbol.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Draw {
+    /// corners, and whether the last joins the first
+    Lines(Vec<Corner>, bool),
+    Rect(String, String),
+    Circle(String),
+    /// its radius, and the degrees where it begins and ends (0 to the right, 90 to the back)
+    Arc(String, String, String),
+}
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mark {
+    pub draw: Draw,
+    pub at: Corner,
+    pub turn: String,
+    pub show: String,
+    pub pen: u8,
+    pub dash: bool,
+    pub fill: Option<[u8; 3]>,
+}
+impl Default for Mark {
+    fn default() -> Self {
+        Mark { draw: Draw::Lines(vec![], false), at: Default::default(), turn: String::new(), show: String::new(), pen: 1, dash: false, fill: None }
+    }
 }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -98,12 +127,25 @@ pub struct Family {
     pub params: Vec<Param>,
     pub types: Vec<FamType>,
     pub forms: Vec<Form>,
+    /// its symbol in plans; empty: the shape seen from above
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<Mark>,
+    /// the shape seen from above is drawn under the symbol
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub both: bool,
+    /// only in a file of its own: the families inside it
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<Family>,
 }
 impl Default for Family {
     fn default() -> Self {
-        Family { id: 0, name: "Family".into(), kind: Kind::Furniture, feet: false, params: vec![], types: vec![FamType { name: "Standard".into(), ..Default::default() }], forms: vec![] }
+        Family { id: 0, name: "Family".into(), kind: Kind::Furniture, feet: false, params: vec![], types: vec![FamType { name: "Standard".into(), ..Default::default() }], forms: vec![], plan: vec![], both: false, inside: vec![] }
     }
 }
+/// How deep families may stand inside one another.
+const DEEP_MOST: usize = 6;
+/// A closed solid of a family with its own colour, and whether it is glass.
+type Piece = (Faces, Option<[u8; 3]>, bool);
 
 /// The categories a family can belong to.
 pub const KINDS: [Kind; 12] = [Kind::Furniture, Kind::Door, Kind::Window, Kind::Plumbing, Kind::Light, Kind::ElecFixture, Kind::ElecEquip, Kind::MechEquip, Kind::AirTerminal, Kind::Sprinkler, Kind::SiteComp, Kind::Generic];
@@ -561,6 +603,7 @@ impl Form {
             Body::Blend(a, b, h) => a.sums().into_iter().chain(b.sums()).chain([h]).collect(),
             Body::Sweep(o, p, _) => o.sums().into_iter().chain(p.iter_mut().flatten()).collect(),
             Body::SweptBlend(a, b, p) => a.sums().into_iter().chain(b.sums()).chain(p.iter_mut().flatten()).collect(),
+            Body::Nested(_, _, own) => own.values_mut().collect(),
         };
         l.extend([&mut self.show, &mut self.turn, &mut self.copies]);
         l.extend(self.at.iter_mut());
@@ -568,8 +611,94 @@ impl Form {
         l
     }
 }
+impl Mark {
+    fn sums(&mut self) -> Vec<&mut String> {
+        let mut l: Vec<&mut String> = match &mut self.draw {
+            Draw::Lines(l, _) => l.iter_mut().flatten().collect(),
+            Draw::Rect(a, b) => vec![a, b],
+            Draw::Circle(r) => vec![r],
+            Draw::Arc(a, b, c) => vec![a, b, c],
+        };
+        l.extend(self.at.iter_mut());
+        l.extend([&mut self.turn, &mut self.show]);
+        l
+    }
+}
 
 impl Family {
+    /// The names of the families right inside this one.
+    pub fn nested(&self) -> impl Iterator<Item = &String> {
+        self.forms.iter().filter_map(|f| if let Body::Nested(n, _, _) = &f.body { Some(n) } else { None })
+    }
+    /// Whether another family stands somewhere inside this one (or is this one).
+    pub fn holds(&self, name: &str, all: &[Family]) -> bool {
+        fn look(f: &Family, name: &str, all: &[Family], seen: &mut BTreeSet<String>) -> bool {
+            f.name == name || f.nested().any(|n| n == name || (seen.insert(n.clone()) && all.iter().find(|x| x.name == *n).is_some_and(|x| look(x, name, all, seen))))
+        }
+        look(self, name, all, &mut BTreeSet::new())
+    }
+    /// All that decides what it looks like, besides the values of its sizes.
+    fn ways(&self, all: &[Family]) -> String {
+        let mut out = format!("{:?}{}{:?}{}", self.forms, self.feet, self.plan, self.both);
+        let mut seen = BTreeSet::from([self.name.clone()]);
+        let mut wait: Vec<String> = self.nested().cloned().collect();
+        while let Some(n) = wait.pop() {
+            if seen.insert(n.clone()) {
+                if let Some(f) = all.iter().find(|f| f.name == n) {
+                    out += &format!("{n}{:?}{:?}{:?}{}", f.forms, f.params, f.types, f.feet);
+                    wait.extend(f.nested().cloned());
+                }
+            }
+        }
+        out
+    }
+    /// Its plan symbol with the named sizes worked out, in feet.
+    pub fn marks(&self, n: &Names) -> Said<Vec<PlanMark>> {
+        let mut out = vec![];
+        for (i, k) in self.plan.iter().enumerate() {
+            let one = || -> Said<Option<PlanMark>> {
+                if !k.show.trim().is_empty() && self.sum(&k.show, n)? == 0.0 {
+                    return Ok(None);
+                }
+                let (mut pts, closed) = match &k.draw {
+                    Draw::Lines(l, round) => {
+                        let mut p = vec![];
+                        for c in l {
+                            p.push(p2(self.length(&c[0], n)?, self.length(&c[1], n)?));
+                        }
+                        if p.len() < 2 {
+                            return Err("a line needs two points".into());
+                        }
+                        let round = *round && p.len() > 2;
+                        (p, round)
+                    }
+                    Draw::Rect(w, d) => (Outline::Rect(w.clone(), d.clone()).points(self, n)?, true),
+                    Draw::Circle(r) => {
+                        let r = self.length(r, n)?;
+                        if r <= 1e-6 {
+                            return Err("a circle needs a radius above zero".into());
+                        }
+                        (crate::kit::round_pts(p2(0.0, 0.0), r, 48), true)
+                    }
+                    Draw::Arc(r, a, b) => {
+                        let (r, a, b) = (self.length(r, n)?, self.sum(a, n)?, self.sum(b, n)?);
+                        if r.abs() <= 1e-6 || (b - a).abs() < 1e-3 {
+                            return Err("an arc needs a radius, and two different angles".into());
+                        }
+                        let b = b.clamp(a - 360.0, a + 360.0);
+                        let m = ((b - a).abs() / 7.5).ceil().max(2.0);
+                        ((0..=m as usize).map(|i| (a + (b - a) * i as f64 / m).to_radians()).map(|t| p2(r * t.cos(), r * t.sin())).collect(), false)
+                    }
+                };
+                let at = p2(self.length(&k.at[0], n)?, self.length(&k.at[1], n)?);
+                let turn = self.sum(&k.turn, n)?.to_radians();
+                pts.iter_mut().for_each(|p| *p = at + p.rot(turn));
+                Ok(Some(PlanMark { pts: pts.into_iter().map(|p| [p.x, p.y]).collect(), closed, pen: k.pen.clamp(1, 16), dash: k.dash, fill: k.fill }))
+            };
+            out.extend(one().map_err(|e| format!("Plan symbol, part {}: {e}.", i + 1))?);
+        }
+        Ok(out)
+    }
     /// One of its units in feet.
     pub fn unit(&self) -> f64 {
         if self.feet { 1.0 } else { MM }
@@ -720,24 +849,64 @@ impl Family {
                     put_lid(&mut out, b.as_ref().unwrap_or(&a), true, m - 1, d1);
                 }
             }
+            // (put together in `pieces`)
+            Body::Nested(..) => {}
         }
-        // the way it is pulled, then its turn and place
+        self.set_down(f, n, &mut out)?;
+        Ok(turned_out(out))
+    }
+    /// The way a form is pulled, then its turn and place.
+    fn set_down(&self, f: &Form, n: &Names, out: &mut Faces) -> Said<()> {
         let turn = self.sum(&f.turn, n)?.to_radians();
         let at = [self.length(&f.at[0], n)?, self.length(&f.at[1], n)?, self.length(&f.at[2], n)?];
         let (s, c) = turn.sin_cos();
+        // (another family stands upright as it is)
+        let way = if matches!(f.body, Body::Nested(..)) { 0 } else { f.way };
         for p in out.iter_mut().flatten() {
-            let q = match f.way {
+            let q = match way {
                 1 => [p[0], p[2], p[1]],
                 2 => [p[2], p[0], p[1]],
                 _ => *p,
             };
             *p = [q[0] * c - q[1] * s + at[0], q[0] * s + q[1] * c + at[1], q[2] + at[2]];
         }
-        Ok(turned_out(out))
+        Ok(())
     }
-    /// Its faces (in feet) with the named sizes worked out.
-    pub fn build(&self, n: &Names) -> Said<Vec<ShapeFace>> {
-        let mut solids: Vec<(Faces, &Form, usize)> = vec![];
+    /// The solids of a family that stands inside this one.
+    fn inner(&self, f: &Form, n: &Names, all: &[Family], deep: usize) -> Said<Vec<Piece>> {
+        let Body::Nested(name, ty, own) = &f.body else { return Ok(vec![]) };
+        let x = all.iter().find(|x| x.name == *name).ok_or(format!("there is no family called \"{name}\" in the project"))?;
+        if deep >= DEEP_MOST || x.holds(&self.name, all) {
+            return Err(format!("\"{name}\" can't stand in it: it has this family inside, or they are more than {DEEP_MOST} deep"));
+        }
+        let t = x.types.iter().position(|t| t.name == *ty).ok_or(format!("\"{name}\" has no type called \"{ty}\""))?;
+        // the sizes set from here, in the other family's own unit
+        let mut x2 = Family { name: x.name.clone(), kind: x.kind, feet: x.feet, params: x.params.clone(), types: vec![x.types[t].clone()], forms: x.forms.clone(), ..Default::default() };
+        for p in x.params.iter().filter(|p| p.formula.trim().is_empty()) {
+            if let Some(s) = own.get(&p.name).filter(|s| !s.trim().is_empty()) {
+                let v = self.sum(s, n)? * if p.what == What::Length { self.unit() / x.unit() } else { 1.0 };
+                x2.types[0].values.insert(p.name.clone(), format!("{v}"));
+            }
+        }
+        let wall = n.get(WALL).map(|w| w * self.unit()).unwrap_or(mm(200.0));
+        let m = x2.values(0, &BTreeMap::new(), wall)?;
+        x2.pieces(&m, all, deep + 1)
+    }
+    /// Its faces (in feet) with the named sizes worked out; `all` are the families of the
+    /// project, some of which may stand inside it.
+    pub fn build(&self, n: &Names, all: &[Family]) -> Said<Vec<ShapeFace>> {
+        let mut out = vec![];
+        for (s, paint, glass) in self.pieces(n, all, 0)? {
+            let small = |q: &V3| q.map(|x| x as f32);
+            for (p, (l, soft)) in s.iter().zip(real_edges(&s)) {
+                let soft = soft.iter().map(|([a, b], n)| ([small(a), small(b)], small(n))).collect();
+                out.push(ShapeFace { pts: p.iter().map(small).collect(), lines: Some(l.iter().map(|[a, b]| [small(a), small(b)]).collect()), glass, paint, soft });
+            }
+        }
+        if out.is_empty() { Err("Nothing is left to see: add a solid shape.".into()) } else { Ok(out) }
+    }
+    fn pieces(&self, n: &Names, all: &[Family], deep: usize) -> Said<Vec<Piece>> {
+        let mut solids: Vec<(Piece, &Form, usize)> = vec![];
         let mut holes: Vec<Faces> = vec![];
         let mut many = 0;
         for f in &self.forms {
@@ -752,23 +921,34 @@ impl Family {
             if copies < 1.0 {
                 continue;
             }
-            let faces = self.faces_of(f, n).map_err(said)?;
+            let parts: Vec<Piece> = if matches!(f.body, Body::Nested(..)) {
+                let mut l = self.inner(f, n, all, deep).map_err(said)?;
+                for x in &mut l {
+                    self.set_down(f, n, &mut x.0).map_err(said)?;
+                    (x.1, x.2) = (x.1.or(f.color), x.2 || f.glass);
+                }
+                l
+            } else {
+                vec![(self.faces_of(f, n).map_err(said)?, f.color, f.glass)]
+            };
             let mut step = [0.0; 3];
             for k in 0..3 {
                 step[k] = self.length(&f.step[k], n).map_err(said)?;
             }
-            many += faces.len() * copies as usize;
+            many += parts.iter().map(|p| p.0.len()).sum::<usize>() * copies as usize;
             if many > FACES_MOST {
                 return Err("The family has too many faces. Use fewer copies or corners.".into());
             }
             for i in 0..copies as usize {
-                let moved = faces.iter().map(|p| p.iter().map(|q| std::array::from_fn(|k| q[k] + step[k] * i as f64)).collect()).collect();
-                if f.void { holes.push(moved) } else { solids.push((moved, f, holes.len())) }
+                for (faces, paint, glass) in &parts {
+                    let moved = faces.iter().map(|p| p.iter().map(|q| std::array::from_fn(|k| q[k] + step[k] * i as f64)).collect()).collect();
+                    if f.void { holes.push(moved) } else { solids.push(((moved, *paint, *glass), f, holes.len())) }
+                }
             }
         }
         let span = |f: &Faces| f.iter().flatten().fold(([f64::MAX; 3], [f64::MIN; 3]), |(lo, hi): (V3, V3), q| (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k]))));
         let mut out = vec![];
-        for (mut s, f, after) in solids {
+        for ((mut s, paint, glass), f, after) in solids {
             // (only what was there before it is cut)
             for h in &holes[after..] {
                 let ((a, b), (c, d)) = (span(&s), span(h));
@@ -780,19 +960,18 @@ impl Family {
                 }
                 s = without(s, h.clone());
             }
-            let small = |q: &V3| q.map(|x| x as f32);
-            for (p, (l, soft)) in s.iter().zip(real_edges(&s)) {
-                let soft = soft.iter().map(|([a, b], n)| ([small(a), small(b)], small(n))).collect();
-                out.push(ShapeFace { pts: p.iter().map(small).collect(), lines: Some(l.iter().map(|[a, b]| [small(a), small(b)]).collect()), glass: f.glass, paint: f.color, soft });
+            if !s.is_empty() {
+                out.push((s, paint, glass));
             }
         }
-        if out.is_empty() { Err("Nothing is left to see: add a solid shape.".into()) } else { Ok(out) }
+        Ok(out)
     }
     /// Whether any sum of the family has this named size in it.
     pub fn uses(&self, name: &str) -> bool {
         let names: Vec<String> = self.params.iter().map(|p| p.name.clone()).chain([WALL.to_string()]).collect();
         let mut f = self.clone();
         let mut l: Vec<String> = f.forms.iter_mut().flat_map(|f| f.sums()).map(|s| s.clone()).collect();
+        l.extend(f.plan.iter_mut().flat_map(|k| k.sums()).map(|s| s.clone()));
         l.extend(self.params.iter().map(|p| p.formula.clone()));
         l.iter().any(|s| rename_in(s, &names, name, "?") != *s)
     }
@@ -809,6 +988,7 @@ impl Family {
         let fix = |s: &mut String| *s = rename_in(s, &names, &from, to);
         self.params.iter_mut().for_each(|p| fix(&mut p.formula));
         self.forms.iter_mut().flat_map(|f| f.sums()).for_each(fix);
+        self.plan.iter_mut().flat_map(|k| k.sums()).for_each(fix);
         for t in &mut self.types {
             if let Some(v) = t.values.remove(&from) {
                 t.values.insert(to.to_string(), v);
@@ -865,8 +1045,9 @@ impl Doc {
         let mut make = |f: &Family, ways: u64, n: &Names| -> Option<(u64, V3, V3)> {
             let key = number_of(ways, n);
             if !store.0.contains_key(&key) {
-                let faces = f.build(n).ok()?;
-                std::sync::Arc::make_mut(&mut store.0).insert(key, ShapeDef { faces });
+                let faces = f.build(n, &families).ok()?;
+                let plan = f.marks(n).ok()?;
+                std::sync::Arc::make_mut(&mut store.0).insert(key, ShapeDef { faces, plan, both: f.both });
             }
             used.insert(key);
             let (lo, hi) = span(&store.0[&key].faces);
@@ -881,7 +1062,7 @@ impl Doc {
         let mut by_name: HashMap<(Kind, String), (usize, usize, u64)> = HashMap::new();
         for (i, f) in families.iter().enumerate() {
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            format!("{:?}{}", f.forms, f.feet).hash(&mut h);
+            f.ways(&families).hash(&mut h);
             let ways = h.finish();
             for (k, t) in f.types.iter().enumerate() {
                 let name = f.full(t);
@@ -955,6 +1136,19 @@ impl Doc {
     pub fn set_family(&mut self, at: usize, new: Family) {
         let old = std::mem::replace(&mut self.kit.families[at], new);
         let new = self.kit.families[at].clone();
+        // the families it stands in call it and its types by their new names
+        for f in &mut self.kit.families {
+            for x in &mut f.forms {
+                if let Body::Nested(n, t, _) = &mut x.body {
+                    if *n == old.name {
+                        n.clone_from(&new.name);
+                        if let Some((_, b)) = old.types.iter().zip(&new.types).find(|(a, _)| a.name == *t).filter(|_| old.types.len() == new.types.len()) {
+                            t.clone_from(&b.name);
+                        }
+                    }
+                }
+            }
+        }
         if old.types.len() != new.types.len() || (old.name == new.name && old.kind == new.kind && old.types.iter().zip(&new.types).all(|(a, b)| a.name == b.name)) {
             return;
         }
@@ -974,6 +1168,15 @@ impl Doc {
         let from = self.kit.families[at].params[param].name.clone();
         self.kit.families[at].rename_param(param, to)?;
         let f = self.kit.families[at].clone();
+        for x in self.kit.families.iter_mut().flat_map(|x| &mut x.forms) {
+            if let Body::Nested(n, _, own) = &mut x.body {
+                if *n == f.name {
+                    if let Some(v) = own.remove(&from) {
+                        own.insert(to.to_string(), v);
+                    }
+                }
+            }
+        }
         let mine: Vec<Id> = self.elems.iter().filter(|e| self.family_of(e).is_some_and(|(x, _)| x.id == f.id)).map(|e| e.id).collect();
         for e in self.elems.iter_mut().filter(|e| mine.contains(&e.id)) {
             if let Some(v) = e.props.remove(&from) {
@@ -986,11 +1189,14 @@ impl Doc {
     /// here) were placed from. One this project already has stays as it is here, with the types
     /// it lacked.
     pub fn bring_families(&mut self, o: &Doc, ids: Option<&[Id]>) {
-        for f in &o.kit.families {
+        let placed = |f: &Family| {
             let wanted = |e: &Element| e.kind == f.kind && !e.linked && e.ty.split_once(" : ").is_some_and(|(n, _)| n == f.name);
-            if ids.is_some_and(|l| !l.iter().filter_map(|i| self.get(*i)).any(wanted)) {
-                continue;
-            }
+            ids.is_none_or(|l| l.iter().filter_map(|i| self.get(*i)).any(wanted))
+        };
+        let outer: Vec<&Family> = o.kit.families.iter().filter(|f| placed(f)).collect();
+        // (with those that stand inside them)
+        let want: Vec<&Family> = o.kit.families.iter().filter(|f| outer.iter().any(|x| x.holds(&f.name, &o.kit.families))).collect();
+        for f in want {
             if let Some(at) = self.kit.families.iter().position(|x| x.kind == f.kind && x.name == f.name) {
                 let mine = &mut self.kit.families[at];
                 for t in &f.types {
@@ -1003,6 +1209,43 @@ impl Doc {
                 self.kit.families.push(Family { id, ..f.clone() });
             }
         }
+    }
+    /// The names of the families that have this one (or this type of it) right inside them.
+    pub fn families_around(&self, name: &str, ty: Option<&str>) -> Vec<String> {
+        self.kit.families.iter().filter(|f| f.forms.iter().any(|x| matches!(&x.body, Body::Nested(n, t, _) if n == name && ty.is_none_or(|y| y == t)))).map(|f| f.name.clone()).collect()
+    }
+    /// A family as it goes into a file of its own: with all that stand inside it.
+    pub fn family_whole(&self, at: usize) -> Family {
+        let all = &self.kit.families;
+        let f = &all[at];
+        Family { inside: all.iter().filter(|x| x.name != f.name && f.holds(&x.name, all)).cloned().collect(), ..f.clone() }
+    }
+    /// Adds a family from a file, with those inside it. One of those that the project already
+    /// has under the same name, but made differently, comes in under another name.
+    pub fn add_whole(&mut self, mut f: Family) -> usize {
+        let mut inside = std::mem::take(&mut f.inside);
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        for x in &mut inside {
+            x.inside.clear();
+            let same = |y: &Family| (&y.name, y.kind, y.feet, &y.params, &y.types, &y.forms) == (&x.name, x.kind, x.feet, &x.params, &x.types, &x.forms);
+            if self.kit.families.iter().any(same) {
+                continue;
+            }
+            let at = self.add_family(x.clone());
+            names.insert(x.name.clone(), self.kit.families[at].name.clone());
+        }
+        let at = self.add_family(f);
+        let new: Vec<String> = names.values().cloned().chain([self.kit.families[at].name.clone()]).collect();
+        for y in self.kit.families.iter_mut().filter(|y| new.contains(&y.name)) {
+            for x in &mut y.forms {
+                if let Body::Nested(n, _, _) = &mut x.body {
+                    if let Some(to) = names.get(n) {
+                        n.clone_from(to);
+                    }
+                }
+            }
+        }
+        at
     }
     /// How many elements stand in the project from a family, or from one of its types.
     pub fn family_uses(&self, f: &Family, ty: Option<usize>) -> usize {
@@ -1124,7 +1367,7 @@ mod tests {
     /// Litres of a family's shape with the sizes of its first type.
     fn litres(f: &Family) -> f64 {
         let n = f.values(0, &BTreeMap::new(), mm(200.0)).unwrap();
-        volume(&wide(&f.build(&n).unwrap())) * 28.316846592
+        volume(&wide(&f.build(&n, &[]).unwrap())) * 28.316846592
     }
     fn one(body: Body) -> Family {
         Family { forms: vec![Form { body, ..Default::default() }], ..Default::default() }
@@ -1184,7 +1427,7 @@ mod tests {
         near(v, 1.75, 1e-3);
         for bad in [Body::Extrusion(Outline::Rect(s("0"), s("5")), s("5")), Body::Extrusion(Outline::Points(pts(&[("0", "0"), ("9", "9"), ("9", "0"), ("0", "9")])), s("5")), Body::Revolve(Outline::Rect(s("5"), s("5")), s("360")), Body::Sweep(Outline::default(), pts(&[("0", "0")]), false), Body::Sweep(Outline::default(), pts(&[("0", "0"), ("900", "0"), ("0", "0")]), false), Body::Extrusion(Outline::Circle(s("Nope")), s("5"))] {
             let f = one(bad);
-            assert!(f.build(&Names::new()).is_err(), "{:?}", f.forms[0].body);
+            assert!(f.build(&Names::new(), &[]).is_err(), "{:?}", f.forms[0].body);
         }
     }
 
@@ -1195,7 +1438,7 @@ mod tests {
         f.forms.push(Form { void: true, at: [s(""), s(""), s("-50")], ..Form { body: Body::Extrusion(Outline::Rect(s("200"), s("200")), s("300")), ..Default::default() } });
         near(litres(&f), 96.0, 1e-3);
         let n = Names::new();
-        let faces = f.build(&n).unwrap();
+        let faces = f.build(&n, &[]).unwrap();
         let long: f64 = faces.iter().flat_map(|f| f.lines.iter().flatten()).map(|[a, b]| far(a.map(|x| x as f64), b.map(|x| x as f64))).sum::<f64>() * 304.8;
         // (every edge belongs to two faces: 8 of 1000, 4 of 100, 8 of 200, 4 of 100)
         near(long, 2.0 * (8000.0 + 400.0 + 1600.0 + 400.0), 1.0);
@@ -1207,7 +1450,101 @@ mod tests {
         f.forms.push(Form { void: true, at: [s("0"), s("0"), s("-1")], ..Form { body: Body::Extrusion(Outline::Circle(s("250")), s("300")), ..Default::default() } });
         near(litres(&f), all * 0.75, 1e-2);
         f.forms[1].body = Body::Extrusion(Outline::Circle(s("900")), s("300"));
-        assert!(f.build(&n).is_err());
+        assert!(f.build(&n, &[]).is_err());
+    }
+
+    #[test]
+    fn families_stand_inside_families() {
+        let mut d = Doc::sample();
+        let litres = |d: &Doc, name: &str| {
+            let f = d.kit.families.iter().find(|f| f.name == name).unwrap();
+            f.values(0, &BTreeMap::new(), mm(200.0)).and_then(|n| f.build(&n, &d.kit.families)).map(|l| volume(&wide(&l)) * 28.316846592)
+        };
+        // a leg in feet inside a stool in millimetres, four times, one size set from outside
+        let leg = Family { name: s("Leg"), feet: true, params: vec![Param { name: s("Tall"), ..Default::default() }, Param { name: s("Thick"), ..Default::default() }], types: vec![FamType { name: s("Thin"), values: [(s("Tall"), s("1")), (s("Thick"), s("100 mm"))].into() }], forms: vec![Form { body: Body::Extrusion(Outline::Rect(s("Thick"), s("Thick")), s("Tall")), ..Default::default() }], ..Default::default() };
+        let leg = d.add_family(leg);
+        let nested = |name: &str, own: &[(&str, &str)]| Body::Nested(s(name), s("Thin"), own.iter().map(|(a, b)| (s(a), s(b))).collect());
+        let row = Family { name: s("Row"), types: vec![FamType { name: s("Thin"), values: [(s("High"), s("500"))].into() }], params: vec![Param { name: s("High"), ..Default::default() }], forms: vec![Form { body: nested("Leg", &[("Tall", "High")]), copies: s("2"), step: [s("400"), s(""), s("")], color: Some([1, 2, 3]), ..Default::default() }], ..Default::default() };
+        let row = d.add_family(row);
+        near(litres(&d, "Row").unwrap(), 10.0, 1e-3);
+        let stool = Family { name: s("Stool"), forms: vec![
+            Form { body: nested("Row", &[]), turn: s("90"), copies: s("2"), step: [s("0"), s("0"), s("500")], ..Default::default() },
+            // what is cut out goes through what stands inside as well
+            Form { body: Body::Extrusion(Outline::Rect(s("5000"), s("5000")), s("250")), void: true, ..Default::default() },
+        ], ..Default::default() };
+        let stool = d.add_family(stool);
+        near(litres(&d, "Stool").unwrap(), 15.0, 1e-3);
+        assert!(d.kit.families[stool].holds("Leg", &d.kit.families) && !d.kit.families[leg].holds("Stool", &d.kit.families) && d.families_around("Leg", None) == ["Row"]);
+        // a placed one follows a change two families down, and new names reach the others
+        d.families_follow();
+        let mut e = d.make(Kind::Furniture, d.levels[0].id, Some("Stool : Standard"));
+        e.pts = vec![p2(5.0, 5.0)];
+        let id = e.id;
+        d.elems.push(e);
+        d.families_follow();
+        let was = d.get(id).unwrap().w;
+        let mut f = d.kit.families[leg].clone();
+        f.types[0].values.insert(s("Thick"), s("200 mm"));
+        (f.name, f.types[0].name) = (s("Post"), s("Fat"));
+        d.set_family(leg, f);
+        d.rename_family_param(leg, 0, "Long").unwrap();
+        assert!(d.families_follow());
+        assert!((d.get(id).unwrap().w - was).abs() > mm(99.0), "{} {was}", d.get(id).unwrap().w);
+        assert_eq!(d.kit.families[row].forms[0].body, Body::Nested(s("Post"), s("Fat"), [(s("Long"), s("High"))].into()));
+        // through a file into another project, where that name means something else
+        let text = serde_json::to_string(&d.family_whole(stool)).unwrap();
+        let f: Family = serde_json::from_str(&text).unwrap();
+        assert_eq!(f.inside.len(), 2);
+        let mut o = Doc::sample();
+        o.add_family(Family { name: s("Post"), ..start("Blank", false) });
+        let at = o.add_whole(f.clone());
+        near(litres(&o, "Stool").unwrap(), 60.0, 1e-3);
+        assert!(o.kit.families.len() == 4 && o.kit.families[at].inside.is_empty());
+        // (a second time nothing inside it comes again)
+        o.add_whole(f);
+        assert!(o.kit.families.iter().filter(|f| f.name.starts_with("Post")).count() <= 3);
+        let mut o = Doc::sample();
+        let new = o.merge_elements(&d, &|e| e.id == id);
+        o.bring_families(&d, Some(&new));
+        assert_eq!(o.kit.families.len(), 3);
+        // none can stand in itself, however far round
+        d.kit.families[leg].forms.push(Form { body: Body::Nested(s("Stool"), s("Standard"), Default::default()), ..Default::default() });
+        assert!(litres(&d, "Stool").is_err() && litres(&d, "Post").is_err());
+        d.families_follow();
+    }
+
+    #[test]
+    fn a_plan_symbol_is_drawn_instead_of_the_shape() {
+        use crate::render::{view_prims, Hide, Shape};
+        let mut d = Doc::sample();
+        let at = d.add_family(start("Blank", false));
+        d.families_follow();
+        let v = d.views.iter().find(|v| v.kind == ViewKind::Plan).unwrap().clone();
+        let mut e = d.make(Kind::Furniture, v.level, Some("New Family : Standard"));
+        (e.pts, e.rot) = (vec![p2(5.0, 5.0)], std::f64::consts::FRAC_PI_2);
+        let id = e.id;
+        d.elems.push(e);
+        d.families_follow();
+        let drawn = |d: &Doc| view_prims(d, &v, &Hide::default()).into_iter().filter(|p| p.id == id).collect::<Vec<_>>();
+        let plain = drawn(&d).len();
+        assert!(plain > 0);
+        let f = &mut d.kit.families[at];
+        f.plan = vec![Mark { draw: Draw::Lines(vec![[s(""), s("")], [s("Width"), s("")]], false), pen: 3, dash: true, ..Default::default() }, Mark { draw: Draw::Arc(s("Width"), s("0"), s("90")), ..Default::default() }, Mark { draw: Draw::Circle(s("Depth / 2")), fill: Some([9, 9, 9]), show: s("Width > 700"), ..Default::default() }];
+        assert!(d.families_follow());
+        let l = drawn(&d);
+        assert_eq!(l.len(), 2);
+        let Shape::Open(p) = &l[0].shape else { panic!() };
+        assert!(p[1].dist(p2(5.0, 5.0 + mm(600.0))) < 1e-6 && l[0].dash && l[0].pen == 3, "{p:?}");
+        d.kit.families[at].types[0].values.insert(s("Width"), s("800"));
+        d.kit.families[at].both = true;
+        d.families_follow();
+        assert_eq!(drawn(&d).len(), plain + 3);
+        let w = d.kit.families[at].params.iter().position(|p| p.name == "Width").unwrap();
+        d.rename_family_param(at, w, "Wide").unwrap();
+        assert!(d.kit.families[at].plan[2].show == "Wide > 700" && d.kit.families[at].uses("Depth"));
+        // one that can't be worked out leaves the placed ones as they are
+        d.kit.families[at].plan[1].draw = Draw::Circle(s("Nope"));
+        assert!(d.kit.families[at].marks(&d.kit.families[at].values(0, &BTreeMap::new(), 1.0).unwrap()).is_err() && !d.families_follow());
     }
 
     #[test]
@@ -1217,7 +1554,8 @@ mod tests {
                 let f = start(name, feet);
                 for t in 0..f.types.len() {
                     let n = f.values(t, &BTreeMap::new(), mm(200.0)).unwrap_or_else(|e| panic!("{name}: {e}"));
-                    let faces = f.build(&n).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    f.marks(&n).unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let faces = f.build(&n, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
                     let (lo, hi) = span(&faces);
                     assert!(volume(&wide(&faces)) > 0.0 && (0..3).all(|k| hi[k] - lo[k] > 0.1 && hi[k] - lo[k] < 9.0), "{name} {lo:?} {hi:?}");
                 }

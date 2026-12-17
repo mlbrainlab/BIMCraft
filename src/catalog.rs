@@ -44,7 +44,7 @@ pub const TABS: &[Tab] = &[
             Panel { name: "Circulation", btns: &[
                 b("railing", "Railing", "Draw a railing path"),
                 b("ramp", "Ramp", "Draw a ramp from bottom to top"),
-                b("stair", "Stair", "Draw a straight stair run; risers are worked out from the level height"),
+                b("stair", "Stair", "Draw a straight stair run; risers are worked out from the level height. Stairs that turn are in the list below"),
             ] },
             Panel { name: "Model", btns: &[b("model_text", "Model Text", "Place 3D text"), b("model_line", "Model Line", "Draw a line that shows in every view")] },
             Panel { name: "Room & Area", btns: &[
@@ -276,8 +276,8 @@ pub const TABS: &[Tab] = &[
 pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
     ("Architecture", &[
         ("Walls", &[("Wall by Face", "wall_face"), ("Wall Sweep", "wall_sweep"), ("Wall Reveal", "wall_reveal"), ("Curtain Wall by Face", "curtain_face"), ("Curtain Grid", "curtain_grid"), ("Mullion", "mullion"), ("Curtain System", "glass_roof")]),
-        ("Roofs and Floors", &[("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof Soffit", "soffit"), ("Fascia", "fascia"), ("Gutter", "gutter"), ("Floor by Face", "mass_floors"), ("Slab Edge", "slab_edge")]),
-        ("Stairs and Railings", &[("Railing on Stair/Ramp", "stair_rails"), ("Multistory Stairs", "multi_stairs"), ("Stair Path", "stair_path"), ("Tread and Riser Numbers", "treads")]),
+        ("Roofs and Floors", &[("Gable End", "roof_gable"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof Soffit", "soffit"), ("Fascia", "fascia"), ("Gutter", "gutter"), ("Floor by Face", "mass_floors"), ("Slab Edge", "slab_edge")]),
+        ("Stairs and Railings", &[("Stair with Turns", "stair_turns"), ("Stair: U-Shape", "stair_u"), ("Railing on Stair/Ramp", "stair_rails"), ("Multistory Stairs", "multi_stairs"), ("Stair Path", "stair_path"), ("Tread and Riser Numbers", "treads")]),
         ("Openings", &[("Opening by Face", "open_face"), ("Wall Opening", "open_wall"), ("Vertical Opening", "open_vertical"), ("Dormer Opening", "open_dormer")]),
         ("Areas", &[("Area", "area"), ("Area Boundary", "area_line"), ("Area Tag", "area_tag"), ("Area Plan", "area_plan"), ("Colour Schemes", "color_schemes"), ("Model In-Place", "in_place")]),
         ("Work Plane", &[("Set Work Plane", "set_plane"), ("Show Work Plane", "show_plane"), ("Work Plane Viewer", "plane_viewer")]),
@@ -375,7 +375,8 @@ pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("component", &[("Place a Component", "component"), ("Model In-Place", "in_place"), ("Make or Edit a Family", "families")]),
     ("column", &[("Column: Architectural", "column"), ("Structural Column", "struct_column")]),
     ("struct_column", &[("Structural Column", "struct_column"), ("Column: Architectural", "column")]),
-    ("roof", &[("Roof by Footprint", "roof"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof: Soffit", "soffit"), ("Roof: Fascia", "fascia"), ("Roof: Gutter", "gutter")]),
+    ("stair", &[("Straight Run", "stair"), ("Stair with Turns", "stair_turns"), ("U-Shape", "stair_u"), ("Railing on Stair", "stair_rails"), ("Multistory Stairs", "multi_stairs")]),
+    ("roof", &[("Roof by Footprint", "roof"), ("Gable End", "roof_gable"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof: Soffit", "soffit"), ("Roof: Fascia", "fascia"), ("Roof: Gutter", "gutter")]),
     ("ceiling", &[("Sketch Ceiling", "ceiling"), ("Automatic Ceiling", "auto_ceiling")]),
     ("floor", &[("Floor: Architectural", "floor"), ("Floor: Structural", "struct_floor"), ("Floor by Face", "mass_floors"), ("Floor: Slab Edge", "slab_edge")]),
     ("struct_floor", &[("Floor: Structural", "struct_floor"), ("Floor: Architectural", "floor"), ("Floor by Face", "mass_floors"), ("Floor: Slab Edge", "slab_edge")]),
@@ -388,7 +389,7 @@ pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("pipe", &[("Pipe", "pipe"), ("Pipe Placeholder", "pipe_placeholder"), ("Parallel Pipes", "parallel_runs"), ("Flex Pipe", "flex_pipe")]),
     ("conduit", &[("Conduit", "conduit"), ("Parallel Conduits", "parallel_runs")]),
     ("dev_fire", &[("Communication", "dev_comm"), ("Data", "dev_data"), ("Fire Alarm", "dev_fire"), ("Lighting", "dev_light"), ("Nurse Call", "dev_nurse"), ("Security", "dev_security"), ("Telephone", "dev_phone"), ("Mechanical Control", "dev_control")]),
-    ("dim_aligned", &[("Aligned", "dim_aligned"), ("Linear", "dim_linear"), ("Angular", "dim_angular"), ("Radial", "dim_radial"), ("Diameter", "dim_diameter"), ("Arc Length", "dim_arc")]),
+    ("dim_aligned", &[("Aligned", "dim_aligned"), ("Linear", "dim_linear"), ("Angular", "dim_angular"), ("Radial", "dim_radial"), ("Diameter", "dim_diameter"), ("Arc Length", "dim_arc"), ("Equal Spacing", "dim_equal")]),
     ("spot_elev", &[("Spot Elevation", "spot_elev"), ("Spot Coordinate", "spot_coord"), ("Spot Slope", "spot_slope")]),
     ("filled_region", &[("Filled Region", "filled_region"), ("Masking Region", "masking_region")]),
     ("text", &[("Text", "text"), ("Model Text", "model_text"), ("Check Spelling", "check_spelling"), ("Find and Replace", "find_replace")]),

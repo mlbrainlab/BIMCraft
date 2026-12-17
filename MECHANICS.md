@@ -797,7 +797,7 @@ its points.
   other things, and those before grid lines.
 - The dimension line keeps its distance from what is measured. Moving only the dimension
   moves its line. A dimension goes when something it measured is deleted and nothing else is
-  at that point. Radius dimensions do not follow yet.
+  at that point.
 
 ### Typing a value on a dimension, and families made here (choices of this rebuild, estimated)
 
@@ -825,7 +825,7 @@ its points.
 - A family is kept in its project and can be saved to a file of its own (.bimfamily). These
   are not the original's family files, and saved Revit copies do not contain them.
 - In a section the cut through such a component is still a plain box, and in plan a door or
-  window of a family has the usual door or window sign.
+  window of a family has the usual door or window sign unless it has a symbol of its own.
 - Views of up to 1,800 pieces are painted in their exact order from back to front; larger
   ones are sorted by the middles of their pieces, as before.
 
@@ -870,13 +870,44 @@ its points.
 - The window is resized from within 5 of its edge; a corner reaches 14 along both sides.
 - On macOS the system's own three buttons stay, at the left of the same bar.
 
+### Roofs, stairs, tied dimensions and buttons for assistants (choices of this rebuild, estimated)
+
+- A roof over any outline: every side rises with the same slope from its edge, and the faces
+  meet in ridges, hips and valleys. A side marked as a gable stands upright, and its
+  neighbours run on to it. Side numbers count round the outline from its first corner. An
+  outline that can't be closed this way gets a flat roof.
+- A stair that turns has flights along its path and, at each turn, a level landing or steps
+  that fan out round the inner corner. Every riser is used once and all are equally high; a
+  landing takes the place of one tread. A turn can be at most about 137 degrees. The steps are
+  250 mm thick at their lower edge. Railings follow both sides, flights and turns.
+- A locked dimension keeps its length: when one end is moved the other comes along; what was
+  moved stays. When it can't (both ends pinned) the lock opens and says why. "Equal Spacing"
+  keeps a row of things evenly apart between its first and last; they show EQ.
+- One click on a round edge places a radius or diameter. It follows its round thing. A new
+  value changes a round outline, or the named size behind it in its family.
+- In a project of feet and inches every usual type has the customary size next to its metric
+  one (steps: 1/32" up to 7 mm, 1/8" up to 25 mm, 1/2" up to 150 mm, 1" up to 600 mm, 2" up to
+  1200 mm, 6" above), and its name says so. Types read from the original's templates keep the
+  sizes found there.
+- Closing the window with unsaved changes asks: Save, Don't Save or Cancel.
+- A family can stand inside another, at most 6 deep and never inside itself. Its sizes can be
+  sums of the outer one's. A cut of the outer family goes through it. Saved to a file, a family
+  takes along those inside it.
+- A plan symbol is made of lines, rectangles, circles and arcs (a point every 7.5 degrees).
+  With one, plans show it in place of the shape; ceiling plans, elevations and 3D do not.
+- TypeScript: types are taken out before the code runs; nobody checks whether they are right.
+  Code that can't be read as JavaScript but can as TypeScript is taken as that.
+- An assistant's button is pressed on a copy of the project in a window nobody sees; what
+  changed goes through the same rules and questions as every other change. Clicks reach 9 mm
+  far, points are taken as given (no snapping), outlines go corner by corner. Files, printing,
+  other programs, sharing and the program's own options stay out of reach, and so do opening,
+  saving, undo and exit. At most 300 steps in one request; scripts can't press buttons.
+
 ## Where this rebuild differs
 
 - Projects are saved in this program's own file format. The original's projects and
   templates can be opened in part (see above). Changed names, numbers, marks, comments,
   notes, room values, view scales and project details, and things that stand by themselves
   and were moved, can be written into a copy of them, but not resized, new or deleted ones.
-- Types are named and sized in millimetres even in a feet-and-inches project.
-- Shafts, rooms and tags are drawn but shafts do not cut floors in 3D.
-- Roofs are hip roofs over convex outlines; other outlines get a flat roof.
-- Stairs are single straight runs.
+- All sides of a roof have the same slope; only gable ends differ.
+- Stairs turn at corners; curved and spiral stairs are not built.

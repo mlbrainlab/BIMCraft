@@ -189,39 +189,6 @@ pub fn hexa(id: Id, color: [u8; 3], top: [V3; 4], bot: [V3; 4], out: &mut Vec<Fa
     }
 }
 
-/// Sloping parts of a hip roof over a convex outline: (part outline, point on its eave, inward normal).
-pub fn roof_parts(e: &Element) -> Vec<(Vec<P2>, P2, P2)> {
-    let p = ccw(e.pts.clone());
-    let m = p.len();
-    let mut out = vec![];
-    if m < 3 || !is_convex(&p) || e.slope.abs() < 1e-6 {
-        return out;
-    }
-    let edge = |i: usize| (p[i], (p[(i + 1) % m] - p[i]).norm().perp());
-    for i in 0..m {
-        let (ai, ni) = edge(i);
-        let mut part = p.clone();
-        for j in 0..m {
-            if j == i || part.len() < 3 {
-                continue;
-            }
-            let (aj, nj) = edge(j);
-            // keep where the distance to edge i is not larger than to edge j
-            let nn = ni - nj;
-            if nn.len() < 1e-9 {
-                continue;
-            }
-            let c = ai.dot(ni) - aj.dot(nj);
-            let o = nn * (c / nn.dot(nn));
-            part = clip_half(&part, o, nn);
-        }
-        if part.len() >= 3 && poly_area(&part).abs() > 1e-6 {
-            out.push((part, ai, ni));
-        }
-    }
-    out
-}
-
 /// Simple solids (extruded outlines) and extra sloping faces that make up an element in 3D.
 pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     crate::kit::finish(doc, e, shape_geometry(doc, e))
@@ -276,6 +243,23 @@ const GLASS: [u8; 3] = [185, 215, 235];
 /// What an element looks like from above when it has a true shape: its upward faces, the
 /// lower ones first so the higher ones cover them.
 fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
+    own_symbol(c, e, shaded) || shape_above(c, e, shaded)
+}
+/// The plan symbol its family gives it, when there is one.
+fn own_symbol(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
+    let Some((marks, both)) = c.doc.plan_marks(e) else { return false };
+    if both {
+        shape_above(c, e, shaded);
+    }
+    for k in marks {
+        let pts: Vec<P2> = k.pts.iter().map(|p| p2(p[0], p[1])).collect();
+        let fill = k.fill.map(|f| [f[0], f[1], f[2], 255]);
+        let shape = if k.closed { Shape::Poly(pts) } else { Shape::Open(pts) };
+        c.push(e.id, shape, k.pen, BLACK, fill.filter(|_| k.closed), k.dash);
+    }
+    true
+}
+fn shape_above(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
     let Some(mut placed) = c.doc.shape_faces(e) else { return false };
     for (f, more) in placed.iter_mut().zip(c.doc.round_edges(e, [0.0, 0.0, -1.0], 0.2)) {
         f.1.get_or_insert_with(Vec::new).extend(more);
@@ -423,11 +407,10 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
         }
         Floor | Topo | Ceiling if e.pts.len() >= 3 => add(e.pts.clone(), z0, z1, col, 255),
         Roof if e.pts.len() >= 3 => {
-            let parts = roof_parts(e);
+            let parts = crate::roof::parts(e);
             if parts.is_empty() {
                 add(e.pts.clone(), z0, z1, col, 255);
             } else {
-                let k = e.slope.tan();
                 let base = ccw(e.pts.clone());
                 faces.push(Face { id: e.id, pts: base.iter().rev().map(|q| [q.x, q.y, z0]).collect(), color: col, alpha: 255, edges: None });
                 let m = base.len();
@@ -435,9 +418,8 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
                     let (a, b) = (base[i], base[(i + 1) % m]);
                     faces.push(Face { id: e.id, pts: vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], color: col, alpha: 255, edges: None });
                 }
-                for (part, a, n) in parts {
-                    let part = ccw(part);
-                    faces.push(Face { id: e.id, pts: part.iter().map(|q| [q.x, q.y, z1 + k * (*q - a).dot(n).max(0.0)]).collect(), color: col, alpha: 255, edges: None });
+                for part in parts {
+                    faces.push(Face { id: e.id, pts: part.pts.iter().map(|(q, h)| [q.x, q.y, z1 + h]).collect(), color: col, alpha: 255, edges: None });
                 }
             }
         }
@@ -456,10 +438,12 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
         Beam | WallFooting | Duct | Pipe | CableTray | Conduit if e.pts.len() >= 2 => add(bar(e.pts[0], e.pts[1], e.w.max(0.02)), z0, z1.max(z0 + 0.02), col, 255),
         Stair if e.pts.len() >= 2 => {
             let c = doc.stair_calc(e);
-            let d = (e.pts[1] - e.pts[0]).norm();
-            for i in 0..c.n.saturating_sub(1) {
-                let a = e.pts[0] + d * (i as f64 * c.tread);
-                add(bar(a, a + d * c.tread, e.w), z0, z0 + (i + 1) as f64 * c.riser, col, 255);
+            // (a straight stair is solid down to the floor; one that turns can be walked under)
+            let turns = e.pts.len() > 2;
+            for t in doc.stair_plan(e).treads {
+                let top = z0 + t.step as f64 * c.riser;
+                let low = if turns { (top - c.riser - mm(crate::stairs::UNDER)).max(z0) } else { z0 };
+                add(t.poly, low, top, col, 255);
             }
         }
         Ramp | Brace if e.pts.len() >= 2 => {
@@ -870,8 +854,8 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             }
             continue;
         }
-        for (part, _, _) in roof_parts(e) {
-            c.push(e.id, Shape::Poly(part), 1, BLACK, None, false);
+        for part in crate::roof::parts(e).into_iter().filter(|p| !p.gable) {
+            c.push(e.id, Shape::Poly(part.pts.into_iter().map(|p| p.0).collect()), 1, BLACK, None, false);
         }
     }
     // walls: outlines first, then fills so that joined walls clean up
@@ -943,6 +927,9 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         c.push(e.id, Shape::Poly(vec![cp - d * half - n * g, cp + d * half - n * g, cp + d * half + n * g, cp - d * half + n * g]), 0, BLACK, Some([255, 255, 255, 255]), false);
         c.line(e.id, cp - d * half - n * hw, cp - d * half + n * hw, 4);
         c.line(e.id, cp + d * half - n * hw, cp + d * half + n * hw, 4);
+        if !ceiling && own_symbol(c, e, shaded) {
+            continue;
+        }
         if e.kind == Window || ceiling {
             for s in [-1.0, 1.0] {
                 c.line(e.id, cp - d * half + n * (hw * s), cp + d * half + n * (hw * s), 2);
@@ -1004,16 +991,35 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             Stair if e.pts.len() >= 2 && !ceiling => {
                 let s = doc.stair_calc(e);
                 let d = (e.pts[1] - e.pts[0]).norm();
-                let n = d.perp() * (e.w * 0.5);
                 let a = e.pts[0];
-                let b = a + d * s.run;
-                c.poly(id, vec![a - n, b - n, b + n, a + n], 3, if shaded { tint(Stair, 255) } else { None });
-                for i in 1..s.n.saturating_sub(1) {
-                    let q = a + d * (i as f64 * s.tread);
-                    c.line(id, q - n, q + n, 1);
+                let way = if e.pts.len() > 2 {
+                    let plan = doc.stair_plan(e);
+                    for t in &plan.treads {
+                        c.poly(id, t.poly.clone(), 2, if shaded { tint(Stair, 255) } else { None });
+                    }
+                    plan.path
+                } else {
+                    let n = d.perp() * (e.w * 0.5);
+                    let b = a + d * s.run;
+                    c.poly(id, vec![a - n, b - n, b + n, a + n], 3, if shaded { tint(Stair, 255) } else { None });
+                    for i in 1..s.n.saturating_sub(1) {
+                        let q = a + d * (i as f64 * s.tread);
+                        c.line(id, q - n, q + n, 1);
+                    }
+                    vec![a, b]
+                };
+                // the way up along its middle, with an arrow where it ends
+                if let [.., y, z] = way[..] {
+                    let (d0, d1) = ((way[1] - way[0]).norm(), (z - y).norm());
+                    let mut line = way.clone();
+                    line[0] = line[0] + d0 * (s.tread * 0.3);
+                    line.pop();
+                    for w in line.windows(2) {
+                        c.line(id, w[0], w[1], 1);
+                    }
+                    c.arrow(id, line[line.len() - 1], z - d1 * (s.tread * 0.3), 1);
+                    c.text(id, way[0] - d0 * (4.0 * pm), "UP", 2.5, true, 0.0);
                 }
-                c.arrow(id, a + d * (s.tread * 0.3), b - d * (s.tread * 0.3), 1);
-                c.text(id, a - d * (4.0 * pm), "UP", 2.5, true, 0.0);
             }
             Ramp if e.pts.len() >= 2 && !ceiling => {
                 c.poly(id, bar(e.pts[0], e.pts[1], e.w), 3, if shaded { tint(Ramp, 255) } else { None });
@@ -1672,7 +1678,7 @@ fn annotations(c: &mut Ctx, hide: &Hide) {
                 crate::views::dim_ends(c, id, &mark, a2, b2, ax, nrm);
                 let ang = readable(ax.angle());
                 let up = p2(0.0, 1.0).rot(ang);
-                c.push(id, Shape::Text { p: a2.lerp(b2, 0.5) + up * (h_mm * pm * 0.9), s: fmt_len(doc.dim_value(e), doc.units), h: h_mm * pm, center: true, rot: ang, align: 0 }, 1, BLACK, None, false);
+                c.push(id, Shape::Text { p: a2.lerp(b2, 0.5) + up * (h_mm * pm * 0.9), s: if e.prop(crate::tie::EQUAL).is_empty() { fmt_len(doc.dim_value(e), doc.units) } else { "EQ".into() }, h: h_mm * pm, center: true, rot: ang, align: 0 }, 1, BLACK, None, false);
             }
             AngDim if e.pts.len() >= 4 => {
                 let (o, p1, p2_, pos) = (e.pts[0], e.pts[1], e.pts[2], e.pts[3]);

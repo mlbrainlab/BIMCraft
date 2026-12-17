@@ -210,7 +210,7 @@ impl Doc {
                 }
             }
             key = self.new_id().max(key + 1);
-            defs.push((key, ShapeDef { faces }));
+            defs.push((key, ShapeDef { faces, ..Default::default() }));
             let level = self.level_under(lo[2] as f64);
             let id = self.new_id();
             let class = b.class.trim_start_matches("IFC").to_lowercase();
@@ -663,7 +663,7 @@ impl App {
                     self.status = "Place rooms or spaces first: a gbXML file describes those.".into();
                     return true;
                 }
-                if let Some(p) = rfd::FileDialog::new().add_filter("gbXML", &["xml"]).set_file_name("model.xml").save_file() {
+                if let Some(p) = crate::buttons::FileDialog::new().add_filter("gbXML", &["xml"]).set_file_name("model.xml").save_file() {
                     self.status = match std::fs::write(&p, self.doc.gbxml()) {
                         Ok(_) => format!("Exported {}", p.display()),
                         Err(e) => format!("Could not export: {}", e),
@@ -687,7 +687,7 @@ impl App {
         if self.shot.is_some() {
             return None;
         }
-        rfd::FileDialog::new().add_filter(name, exts).pick_file()
+        crate::buttons::FileDialog::new().add_filter(name, exts).pick_file()
     }
     /// Brings a file in as the window about it says.
     pub fn take_file(&mut self, a: &Ask, path: PathBuf) {

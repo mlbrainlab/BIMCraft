@@ -82,6 +82,14 @@ pub fn work(inp: Box<dyn BufRead>, out: Box<dyn Write>) {
     use boa_engine::{js_string, property::Attribute, Context, JsArgs, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, Source};
     PIPES.set(Some((inp, out)));
     let Some(job) = hear() else { return };
+    let code = match crate::ts::plain(job["code"].as_str().unwrap_or("")) {
+        Ok(p) => p,
+        Err(e) => {
+            tell(&json!({"fail": e}));
+            PIPES.set(None);
+            return;
+        }
+    };
     let mut c = Context::default();
     c.runtime_limits_mut().set_loop_iteration_limit(ROUNDS_MOST);
     c.runtime_limits_mut().set_recursion_limit(400);
@@ -104,7 +112,7 @@ pub fn work(inp: Box<dyn BufRead>, out: Box<dyn Write>) {
         .and_then(|_| c.register_global_property(js_string!("__names"), JsString::from(job["names"].as_str().unwrap_or("")), Attribute::all()))
         .and_then(|_| c.register_global_property(js_string!("__given"), JsString::from(job["given"].to_string().as_str()), Attribute::all()))
         .and_then(|_| c.eval(Source::from_bytes(PRELUDE)));
-    let end = ready.and_then(|_| c.eval(Source::from_bytes(job["code"].as_str().unwrap_or("")))).and_then(|v| {
+    let end = ready.and_then(|_| c.eval(Source::from_bytes(&code.code))).and_then(|v| {
         if v.is_undefined() {
             return Ok(Value::Null);
         }
@@ -118,7 +126,7 @@ pub fn work(inp: Box<dyn BufRead>, out: Box<dyn Write>) {
     });
     match end {
         Ok(v) => tell(&json!({"done": v})),
-        Err(e) => tell(&json!({"fail": e.to_string().lines().filter(|l| !l.contains("unknown at :?")).take(6).collect::<Vec<_>>().join("\n")})),
+        Err(e) => tell(&json!({"fail": code.say(&e.to_string()).lines().filter(|l| !l.contains("unknown at :?")).take(6).collect::<Vec<_>>().join("\n")})),
     };
     PIPES.set(None);
 }
@@ -178,9 +186,9 @@ pub struct Said {
     pub said: Vec<String>,
     pub value: Value,
 }
-/// Is this script written in JavaScript? (Its first line says so.)
+/// Is this script written in JavaScript, or TypeScript? (Its first line says so.)
 pub fn is_js(text: &str) -> bool {
-    text.trim_start().to_lowercase().starts_with("// javascript")
+    text.trim_start().to_lowercase().starts_with("// javascript") || crate::ts::is_ts(text)
 }
 /// Runs code on the project of a snapshot. A mistake gives its message; what was done until
 /// then stays in the snapshot, so the caller throws that away.
@@ -198,7 +206,7 @@ pub fn run(s: &mut Snap, code: &str, given: &BTreeMap<String, f64>) -> Result<Sa
         let _ = send.send(None);
     });
     // what is about the sitting, not the project, stays outside
-    let names: Vec<&str> = crate::agent::tools().iter().filter(|t| !matches!(t.group, "Try out" | "Project") && !matches!(t.name, "run_javascript" | "render_view")).map(|t| t.name).collect();
+    let names: Vec<&str> = crate::agent::tools().iter().filter(|t| !matches!(t.group, "Try out" | "Project") && !matches!(t.name, "run_javascript" | "render_view" | "press_button")).map(|t| t.name).collect();
     let mut tell = |v: Value| writeln!(w.to, "{v}").and_then(|_| w.to.flush()).map_err(|_| "The helper for JavaScript ended early".to_string());
     tell(json!({"code": code, "names": names.join(" "), "given": given}))?;
     let (begun, mut out) = (Instant::now(), Said::default());

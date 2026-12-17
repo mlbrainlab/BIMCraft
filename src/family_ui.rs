@@ -14,6 +14,8 @@ pub struct FamilyState {
     pub id: Id,
     pub tab: usize,
     pub form: usize,
+    /// the part chosen in its plan symbol
+    pub mark: usize,
     pub ty: usize,
     pub yaw: f64,
     pub pitch: f64,
@@ -26,7 +28,7 @@ pub struct FamilyState {
 }
 impl Default for FamilyState {
     fn default() -> Self {
-        FamilyState { id: 0, tab: 0, form: 0, ty: 0, yaw: 0.6, pitch: 0.45, near: 1.0, name: None, drag: None, said: String::new(), pic: None }
+        FamilyState { id: 0, tab: 0, form: 0, mark: 0, ty: 0, yaw: 0.6, pitch: 0.45, near: 1.0, name: None, drag: None, said: String::new(), pic: None }
     }
 }
 
@@ -90,6 +92,7 @@ fn three(ui: &mut egui::Ui, label: &str, t: &mut [String; 3], f: &Family, n: &Na
 }
 
 const BODIES: [&str; 5] = ["Extrusion", "Blend", "Revolve", "Sweep", "Swept Blend"];
+const ANOTHER: &str = "Another Family";
 fn body_of(b: &Body) -> usize {
     match b {
         Body::Extrusion(..) => 0,
@@ -97,6 +100,7 @@ fn body_of(b: &Body) -> usize {
         Body::Revolve(..) => 2,
         Body::Sweep(..) => 3,
         Body::SweptBlend(..) => 4,
+        Body::Nested(..) => 5,
     }
 }
 /// A shape of another kind that keeps the outline it had.
@@ -105,6 +109,7 @@ fn other_body(b: &Body, k: usize, feet: bool) -> Body {
     let (o, p) = match b {
         Body::Extrusion(o, _) | Body::Blend(o, _, _) | Body::Revolve(o, _) => (o.clone(), None),
         Body::Sweep(o, p, _) | Body::SweptBlend(o, _, p) => (o.clone(), Some(p.clone())),
+        Body::Nested(..) => (Outline::Rect(l(600.0), l(600.0)), None),
     };
     let path = p.unwrap_or_else(|| vec![[l(0.0), l(0.0)], [l(900.0), l(0.0)], [l(900.0), l(600.0)]]);
     let small = Outline::Rect(l(300.0), l(300.0));
@@ -190,7 +195,9 @@ impl App {
                 (self.kit.family.id, self.kit.family.name) = (id, None);
             }
             let used = self.doc.family_uses(&self.doc.kit.families[at], None);
-            let r = ui.add_enabled(used == 0, egui::Button::new("Delete")).on_disabled_hover_text(format!("{} placed in the project. Delete them or give them another type first.", used));
+            let around = self.doc.families_around(&self.doc.kit.families[at].name, None);
+            let why = if used > 0 { format!("{} placed in the project. Delete them or give them another type first.", used) } else { format!("It stands inside {}. Take it out there first.", around.join(", ")) };
+            let r = ui.add_enabled(used == 0 && around.is_empty(), egui::Button::new("Delete")).on_disabled_hover_text(why);
             if r.clicked() {
                 let f = self.doc.kit.families.remove(at);
                 let names: Vec<String> = f.types.iter().map(|t| f.full(t)).collect();
@@ -242,7 +249,7 @@ impl App {
             place = ui.button(RichText::new("Place It").strong()).on_hover_text("Close this window and click in a plan to place this type").clicked();
         });
         ui.horizontal(|ui| {
-            for (i, n) in ["Shapes", "Sizes and Types"].into_iter().enumerate() {
+            for (i, n) in ["Shapes", "Sizes and Types", "Plan Symbol"].into_iter().enumerate() {
                 ui.selectable_value(&mut s.tab, i, n);
             }
             ui.label(RichText::new(format!("Plain numbers are {}.", if f.feet { "feet; 3' 6\" and 900 mm work too" } else { "millimetres; 2.4 m and 3' 6\" work too" })).color(grey_text()));
@@ -250,21 +257,29 @@ impl App {
         ui.separator();
         let names = f.values(s.ty, &BTreeMap::new(), usual);
         let mut rename: Option<(usize, String)> = None;
+        let mut show: Option<String> = None;
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(600.0);
                 ui.set_height(470.0);
                 if s.tab == 0 {
-                    shapes_page(ui, s, &mut f, &old, names.as_ref().unwrap_or(&Names::new()));
+                    show = shapes_page(ui, s, &mut f, &old, names.as_ref().unwrap_or(&Names::new()), &self.doc.kit.families);
+                } else if s.tab == 2 {
+                    plan_page(ui, s, &mut f, &old, names.as_ref().unwrap_or(&Names::new()));
                 } else {
                     rename = sizes_page(ui, s, &mut f, &self.doc, names.as_ref().unwrap_or(&Names::new()));
                 }
             });
             ui.separator();
             ui.vertical(|ui| {
-                let made = f.values(s.ty, &BTreeMap::new(), usual).and_then(|n| f.build(&n));
-                preview(ui, s, made.as_deref().unwrap_or(&[]), self.doc.color_of(&Element { kind: f.kind, ..Default::default() }));
-                match &made {
+                let made = f.values(s.ty, &BTreeMap::new(), usual).and_then(|n| f.build(&n, &self.doc.kit.families));
+                let marks = f.values(s.ty, &BTreeMap::new(), usual).and_then(|n| f.marks(&n));
+                if s.tab == 2 {
+                    plan_preview(ui, &f, made.as_deref().unwrap_or(&[]), marks.as_deref().unwrap_or(&[]));
+                } else {
+                    preview(ui, s, made.as_deref().unwrap_or(&[]), self.doc.color_of(&Element { kind: f.kind, ..Default::default() }));
+                }
+                match &marks.and(made) {
                     Ok(l) => {
                         let (lo, hi) = span(l);
                         let u = self.doc.units;
@@ -291,6 +306,9 @@ impl App {
         if f != old {
             self.doc.set_family(at, f);
         }
+        if let Some(i) = show.and_then(|n| self.doc.kit.families.iter().position(|x| x.name == n)) {
+            self.open_families(Some(i));
+        }
         if let Some((i, to)) = rename {
             self.kit.family.said = self.doc.rename_family_param(at, i, &to).err().unwrap_or_default();
         }
@@ -312,10 +330,10 @@ impl App {
         }
     }
     fn load_family(&mut self) {
-        let Some(p) = rfd::FileDialog::new().add_filter("BIMCraft family", &["bimfamily"]).pick_file() else { return };
+        let Some(p) = crate::buttons::FileDialog::new().add_filter("BIMCraft family", &["bimfamily"]).pick_file() else { return };
         self.kit.family.said = match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| read_family(&t)) {
             Ok(f) => {
-                let at = self.doc.add_family(f);
+                let at = self.doc.add_whole(f);
                 let s = &mut self.kit.family;
                 (s.id, s.form, s.ty) = (self.doc.kit.families[at].id, 0, 0);
                 String::new()
@@ -324,9 +342,9 @@ impl App {
         };
     }
     fn save_family(&mut self, at: usize) {
-        let f = &self.doc.kit.families[at];
+        let f = &self.doc.family_whole(at);
         let name: String = f.name.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '-' } else { c }).collect();
-        let Some(p) = rfd::FileDialog::new().add_filter("BIMCraft family", &["bimfamily"]).set_file_name(format!("{}.bimfamily", name)).save_file() else { return };
+        let Some(p) = crate::buttons::FileDialog::new().add_filter("BIMCraft family", &["bimfamily"]).set_file_name(format!("{}.bimfamily", name)).save_file() else { return };
         self.kit.family.said = match serde_json::to_string_pretty(f).map_err(|e| e.to_string()).and_then(|t| std::fs::write(&p, t).map_err(|e| e.to_string())) {
             Ok(_) => String::new(),
             Err(e) => format!("Could not save it: {}", e),
@@ -336,6 +354,9 @@ impl App {
 /// A family from the words of its file.
 pub fn read_family(text: &str) -> Result<Family, String> {
     let mut f: Family = serde_json::from_str(text).map_err(|_| "that file is not a BIMCraft family".to_string())?;
+    if f.inside.iter().any(|x| !KINDS.contains(&x.kind) || x.types.is_empty()) {
+        return Err("a family inside it can't be read".into());
+    }
     if !KINDS.contains(&f.kind) || (f.forms.is_empty() && f.params.is_empty()) {
         return Err("that file is not a BIMCraft family".into());
     }
@@ -345,8 +366,12 @@ pub fn read_family(text: &str) -> Result<Family, String> {
     Ok(f)
 }
 
-/// The shapes: a list, and everything about the chosen one.
-fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Family, n: &Names) {
+/// The shapes: a list, and everything about the chosen one. Gives the name of a family inside
+/// this one that is to be opened.
+fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Family, n: &Names, all: &[Family]) -> Option<String> {
+    let mut show = None;
+    // (one that has this family inside can't stand in it)
+    let others: Vec<&Family> = all.iter().filter(|x| !x.holds(&old.name, all)).collect();
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(150.0);
@@ -370,6 +395,20 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                         ui.close_menu();
                     }
                 }
+                ui.separator();
+                ui.add_enabled_ui(!others.is_empty(), |ui| {
+                    ui.menu_button(ANOTHER, |ui| {
+                        roomy(ui);
+                        for x in &others {
+                            if ui.button(&x.name).clicked() {
+                                let ty = x.types.first().map(|t| t.name.clone()).unwrap_or_default();
+                                f.forms.push(Form { name: x.name.clone(), body: Body::Nested(x.name.clone(), ty, Default::default()), ..Default::default() });
+                                (s.form, s.name) = (f.forms.len() - 1, None);
+                                ui.close_menu();
+                            }
+                        }
+                    }).response.on_disabled_hover_text("Make or load another family first");
+                });
             });
             if s.form < f.forms.len() {
                 ui.horizontal(|ui| {
@@ -415,7 +454,7 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                 ui.end_row();
                 ui.label("Made by");
                 let mut k = body_of(&x.body);
-                egui::ComboBox::from_id_salt("fam_body").width(190.0).selected_text(BODIES[k]).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("fam_body").width(190.0).selected_text(BODIES.get(k).copied().unwrap_or(ANOTHER)).show_ui(ui, |ui| {
                     for (i, b) in BODIES.iter().enumerate() {
                         ui.selectable_value(&mut k, i, *b);
                     }
@@ -445,6 +484,42 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                     ui.label(RichText::new("Path along the ground").strong());
                     corners_ui(ui, 2, p, 2, false, old, n, drag);
                 }
+                Body::Nested(name, ty, own) => {
+                    egui::Grid::new("fam_nested").num_columns(2).min_col_width(96.0).show(ui, |ui| {
+                        ui.label("Family");
+                        ui.horizontal(|ui| {
+                            let was = name.clone();
+                            egui::ComboBox::from_id_salt("fam_in").width(190.0).selected_text(was.clone()).show_ui(ui, |ui| {
+                                for x in &others {
+                                    ui.selectable_value(name, x.name.clone(), &x.name);
+                                }
+                            });
+                            if *name != was {
+                                *ty = others.iter().find(|x| x.name == *name).and_then(|x| x.types.first()).map(|t| t.name.clone()).unwrap_or_default();
+                                own.clear();
+                            }
+                            if ui.add_enabled(all.iter().any(|x| x.name == *name), egui::Button::new("Edit It")).clicked() {
+                                show = Some(name.clone());
+                            }
+                        });
+                        ui.end_row();
+                        let Some(x) = all.iter().find(|x| x.name == *name) else { return };
+                        ui.label("Type");
+                        egui::ComboBox::from_id_salt("fam_in_type").width(190.0).selected_text(ty.clone()).show_ui(ui, |ui| {
+                            for t in &x.types {
+                                ui.selectable_value(ty, t.name.clone(), &t.name);
+                            }
+                        });
+                        ui.end_row();
+                        let t = x.types.iter().find(|t| t.name == *ty);
+                        for p in x.params.iter().filter(|p| p.formula.trim().is_empty()) {
+                            let mut v = own.get(&p.name).cloned().unwrap_or_default();
+                            let usual = t.and_then(|t| t.values.get(&p.name)).map(|s| s.as_str()).unwrap_or("");
+                            sum_row(ui, &p.name, &mut v, old, n, &if usual.is_empty() { "as its type".to_string() } else { format!("as its type: {usual}") });
+                            if v.is_empty() { own.remove(&p.name); } else { own.insert(p.name.clone(), v); }
+                        }
+                    });
+                }
             }
             ui.add_space(4.0);
             egui::Grid::new("fam_form_more").num_columns(2).min_col_width(96.0).show(ui, |ui| {
@@ -455,13 +530,15 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                     _ => {}
                 }
                 three(ui, "Position", &mut x.at, old, n);
-                ui.label("Direction");
-                ui.horizontal(|ui| {
-                    for (i, w) in ["Up", "To the back", "To the right"].into_iter().enumerate() {
-                        ui.selectable_value(&mut x.way, i as u8, w);
-                    }
-                });
-                ui.end_row();
+                if !matches!(x.body, Body::Nested(..)) {
+                    ui.label("Direction");
+                    ui.horizontal(|ui| {
+                        for (i, w) in ["Up", "To the back", "To the right"].into_iter().enumerate() {
+                            ui.selectable_value(&mut x.way, i as u8, w);
+                        }
+                    });
+                    ui.end_row();
+                }
                 sum_row(ui, "Turned (degrees)", &mut x.turn, old, n, "0");
                 sum_row(ui, "Copies", &mut x.copies, old, n, "1");
                 if !x.copies.trim().is_empty() {
@@ -483,6 +560,186 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
             });
         }));
     });
+    show
+}
+
+const DRAWS: [&str; 4] = ["Line", "Rectangle", "Circle", "Arc"];
+fn draw_name(d: &Draw) -> &'static str {
+    match d {
+        Draw::Lines(_, true) => "Corners",
+        Draw::Lines(..) => DRAWS[0],
+        Draw::Rect(..) => DRAWS[1],
+        Draw::Circle(_) => DRAWS[2],
+        Draw::Arc(..) => DRAWS[3],
+    }
+}
+/// The leaf of a door standing open, and the way it swings.
+fn swing(f: &Family) -> Vec<Mark> {
+    let w = if f.params.iter().any(|p| p.name == "Width") { "Width" } else if f.feet { "3" } else { "900" };
+    let at = || [format!("0 - {w} / 2"), format!("{WALL} / 2")];
+    let z = String::new;
+    vec![
+        Mark { draw: Draw::Lines(vec![[z(), z()], [z(), w.into()]], false), at: at(), pen: 3, ..Default::default() },
+        Mark { draw: Draw::Arc(w.into(), "0".into(), "90".into()), at: at(), ..Default::default() },
+    ]
+}
+/// The lines of the plan symbol: a list, and everything about the chosen one.
+fn plan_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Family, n: &Names) {
+    s.mark = s.mark.min(f.plan.len().saturating_sub(1));
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(150.0);
+            egui::ScrollArea::vertical().id_salt("fam_marks").max_height(330.0).show(ui, |ui| {
+                ui.set_width(142.0);
+                for (i, k) in f.plan.iter().enumerate() {
+                    if ui.selectable_label(s.mark == i, format!("{}  {}", i + 1, draw_name(&k.draw))).clicked() {
+                        (s.mark, s.drag) = (i, None);
+                    }
+                }
+            });
+            ui.separator();
+            ui.menu_button("Add a Line or Area", |ui| {
+                roomy(ui);
+                let l = |x: f64| if f.feet { short(x / 304.8 * 1.016) } else { short(x) };
+                let c = |x: f64, y: f64| [l(x), l(y)];
+                let mut new = vec![];
+                for (name, draw) in [
+                    ("Line", Draw::Lines(vec![c(-300.0, 0.0), c(300.0, 0.0)], false)),
+                    ("Corners", Draw::Lines(vec![c(-300.0, -300.0), c(300.0, -300.0), c(0.0, 300.0)], true)),
+                    ("Rectangle", Draw::Rect(l(600.0), l(600.0))),
+                    ("Circle", Draw::Circle(l(300.0))),
+                    ("Arc", Draw::Arc(l(300.0), "0".into(), "90".into())),
+                ] {
+                    if ui.button(name).clicked() {
+                        new = vec![Mark { draw, ..Default::default() }];
+                    }
+                }
+                if f.kind == Kind::Door && ui.button("Door Swing").clicked() {
+                    new = swing(f);
+                }
+                if !new.is_empty() {
+                    f.plan.extend(new);
+                    s.mark = f.plan.len() - 1;
+                    ui.close_menu();
+                }
+            });
+            if s.mark < f.plan.len() {
+                ui.horizontal(|ui| {
+                    if ui.button("Copy").clicked() {
+                        let k = f.plan[s.mark].clone();
+                        f.plan.insert(s.mark + 1, k);
+                        s.mark += 1;
+                    }
+                    if ui.button("Delete").clicked() {
+                        f.plan.remove(s.mark);
+                        s.mark = s.mark.saturating_sub(1);
+                    }
+                });
+                ui.horizontal(|ui| {
+                    for (w, by) in [("Up", -1i32), ("Down", 1)] {
+                        let to = s.mark as i32 + by;
+                        let can = to >= 0 && (to as usize) < f.plan.len();
+                        if ui.add_enabled(can, egui::Button::new(w)).on_hover_text("The later ones are drawn over the earlier ones").clicked() {
+                            f.plan.swap(s.mark, to as usize);
+                            s.mark = to as usize;
+                        }
+                    }
+                });
+                ui.checkbox(&mut f.both, "Shape under it").on_hover_text("Draw the shape seen from above too, under the symbol");
+            }
+        });
+        ui.separator();
+        let Some(k) = f.plan.get_mut(s.mark) else {
+            ui.add(egui::Label::new("Without a symbol of its own, a plan shows the shape as it is seen from above. Add lines and areas to show something simpler instead; their measures can be sums of the named sizes.").wrap());
+            return;
+        };
+        egui::ScrollArea::vertical().id_salt("fam_mark").max_height(465.0).auto_shrink([false, false]).show(ui, |ui| ui.vertical(|ui| {
+            if let Draw::Lines(l, round) = &mut k.draw {
+                ui.label(RichText::new("Corners: to the right, and to the back").strong());
+                let least = if *round { 3 } else { 2 };
+                corners_ui(ui, 0, l, least, *round, old, n, &mut s.drag);
+                let many = l.len();
+                ui.add_enabled(many > 2, egui::Checkbox::new(round, "The last joins the first"));
+            }
+            egui::Grid::new("fam_mark_grid").num_columns(2).min_col_width(96.0).show(ui, |ui| {
+                match &mut k.draw {
+                    Draw::Lines(..) => {}
+                    Draw::Rect(w, d) => {
+                        sum_row(ui, "Width", w, old, n, "");
+                        sum_row(ui, "Depth", d, old, n, "");
+                    }
+                    Draw::Circle(r) => sum_row(ui, "Radius", r, old, n, ""),
+                    Draw::Arc(r, a, b) => {
+                        sum_row(ui, "Radius", r, old, n, "");
+                        sum_row(ui, "From (degrees)", a, old, n, "0 is to the right");
+                        sum_row(ui, "To (degrees)", b, old, n, "90 is to the back");
+                    }
+                }
+                ui.label("Position");
+                ui.horizontal(|ui| {
+                    for (i, hint) in ["right", "back"].into_iter().enumerate() {
+                        sum_field(ui, &mut k.at[i], old, n, 92.0, hint);
+                    }
+                });
+                ui.end_row();
+                sum_row(ui, "Turned (degrees)", &mut k.turn, old, n, "0");
+                sum_row(ui, "Shown when", &mut k.show, old, n, "always");
+                ui.label("Line");
+                ui.horizontal(|ui| {
+                    for (w, pen) in [("Thin", 1), ("Medium", 3), ("Heavy", 5)] {
+                        ui.selectable_value(&mut k.pen, pen, w);
+                    }
+                    ui.checkbox(&mut k.dash, "Dashed");
+                });
+                ui.end_row();
+                if !matches!(k.draw, Draw::Arc(..) | Draw::Lines(_, false)) {
+                    ui.label("Filled");
+                    ui.horizontal(|ui| {
+                        let mut on = k.fill.is_some();
+                        if ui.checkbox(&mut on, "").on_hover_text("Covers what is drawn under it").changed() {
+                            k.fill = on.then_some([255, 255, 255]);
+                        }
+                        if let Some(c) = &mut k.fill {
+                            ui.color_edit_button_srgb(c);
+                        }
+                    });
+                    ui.end_row();
+                }
+            });
+        }));
+    });
+}
+/// The symbol over the shape seen from above.
+fn plan_preview(ui: &mut egui::Ui, f: &Family, faces: &[ShapeFace], marks: &[PlanMark]) {
+    let (r, _) = ui.allocate_exact_size(vec2(375.0, 400.0), Sense::hover());
+    let p = ui.painter_at(r);
+    p.rect(r, 2.0, Color32::WHITE, Stroke::new(1.0, c3()));
+    let seen: Vec<P2> = faces.iter().flat_map(|f| &f.pts).map(|q| p2(q[0] as f64, q[1] as f64)).chain(marks.iter().flat_map(|k| &k.pts).map(|q| p2(q[0], q[1]))).chain([p2(0.0, 0.0)]).collect();
+    let (lo, hi) = crate::kit::bounds(&seen);
+    let (mid, k) = (lo.lerp(hi, 0.5), 330.0 / (hi.x - lo.x).max(hi.y - lo.y).max(0.1));
+    let out = |x: f64, y: f64| pos2(r.center().x + ((x - mid.x) * k) as f32, r.center().y - ((y - mid.y) * k) as f32);
+    let faint = if marks.is_empty() || f.both { Color32::from_gray(90) } else { Color32::from_gray(205) };
+    for [a, b] in faces.iter().flat_map(|f| f.lines.iter().flatten()) {
+        p.line_segment([out(a[0] as f64, a[1] as f64), out(b[0] as f64, b[1] as f64)], Stroke::new(1.0, faint));
+    }
+    for m in marks {
+        let mut l: Vec<egui::Pos2> = m.pts.iter().map(|q| out(q[0], q[1])).collect();
+        if let Some(c) = m.fill.filter(|_| m.closed) {
+            let flat: Vec<P2> = m.pts.iter().map(|q| p2(q[0], q[1])).collect();
+            for part in crate::kit::convex_parts(&flat) {
+                p.add(egui::Shape::convex_polygon(part.iter().map(|q| out(q.x, q.y)).collect(), Color32::from_rgb(c[0], c[1], c[2]), Stroke::NONE));
+            }
+        }
+        if m.closed {
+            l.push(l[0]);
+        }
+        let line = Stroke::new(0.8 + m.pen as f32 * 0.35, Color32::BLACK);
+        if m.dash { p.extend(egui::Shape::dashed_line(&l, line, 8.0, 5.0)); } else { p.add(egui::Shape::line(l, line)); }
+    }
+    let o = out(0.0, 0.0);
+    for d in [vec2(5.0, 0.0), vec2(0.0, 5.0)] {
+        p.line_segment([o - d, o + d], Stroke::new(1.0, focus()));
+    }
 }
 
 fn outline_ui(ui: &mut egui::Ui, title: &str, which: usize, o: &mut Outline, f: &Family, n: &Names, drag: &mut Option<(usize, usize)>) {
@@ -640,7 +897,9 @@ fn sizes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, doc: &Doc,
                         }
                     }
                     let used = doc.family_uses(&old, Some(i));
-                    if old.types.len() > 1 && ui.add_enabled(used == 0, egui::Button::new("x").small()).on_hover_text("Delete this type").on_disabled_hover_text(format!("{} of this type placed in the project.", used)).clicked() {
+                    let around = doc.families_around(&old.name, Some(&t.name));
+                    let why = if used > 0 { format!("{} of this type placed in the project.", used) } else { format!("{} has this type inside.", around.join(", ")) };
+                    if old.types.len() > 1 && ui.add_enabled(used == 0 && around.is_empty(), egui::Button::new("x").small()).on_hover_text("Delete this type").on_disabled_hover_text(why).clicked() {
                         less = Some(i);
                     }
                 });
@@ -861,14 +1120,22 @@ mod tests {
         }
         app.add_start("Table");
         assert!(app.doc.kit.families.len() == STARTS.len() + 1 && app.doc.kit.families.last().unwrap().name == "Table 2");
+        // (one with another inside, and a door with a symbol)
+        let f = app.doc.kit.families.last_mut().unwrap();
+        f.forms.push(Form { body: Body::Nested("Shelves".into(), "900 wide".into(), [("Width".into(), "Width / 2".into())].into()), ..Default::default() });
+        let door = app.doc.kit.families.iter_mut().find(|f| f.kind == Kind::Door).unwrap();
+        door.plan = swing(door);
+        for draw in [Draw::Rect("Width".into(), "90".into()), Draw::Circle("90".into())] {
+            door.plan.push(Mark { draw, fill: Some([200, 0, 0]), dash: true, ..Default::default() });
+        }
         // every family, page and shape draws, and looking at them changes nothing
         app.doc.families_follow();
         let was = app.doc.clone();
         for i in 0..app.doc.kit.families.len() {
             app.open_families(Some(i));
-            for tab in 0..2 {
+            for tab in 0..3 {
                 for form in 0..app.doc.kit.families[i].forms.len() {
-                    (app.kit.family.tab, app.kit.family.form) = (tab, form);
+                    (app.kit.family.tab, app.kit.family.form, app.kit.family.mark) = (tab, form, form);
                     for _ in 0..2 {
                         let _ = ctx.run(Default::default(), |ctx| app.dialogs(ctx));
                     }
@@ -922,7 +1189,7 @@ mod tests {
                 let mut f = start("Blank", feet);
                 f.forms[0].body = other_body(&f.forms[0].body, k, feet);
                 let n = f.values(0, &BTreeMap::new(), mm(200.0)).unwrap();
-                let l = f.build(&n).unwrap_or_else(|e| panic!("{k}: {e}"));
+                let l = f.build(&n, &[]).unwrap_or_else(|e| panic!("{k}: {e}"));
                 let img = picture(&l, [200, 100, 50], 0.6, 0.4, 1.0, 80, 80);
                 assert!(img.pixels.iter().filter(|p| **p != field()).count() > 300, "{k}");
             }

@@ -358,7 +358,9 @@ pub fn tools() -> Vec<Tool> {
         t("define_data", "Change", "Describes a kind of data of your own to store on elements, out of the way of the values people see.", true, json!({"kind": {"type": "string", "minLength": 1}, "fields": {"type": "object", "description": "Field name to one of: number, text, yes_no, element, numbers, texts, object", "additionalProperties": {"type": "string", "enum": DATA_TYPES}}}), &["kind", "fields"]),
         t("store_data", "Change", "Stores data of a defined kind on elements, or takes it away.", true, json!({"ids": ids, "kind": {"type": "string"}, "data": {"type": ["object", "null"], "description": "null takes it away"}}), &["ids", "kind", "data"]),
         t("run_script", "Change", "Runs BIMCraft's own small script language. Ask with help: true for its words.", true, json!({"code": {"type": "string", "maxLength": 200_000}, "help": {"type": "boolean"}}), &[]),
-        t("run_javascript", "Change", "Runs JavaScript for work with many steps. Every tool here is a function: bim.find_elements({category: 'Doors'}) gives the same answer object. print(...) and the last value come back. No files, no network. It is kept as one change.", true, json!({"code": {"type": "string", "maxLength": 200_000}}), &["code"]),
+        t("run_javascript", "Change", "Runs JavaScript or TypeScript (types are taken out, not checked) for work with many steps. Every tool here is a function: bim.find_elements({category: 'Doors'}) gives the same answer object. print(...) and the last value come back. No files, no network. It is kept as one change.", true, json!({"code": {"type": "string", "maxLength": 200_000}}), &["code"]),
+        t("list_buttons", "Ask", "Finds buttons of the program by words, for anything the other tools do not cover: what they are called, what they ask for, their options.", false, json!({"words": {"type": "string", "description": "Such as: gable, or railing stair"}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000}}), &[]),
+        t("press_button", "Change", "Presses a button of the program on a copy of the project, then clicks, types and uses the window it opens, all in one go: every call starts from the project as it is. Without do it tells what the button waits for and which controls its window has. What changed in the copy is then kept like any other change.", true, crate::buttons::schema(), &["button"]),
         t("create_level", "Change", "Adds a level with its floor plan and ceiling plan.", true, json!({"name": {"type": "string", "minLength": 1}, "elevation": {"type": "number"}}), &["name", "elevation"]),
         t("create_grid", "Change", "Adds grid lines.", true, json!({"lines": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["name", "from", "to"], "properties": {"name": {"type": "string"}, "from": p2d, "to": p2d}}}}), &["lines"]),
         t("create_schedule", "Documents", "Adds a schedule of a category.", true, json!({"category": cat, "name": {"type": "string"}}), &["category"]),
@@ -1080,6 +1082,8 @@ pub fn act(s: &mut Snap, name: &str, a: &Value) -> Result<Answer, String> {
             let r = crate::js::run(s, a["code"].as_str().unwrap_or(""), &BTreeMap::new())?;
             json!({"said": r.said, "value": r.value}).into()
         }
+        "list_buttons" => crate::buttons::list(a).into(),
+        "press_button" => crate::buttons::press(s, a)?,
         "create_level" => {
             let (n, z) = (a["name"].as_str().unwrap_or(""), a["elevation"].as_f64().unwrap_or(0.0) * MM);
             if s.doc.levels.iter().any(|l| l.name.eq_ignore_ascii_case(n) || (l.elev - z).abs() < mm(1.0)) {

@@ -379,9 +379,9 @@ impl App {
                 }
                 let base = file_name(&self.doc.info.name);
                 let done = match id {
-                    "save_library" => rfd::FileDialog::new().add_filter("BIMCraft library", &["bimcraft"]).set_file_name(format!("{} types.bimcraft", base)).save_file().map(|p| serde_json::to_string(&library(&self.doc)).map_err(|e| e.to_string()).and_then(|s| std::fs::write(&p, s).map_err(|e| e.to_string())).map(|_| p)),
-                    "save_component" => rfd::FileDialog::new().add_filter("3D shape", &["obj"]).set_file_name("component.obj").save_file().map(|p| std::fs::write(&p, component(&self.doc, &chosen)).map_err(|e| e.to_string()).map(|_| p)),
-                    _ => rfd::FileDialog::new().pick_folder().map(|d| save_tables(&self.doc, &d).map(|_| d)),
+                    "save_library" => crate::buttons::FileDialog::new().add_filter("BIMCraft library", &["bimcraft"]).set_file_name(format!("{} types.bimcraft", base)).save_file().map(|p| serde_json::to_string(&library(&self.doc)).map_err(|e| e.to_string()).and_then(|s| std::fs::write(&p, s).map_err(|e| e.to_string())).map(|_| p)),
+                    "save_component" => crate::buttons::FileDialog::new().add_filter("3D shape", &["obj"]).set_file_name("component.obj").save_file().map(|p| std::fs::write(&p, component(&self.doc, &chosen)).map_err(|e| e.to_string()).map(|_| p)),
+                    _ => crate::buttons::FileDialog::new().pick_folder().map(|d| save_tables(&self.doc, &d).map(|_| d)),
                 };
                 if let Some(d) = done {
                     self.status = match d {
@@ -474,7 +474,7 @@ impl App {
                     ui.label(format!("{}  {}", if Path::new(&l.path).exists() { "✔" } else { "not found:" }, l.name));
                 }
                 if ui.button("Choose a Folder...").clicked() && self.shot.is_none() {
-                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(d) = crate::buttons::FileDialog::new().pick_folder() {
                         self.status = match hand_over(&self.doc, &d) {
                             Ok(w) => w,
                             Err(e) => format!("Could not write it: {}", e),
@@ -1004,9 +1004,9 @@ impl App {
         ui.horizontal(|ui| {
             if ui.add_enabled(!picks.is_empty(), egui::Button::new(format!("Save {} as PDF...", picks.len()))).clicked() && self.shot.is_none() {
                 let done = if self.kit.extra.apart {
-                    rfd::FileDialog::new().pick_folder().map(|d| self.print_apart(&picks, &d))
+                    crate::buttons::FileDialog::new().pick_folder().map(|d| self.print_apart(&picks, &d))
                 } else {
-                    rfd::FileDialog::new().add_filter("PDF document", &["pdf"]).set_file_name(format!("{}.pdf", file_name(&self.doc.info.name))).save_file().map(|p| std::fs::write(&p, crate::files_out::pdf(&self.doc, &picks, &self.hides)).map(|_| 1).map_err(|e| e.to_string()))
+                    crate::buttons::FileDialog::new().add_filter("PDF document", &["pdf"]).set_file_name(format!("{}.pdf", file_name(&self.doc.info.name))).save_file().map(|p| std::fs::write(&p, crate::files_out::pdf(&self.doc, &picks, &self.hides)).map(|_| 1).map_err(|e| e.to_string()))
                 };
                 if let Some(d) = done {
                     self.status = match d {
@@ -1176,11 +1176,17 @@ impl App {
 }
 /// Opens a file with the program this computer uses for its kind.
 fn open_with_system(p: &Path) -> std::io::Result<()> {
+    if crate::buttons::quiet() {
+        return Ok(());
+    }
     let program = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     std::process::Command::new(program).arg(p).spawn().map(|_| ())
 }
 /// Sends a PDF to the usual printer; false when the computer could not.
 fn print_with_system(p: &Path) -> std::io::Result<bool> {
+    if crate::buttons::quiet() {
+        return Ok(false);
+    }
     let done = if cfg!(windows) {
         std::process::Command::new("powershell").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", "try { Start-Process -FilePath $env:BIMCRAFT_PRINT -Verb Print -ErrorAction Stop } catch { exit 1 }"]).env("BIMCRAFT_PRINT", p).status()
     } else {

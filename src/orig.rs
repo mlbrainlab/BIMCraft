@@ -2194,6 +2194,8 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
         return false;
     }
     defs.entry(key as u64).or_insert_with(|| ShapeDef {
+        plan: vec![],
+        both: false,
         faces: shape
             .faces
             .iter()

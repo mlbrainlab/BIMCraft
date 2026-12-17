@@ -209,7 +209,7 @@ impl Opts {
         o
     }
     pub fn save(&self) {
-        if let Some(p) = opts_path() {
+        if let Some(p) = opts_path().filter(|_| !crate::buttons::quiet()) {
             let _ = p.parent().map(std::fs::create_dir_all);
             let _ = std::fs::write(p, serde_json::to_string_pretty(self).unwrap_or_default());
         }
@@ -240,6 +240,8 @@ pub struct KitState {
     pub dim: crate::follow::DimEdit,
     pub family: crate::family_ui::FamilyState,
     pub assist: crate::assist::AssistState,
+    /// the person has said what to do with the changes: the window may close
+    pub leave: bool,
 }
 
 impl App {
@@ -910,7 +912,7 @@ impl App {
                 ui.label("A list of extra values that several projects share, kept in a text file: one name, its kind of value and its category on each line.");
                 ui.horizontal(|ui| {
                     if ui.button("Load from file...").clicked() {
-                        if let Some(s) = rfd::FileDialog::new().add_filter("Text", &["txt", "csv"]).pick_file().and_then(|p| std::fs::read_to_string(p).ok()) {
+                        if let Some(s) = crate::buttons::FileDialog::new().add_filter("Text", &["txt", "csv"]).pick_file().and_then(|p| std::fs::read_to_string(p).ok()) {
                             let mut t = self.doc.table("Project Parameters");
                             for l in s.lines().filter(|l| !l.trim().is_empty()) {
                                 let mut c: Vec<String> = l.split(['\t', ',', ';']).map(|x| x.trim().to_string()).collect();
@@ -923,7 +925,7 @@ impl App {
                         }
                     }
                     if ui.button("Save to file...").clicked() {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("Text", &["txt"]).set_file_name("Shared Parameters.txt").save_file() {
+                        if let Some(p) = crate::buttons::FileDialog::new().add_filter("Text", &["txt"]).set_file_name("Shared Parameters.txt").save_file() {
                             let s: String = self.doc.table("Project Parameters").iter().map(|r| r.join("\t") + "\r\n").collect();
                             self.status = match std::fs::write(&p, s) {
                                 Ok(_) => "Saved the list.".into(),
@@ -1242,7 +1244,7 @@ impl App {
         ui.horizontal(|ui| {
             for (name, ext) in [("Save as table (CSV)...", "csv"), ("Save as page (HTML)...", "html")] {
                 if ui.button(name).clicked() && self.shot.is_none() {
-                    if let Some(p) = rfd::FileDialog::new().set_file_name(format!("{}.{}", r.title.replace(['/', ':'], "-"), ext)).save_file() {
+                    if let Some(p) = crate::buttons::FileDialog::new().set_file_name(format!("{}.{}", r.title.replace(['/', ':'], "-"), ext)).save_file() {
                         let text = if ext == "csv" { format!("\u{feff}{}", r.csv()) } else { r.html() };
                         self.status = match std::fs::write(&p, text) {
                             Ok(_) => format!("Saved {}", p.display()),

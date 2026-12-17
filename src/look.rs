@@ -1134,7 +1134,7 @@ impl App {
     /// Puts people in the rooms, as many as the use of each room asks for.
     fn people(&mut self, v: &View) {
         self.push_undo();
-        let old: Vec<Id> = self.doc.elems.iter().filter(|e| e.ty == "Person 1750 mm" && e.level == v.level).map(|e| e.id).collect();
+        let old: Vec<Id> = self.doc.elems.iter().filter(|e| e.kind == Kind::Furniture && e.ty.starts_with("Person ") && e.level == v.level).map(|e| e.id).collect();
         if !old.is_empty() {
             self.doc.remove(&old);
             self.status = "Took the people away again.".into();
@@ -1329,7 +1329,7 @@ impl App {
                 ui.label(format!("{:.0} seconds at 15 pictures a second.", e.frames as f64 / 15.0));
                 ui.horizontal(|ui| {
                     if ui.add_enabled(!busy && self.shot.is_none(), egui::Button::new("Save as film (AVI)...")).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("Film", &["avi"]).set_file_name(format!("{}.avi", v.name)).save_file() {
+                        if let Some(p) = crate::buttons::FileDialog::new().add_filter("Film", &["avi"]).set_file_name(format!("{}.avi", v.name)).save_file() {
                             let hour = self.doc.kit.place.hour;
                             let shots = (0..e.frames)
                                 .map(|i| {
@@ -1375,7 +1375,7 @@ impl App {
                         }
                     }
                     if ui.add_enabled(!busy && v.kind == ViewKind::ThreeD && self.shot.is_none(), egui::Button::new("Film of the shadows in this 3D view...")).clicked() {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("Film", &["avi"]).set_file_name("Solar Study.avi").save_file() {
+                        if let Some(p) = crate::buttons::FileDialog::new().add_filter("Film", &["avi"]).set_file_name("Solar Study.avi").save_file() {
                             let (a, b) = (self.kit.look.from, self.kit.look.to);
                             let shots = (0..).map(|i| a + i as f64 * 0.25).take_while(|h| *h <= b).map(|h| (v.clone(), h)).collect();
                             self.kit.look.shade = true;
@@ -1461,7 +1461,7 @@ impl App {
     pub fn picture_buttons(&mut self, ui: &mut egui::Ui, id: Id) {
         if ui.button("Save picture...").clicked() && self.shot.is_none() {
             if let Some(p) = self.doc.pictures.iter().find(|p| p.id == id) {
-                if let Some(path) = rfd::FileDialog::new().add_filter("PNG picture", &["png"]).set_file_name(format!("{}.png", p.name)).save_file() {
+                if let Some(path) = crate::buttons::FileDialog::new().add_filter("PNG picture", &["png"]).set_file_name(format!("{}.png", p.name)).save_file() {
                     self.status = match std::fs::write(&path, from_base64(&p.png)) {
                         Ok(_) => format!("Saved {}", path.display()),
                         Err(e) => format!("Could not save it: {}", e),

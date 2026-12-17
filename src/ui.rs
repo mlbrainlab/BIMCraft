@@ -522,8 +522,22 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             len_row(ui, "Actual Tread Depth", &mut e.d, u);
             ro(ui, "Desired Number of Risers", format!("{}", c.n));
             ro(ui, "Actual Riser Height", fmt_len(c.riser, u));
-            ro(ui, "Run Length", fmt_len(c.run, u));
+            ro(ui, if e.pts.len() > 2 { "Length Along the Middle" } else { "Run Length" }, fmt_len(doc.length(e), u));
             ro(ui, "Stair Height", fmt_len(c.height, u));
+            if e.pts.len() > 2 {
+                ui.label("At the Turns");
+                let mut now = if e.prop("Turns") == "Winders" { "Winders" } else { "Landing" }.to_string();
+                let was = now.clone();
+                egui::ComboBox::from_id_salt("stair_turns").width(120.0).selected_text(now.clone()).show_ui(ui, |ui| {
+                    for n in ["Landing", "Winders"] {
+                        ui.selectable_value(&mut now, n.to_string(), n);
+                    }
+                });
+                if now != was {
+                    e.set_prop("Turns", &now);
+                }
+                ui.end_row();
+            }
         }
         Ramp => {
             sect(ui, "Constraints");
@@ -587,7 +601,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             len_row(ui, if k == Text { "Text Size (on paper)" } else { "Text Height" }, &mut e.h, u);
             deg_row(ui, "Rotation", &mut e.rot);
         }
-        Dim | AngDim => {
+        Dim | AngDim | RadDim => {
             sect(ui, "Dimension");
             if k == Dim {
                 ro(ui, "Value", fmt_len(doc.dim_value(e), u));
@@ -640,7 +654,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
         check_row(ui, "Demolished", &mut e.demolished);
     }
     // values of its own that the tools gave it, and the project's extra values for its category
-    const QUIET: &[&str] = &["Cut by", "Joined", "Not Joined", "In Parts", "Link", "Picture", "Profile Points", "Copied From"];
+    const QUIET: &[&str] = &["Cut by", "Joined", "Not Joined", "In Parts", "Link", "Picture", "Profile Points", "Copied From", "Locked", "Equal", "Turns"];
     let ticks: Vec<String> = doc.family_of(e).map(|(f, _)| f.params.iter().filter(|p| p.each && p.what == crate::family::What::YesNo).map(|p| p.name.clone()).collect()).unwrap_or_default();
     let mut own: Vec<(String, bool, Vec<String>)> = doc.table("Project Parameters").into_iter().filter(|r| r.len() > 2 && !r[0].trim().is_empty() && !k.is_anno() && (r[2].trim().is_empty() || r[2].eq_ignore_ascii_case(k.label()))).map(|r| (r[0].clone(), r[1].starts_with("Yes"), vec![])).collect();
     for n in e.props.keys().filter(|n| !QUIET.contains(&n.as_str())) {
@@ -1389,6 +1403,13 @@ impl App {
                 self.status = format!("\"{}\" is in the original but is not built yet in this version.", n);
             }
         });
+        self.options_bar(ctx);
+        if let Some(id) = run {
+            self.cmd(&id, ctx);
+        }
+    }
+    /// The choices of the tool in hand.
+    pub fn options_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("options").exact_height(32.0).frame(bar(c1())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 let u = self.doc.units;
@@ -1480,9 +1501,6 @@ impl App {
                 }
             });
         });
-        if let Some(id) = run {
-            self.cmd(&id, ctx);
-        }
     }
 
     pub fn status_bar(&mut self, ctx: &egui::Context) {
@@ -1575,7 +1593,7 @@ impl App {
                         });
                     }
                 }
-                if e0.kind == Kind::Dim && ids.len() == 1 {
+                if matches!(e0.kind, Kind::Dim | Kind::RadDim) && ids.len() == 1 && e0.pts.len() == 3 {
                     self.dim_edit(ui, e0.id, false);
                     // (its points may have gone along)
                     if self.doc.get(e0.id) != Some(&e0) {

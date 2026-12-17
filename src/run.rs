@@ -678,6 +678,7 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("Mark long walls", "# Writes a comment on every wall longer than the limit\ninput Limit = 6000 from 2000 to 12000 step 1000\nselect Walls where Length > Limit\nset Comments = \"Long wall: {Length:0} mm\"\nsay Marked the walls longer than {Limit:0} mm\n"),
     ("Number new doors", "# Runs by itself: new doors get the next number\nwhen added Doors\neach\n  set Mark = \"D-{Doors Count + Index - 1:0}\"\n  say Numbered a new door\nend\n"),
     ("Doors in a row (JavaScript)", "// JavaScript: numbers the first fifty doors from left to right\n// input Start = 100 from 1 to 900 step 1\nconst all = bim.find_elements({category: 'Doors', limit: 50}).rows.map(r => r[0]);\nconst doors = all.length ? bim.get_elements({ids: all}).elements : [];\ndoors.sort((a, b) => a.middle[0] - b.middle[0] || a.middle[1] - b.middle[1]);\nif (doors.length) bim.set_values({changes: doors.map((d, i) => ({ids: [d.id], values: {Mark: String(input.Start + i)}}))});\nprint('Numbered', doors.length, 'doors');\n({Doors: doors.length})\n"),
+    ("Columns on a circle (TypeScript)", "// TypeScript: columns evenly round a circle\n// input Columns = 12 from 3 to 60 step 1\n// input Radius = 6000 from 2000 to 30000 step 500\ninterface Column { category: string; points: number[][]; mark: string }\nconst round = (i: number): number[] => {\n  const a = (2 * Math.PI * i) / input.Columns;\n  return [input.Radius * Math.cos(a), input.Radius * Math.sin(a)];\n};\nconst elements: Column[] = [];\nfor (let i = 0; i < input.Columns; i++) elements.push({ category: 'Structural Columns', points: [round(i)], mark: `R${i + 1}` });\nbim.create_elements({ elements });\nprint(`Made ${elements.length} columns`);\n"),
     ("List of doors", "# Says what every door is\nselect Doors\neach\n  say Door {Index}: {Type} on {Level}, {Width:0} x {Height:0} mm\nend\n"),
 ];
 pub const HELP: &str = "One command on each line; lengths in mm, angles in degrees, areas in m². Text after # is a note.\n\
@@ -695,7 +696,7 @@ select near x, y, distance      select touching / carried / neighbours (of what 
 measure Clear = x, y, z, 0, 0, 1      how far to the next thing from a point in a direction (-1: nothing)\n\
 store Order.Price = 310      keeps data of your own on the chosen things\n\
 when added Doors      (or changed, deleted; or anything) runs the script by itself after such a change\n\
-// JavaScript      as the first line: the rest is JavaScript, with bim.find_elements({...}) and the assistant's other tools\n\
+// JavaScript      (or // TypeScript) as the first line: the rest is in that language, with bim.find_elements({...}) and the assistant's other tools\n\
 Formulas know + - * / ^ ( ), if(a > b, x, y), min, max, round, roundup, rounddown, sqrt, abs, sin, cos, tan, and totals such as Walls Length or Rooms Area.";
 
 // ---------- boxes and wires ----------

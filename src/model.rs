@@ -1025,6 +1025,21 @@ pub struct ShapeFace {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct ShapeDef {
     pub faces: Vec<ShapeFace>,
+    /// its own symbol in plans, in the order it is drawn
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<PlanMark>,
+    /// the shape is drawn under that symbol
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both: bool,
+}
+/// One line or area of a plan symbol, in feet from the component's own point.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct PlanMark {
+    pub pts: Vec<[f64; 2]>,
+    pub closed: bool,
+    pub pen: u8,
+    pub dash: bool,
+    pub fill: Option<[u8; 3]>,
 }
 /// How an element uses a shape: which one, and the shape's x, y and z directions and zero
 /// point measured from the element's own place (its point, turned by its angle).
@@ -1064,6 +1079,19 @@ impl<'de> Deserialize<'de> for ShapeStore {
 pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>);
 
 impl Doc {
+    /// The plan symbol of an element's family where the element stands, and whether the shape
+    /// is drawn under it; nothing when the family has none.
+    pub fn plan_marks(&self, e: &Element) -> Option<(Vec<PlanMark>, bool)> {
+        let u = e.shape.as_ref().filter(|u| u.family)?;
+        let def = self.kit.family_shapes.0.get(&u.def).filter(|d| !d.plan.is_empty())?;
+        let (o, angle) = self.shape_frame(e)?;
+        let m = &u.m;
+        let at = |p: &[f64; 2]| {
+            let q = p2(m[0] * p[0] + m[3] * p[1] + m[9], m[1] * p[0] + m[4] * p[1] + m[10]).rot(angle);
+            [o[0] + q.x, o[1] + q.y]
+        };
+        Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(at).collect(), ..k.clone() }).collect(), def.both))
+    }
     /// An element's own place: its point (at its lowest height) and the angle of its x direction.
     pub fn shape_frame(&self, e: &Element) -> Option<([f64; 3], f64)> {
         let z = self.z_range(e).0;
@@ -1313,6 +1341,14 @@ fn default_types() -> Vec<ElemType> {
     ]
 }
 
+impl ElemType {
+    fn to_feet(&mut self) {
+        self.name = name_in_feet(&self.name);
+        for x in [&mut self.w, &mut self.h, &mut self.d] {
+            *x = inches_for(*x / MM) / 12.0;
+        }
+    }
+}
 impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
@@ -1328,8 +1364,13 @@ impl Doc {
             start_view: 0,
         };
         if units == UnitSys::Imperial {
-            // imperial defaults read from the original (see MECHANICS.md)
+            // imperial defaults read from the original (see MECHANICS.md); the other types get
+            // the customary sizes next to their metric ones
             for t in &mut d.types {
+                if !matches!((t.kind, t.name.as_str()), (Kind::Railing, "Railing 900 mm") | (Kind::Ramp | Kind::Stair, _) | (Kind::Roof, "Sloped Glazing 100 mm")) {
+                    t.to_feet();
+                    continue;
+                }
                 match (t.kind, t.name.as_str()) {
                     (Kind::Railing, "Railing 900 mm") => {
                         t.name = "Railing 3'".into();
@@ -1434,7 +1475,18 @@ impl Doc {
         self.types.iter().filter(|t| t.kind == k).collect()
     }
     pub fn find_type(&self, k: Kind, name: &str) -> Option<&ElemType> {
-        self.types.iter().find(|t| t.kind == k && t.name == name)
+        let named = |n: &str| self.types.iter().find(|t| t.kind == k && t.name == n);
+        // (the usual types have other names in a project of feet and inches)
+        named(name).or_else(|| if self.units == UnitSys::Imperial && name.bytes().any(|b| b.is_ascii_digit()) { named(&name_in_feet(name)) } else { None })
+    }
+    /// Adds a type, its sizes in millimetres; in a project of feet and inches it gets the
+    /// customary size next to them.
+    pub fn add_type(&mut self, kind: Kind, name: &str, w: f64, h: f64, d: f64, material: &str) {
+        let mut t = ElemType { kind, name: name.to_string(), w: mm(w), h: mm(h), d: mm(d), material: material.to_string() };
+        if self.units == UnitSys::Imperial {
+            t.to_feet();
+        }
+        self.types.push(t);
     }
     /// Builds a new element of a kind with its type's sizes applied.
     pub fn make(&mut self, kind: Kind, level: Id, ty: Option<&str>) -> Element {
@@ -1442,7 +1494,7 @@ impl Doc {
         if !self.types.iter().any(|t| t.kind == kind) {
             // (projects saved before these kinds existed get their usual types when first used)
             for (k, name, w, h, d, material) in crate::kit::KIT_TYPES.iter().filter(|t| t.0 == kind) {
-                self.types.push(ElemType { kind: *k, name: name.to_string(), w: mm(*w), h: mm(*h), d: mm(*d), material: material.to_string() });
+                self.add_type(*k, name, *w, *h, *d, material);
             }
         }
         let mut e = Element { id, kind, level, ..Default::default() };
@@ -1639,7 +1691,7 @@ impl Doc {
         match e.kind.geo() {
             Geo::Line if e.pts.len() >= 2 => {
                 if e.kind == Kind::Stair && e.shape.is_none() {
-                    self.stair_calc(e).run
+                    if e.pts.len() > 2 { self.stair_plan(e).length() } else { self.stair_calc(e).run }
                 } else {
                     e.pts[0].dist(e.pts[1])
                 }
@@ -1763,6 +1815,9 @@ impl Doc {
             return 0.0;
         }
         let (a, b) = (e.pts[0], e.pts[1]);
+        if e.kind == Kind::RadDim && e.ty.contains("Diameter") {
+            return a.dist(b) * 2.0;
+        }
         if e.flip {
             let (ax, _) = dim_axis(e);
             ((b - a).dot(ax)).abs()

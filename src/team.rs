@@ -278,6 +278,9 @@ impl Drop for Lock {
     }
 }
 fn lock(central: &Path) -> Result<Lock, String> {
+    if crate::buttons::quiet() {
+        return Err("Only the person can share and synchronize.".into());
+    }
     let p = folder(central).join("lock");
     for _ in 0..2 {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
@@ -923,7 +926,7 @@ impl App {
             "Shared Views" => {
                 ui.label("Writes the model in 3D as one web page. Anyone can open it in a browser, turn it, cut it at a height and click things to see what they are. Nothing is uploaded: you send the file yourself.");
                 if ui.button("Save the Page...").clicked() && self.shot.is_none() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Web page", &["html"]).set_file_name("shared view.html").save_file() {
+                    if let Some(p) = crate::buttons::FileDialog::new().add_filter("Web page", &["html"]).set_file_name("shared view.html").save_file() {
                         self.status = match std::fs::write(&p, viewer_page(&self.doc, &self.doc.info.name)) {
                             Ok(_) => format!("Saved {}", p.display()),
                             Err(e) => format!("Could not save it: {}", e),
@@ -953,7 +956,7 @@ impl App {
         let named = !self.kit.opts.user.trim().is_empty();
         if self.doc.kit.central.is_empty() {
             if ui.add_enabled(named, egui::Button::new("Share This Project...")).clicked() && self.shot.is_none() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("BIMCraft project", &["bimcraft"]).set_file_name("central.bimcraft").save_file() {
+                if let Some(p) = crate::buttons::FileDialog::new().add_filter("BIMCraft project", &["bimcraft"]).set_file_name("central.bimcraft").save_file() {
                     let user = self.kit.opts.user.clone();
                     self.push_undo();
                     self.status = match self.doc.share(&p, &user) {
