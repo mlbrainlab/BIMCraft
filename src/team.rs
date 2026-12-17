@@ -222,7 +222,7 @@ pub fn merge_docs(base: &Doc, mine: &Doc, theirs: &Doc) -> Result<(Doc, Merged),
     r.theirs.dedup();
     // everything that is not an element, value by value
     let light = |d: &Doc| -> Result<Value, String> {
-        let d = Doc { elems: vec![], shapes: Default::default(), pictures: vec![], kit: DocKit { clouds: vec![], rev: 0, slot: 0, ..d.kit.clone() }, next_id: 0, ..d.clone() };
+        let d = Doc { elems: vec![], shapes: Default::default(), pictures: vec![], kit: DocKit { clouds: vec![], family_shapes: Default::default(), rev: 0, slot: 0, ..d.kit.clone() }, next_id: 0, ..d.clone() };
         serde_json::to_value(&d).map_err(|e| e.to_string())
     };
     let mut c = vec![];
@@ -234,6 +234,13 @@ pub fn merge_docs(base: &Doc, mine: &Doc, theirs: &Doc) -> Result<(Doc, Merged),
     d.elems = elems;
     d.levels.sort_by(|a, b| a.elev.total_cmp(&b.elev));
     d.shapes = mine.shapes.clone();
+    d.kit.family_shapes = mine.kit.family_shapes.clone();
+    if theirs.kit.family_shapes != mine.kit.family_shapes {
+        let s = std::sync::Arc::make_mut(&mut d.kit.family_shapes.0);
+        for (k, v) in theirs.kit.family_shapes.0.iter() {
+            s.entry(*k).or_insert_with(|| v.clone());
+        }
+    }
     if theirs.shapes != mine.shapes {
         let s = std::sync::Arc::make_mut(&mut d.shapes.0);
         for (k, v) in theirs.shapes.0.iter() {
@@ -408,7 +415,7 @@ impl Doc {
                 e.top = None;
                 a += 1;
             }
-            if e.shape.as_ref().map(|s| !shapes.contains(&s.def)).unwrap_or(false) {
+            if e.shape.as_ref().map(|s| !s.family && !shapes.contains(&s.def)).unwrap_or(false) {
                 e.shape = None;
                 b += 1;
             }
@@ -488,7 +495,7 @@ impl Doc {
                     while self.grids.iter().any(|m| m.name == name) {
                         name = next_name(&name);
                     }
-                    self.grids.push(Grid { id, name, a: g.a + by, b: g.b + by, words: vec![] });
+                    self.grids.push(Grid { id, name, file_id: 0, a: g.a + by, b: g.b + by, words: vec![] });
                     id
                 });
                 pairs.push((1, id, g.id));
@@ -499,6 +506,7 @@ impl Doc {
                 let want = |e: &Element| fits(i, e.kind) && !e.linked && e.host.is_none() && !known.contains(&e.id);
                 let from: Vec<Id> = o.elems.iter().filter(|e| want(e)).map(|e| e.id).collect();
                 let to = self.merge_elements(o, &want);
+                self.bring_families(o, Some(&to));
                 self.shift(&to, by);
                 pairs.extend(to.into_iter().zip(from).map(|(m, t)| (i, m, t)));
             }
@@ -554,6 +562,7 @@ impl Doc {
                     return false;
                 }
                 let new = self.merge_elements(o, &|e| e.id == w.theirs);
+                self.bring_families(o, Some(&new));
                 self.shift(&new, w.by);
                 let Some(i) = self.elems.iter().position(|e| Some(&e.id) == new.first()) else { return false };
                 let t = self.elems.remove(i);
@@ -966,7 +975,7 @@ impl App {
             ui.label(format!("Central project: {}", self.doc.kit.central));
             match t {
                 Ok((_, t)) => ui.label(format!("{} person(s); this copy is {} revision(s) behind.", t.people.len(), t.rev - self.doc.kit.rev.min(t.rev))),
-                Err(e) => ui.colored_label(egui::Color32::from_rgb(180, 60, 40), e),
+                Err(e) => ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), e),
             };
             if ui.button("Leave the Team").on_hover_text("Keeps everything as a project of its own").clicked() {
                 self.push_undo();

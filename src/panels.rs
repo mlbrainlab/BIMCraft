@@ -159,6 +159,12 @@ impl Report {
 #[serde(default)]
 pub struct Opts {
     pub user: String,
+    /// the window: as the system is set, light or dark
+    pub theme: crate::ui::Look,
+    /// the paper of the drawings; "System" here means: like the window
+    pub paper: crate::ui::Look,
+    /// (how versions before the themes kept a dark paper)
+    #[serde(skip_serializing)]
     pub dark: bool,
     pub wheel_speed: f64,
     /// save a copy next to the project every so many minutes (0: never)
@@ -166,11 +172,19 @@ pub struct Opts {
     /// programs started from the Add-Ins tab: name and command
     pub tools: Vec<(String, String)>,
     pub scripts_ok: bool,
+    /// assistants may use the window, how far they may go, and when the person is asked
+    pub assist: bool,
+    pub assist_may: crate::agent::Allow,
+    pub assist_ask: crate::agent::Ask,
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { user: "User".into(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true }
+        Opts { user: "User".into(), theme: Default::default(), paper: Default::default(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true, assist: false, assist_may: crate::agent::Allow::All, assist_ask: crate::agent::Ask::Always }
     }
+}
+/// The folder the program keeps its own files in.
+pub fn own_folder() -> Option<std::path::PathBuf> {
+    opts_path().and_then(|p| p.parent().map(|p| p.to_path_buf()))
 }
 fn opts_path() -> Option<std::path::PathBuf> {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
@@ -185,7 +199,14 @@ fn opts_path() -> Option<std::path::PathBuf> {
 }
 impl Opts {
     pub fn load() -> Opts {
-        opts_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        opts_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| Opts::read(&s)).unwrap_or_default()
+    }
+    pub fn read(s: &str) -> Opts {
+        let mut o: Opts = serde_json::from_str(s).unwrap_or_default();
+        if std::mem::take(&mut o.dark) {
+            o.paper = crate::ui::Look::Dark;
+        }
+        o
     }
     pub fn save(&self) {
         if let Some(p) = opts_path() {
@@ -216,6 +237,9 @@ pub struct KitState {
     pub links: crate::links::LinksState,
     pub extra: crate::extras::ExtraState,
     pub team: crate::team::TeamState,
+    pub dim: crate::follow::DimEdit,
+    pub family: crate::family_ui::FamilyState,
+    pub assist: crate::assist::AssistState,
 }
 
 impl App {
@@ -251,6 +275,10 @@ impl App {
         }
         if let Some(r) = crate::reports::run(id, &self.doc, &self.sel, self.active) {
             self.show_report(r);
+            return true;
+        }
+        if id == "families" {
+            self.open_families(None);
             return true;
         }
         self.look_cmd(id, ctx) || self.links_cmd(id) || self.team_cmd(id) || self.extra_cmd(id) || self.act_cmd(id)
@@ -423,8 +451,18 @@ impl App {
                 self.status = if self.kit.tiles { "The other open views show beside this one; click one to work in it.".into() } else { "One view at a time.".into() };
             }
             "canvas_theme" => {
-                self.kit.opts.dark = !self.kit.opts.dark;
-                self.prim_cache = None;
+                use crate::ui::Look;
+                self.kit.opts.paper = if crate::ui::dark_paper() { Look::Light } else { Look::Dark };
+                self.status = format!("The drawings have a {} background now. Options can let them follow the window again.", self.kit.opts.paper.name().to_lowercase());
+                if self.shot.is_none() {
+                    self.kit.opts.save();
+                }
+            }
+            "theme_system" | "theme_light" | "theme_dark" => {
+                if let Some(l) = crate::ui::Look::ALL.iter().find(|l| l.2 == id) {
+                    self.kit.opts.theme = l.0;
+                    self.status = format!("Theme: {}.", l.1);
+                }
                 if self.shot.is_none() {
                     self.kit.opts.save();
                 }
@@ -704,6 +742,7 @@ impl App {
             return self.table_dialog(ui, d, close);
         }
         match which {
+            "Families" => self.family_dialog(ui),
             "Report" => self.report_dialog(ui),
             "Filters" => self.filter_dialog(ui),
             "Phases" => {
@@ -839,8 +878,19 @@ impl App {
                     ui.label("User name (shown to your team)");
                     ui.text_edit_singleline(&mut o.user);
                     ui.end_row();
-                    ui.label("Dark drawing background");
-                    ui.checkbox(&mut o.dark, "");
+                    ui.label("Theme");
+                    ui.horizontal(|ui| {
+                        for (look, name, _) in crate::ui::Look::ALL {
+                            ui.selectable_value(&mut o.theme, look, name);
+                        }
+                    });
+                    ui.end_row();
+                    ui.label("Background of the drawings");
+                    ui.horizontal(|ui| {
+                        for (look, name, _) in crate::ui::Look::ALL {
+                            ui.selectable_value(&mut o.paper, look, if look == crate::ui::Look::System { "Same as the Window" } else { name });
+                        }
+                    });
                     ui.end_row();
                     ui.label("Wheel zoom speed");
                     ui.add(egui::DragValue::new(&mut o.wheel_speed).speed(0.05).range(0.2..=4.0));
@@ -850,7 +900,6 @@ impl App {
                     ui.end_row();
                 });
                 if o != self.kit.opts {
-                    self.prim_cache = None;
                     self.kit.opts = o;
                     if self.shot.is_none() {
                         self.kit.opts.save();
@@ -990,7 +1039,7 @@ impl App {
     }
     fn table_dialog(&mut self, ui: &mut egui::Ui, d: &'static Def, _close: &mut bool) {
         if !d.note.is_empty() {
-            ui.add(egui::Label::new(egui::RichText::new(d.note).color(egui::Color32::from_gray(90))).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(d.note).color(crate::ui::grey_text())).wrap());
         }
         let own = self.doc.kit.tables.contains_key(d.name);
         let mut rows = self.doc.table(d.name);
@@ -1117,6 +1166,7 @@ impl App {
                     if picked > 0 && !names.is_empty() {
                         for (field, _) in [("Width", 0), ("Height", 1), ("Offset", 2)] {
                             ui.menu_button(format!("{} follows", field), |ui| {
+                                crate::ui::roomy(ui);
                                 for n in &names {
                                     if ui.button(n).clicked() {
                                         for i in self.sel.clone() {
@@ -1227,6 +1277,7 @@ impl App {
                 ui.end_row();
                 ui.label("Categories");
                 ui.menu_button(if f.kinds.is_empty() { "All".to_string() } else { f.kinds.iter().map(|k| k.label()).collect::<Vec<_>>().join(", ") }, |ui| {
+                    crate::ui::roomy(ui);
                     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
                         for k in ALL_KINDS {
                             let mut on = f.kinds.contains(k);

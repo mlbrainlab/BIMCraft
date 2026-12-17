@@ -352,7 +352,8 @@ fn add_annotations(d: &mut Doc, owner: Id, level: Id, s: &Sheets, family: i64, f
             at = at + p2(-along.y, along.x) * tall;
         }
         let id = d.new_id();
-        d.elems.push(Element { id, kind: Kind::Text, level, view: Some(owner), pts: vec![at], h: size, rot: along.y.atan2(along.x), text, align: n.align, pinned: family != -1, ..Default::default() });
+        let file_id = if family == -1 && !n.label { n.id } else { 0 };
+        d.elems.push(Element { id, kind: Kind::Text, file_id, level, view: Some(owner), pts: vec![at], h: size, rot: along.y.atan2(along.x), text, align: n.align, pinned: family != -1, ..Default::default() });
         n_notes += 1;
     }
     if depth < 3 {
@@ -381,9 +382,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     let mut d = Doc::with_levels(units, &f.levels);
     d.info.name = name.to_string();
     for l in &mut d.levels {
-        if let Some(words) = f.levels.iter().position(|x| x.0 == l.name).and_then(|i| f.level_words.get(i)) {
+        let at = f.levels.iter().position(|x| x.0 == l.name);
+        if let Some(words) = at.and_then(|i| f.level_words.get(i)) {
             l.words = words.clone();
         }
+        l.file_id = at.and_then(|i| f.level_ids.get(i)).copied().unwrap_or(0);
     }
     d.phases = f.phases.iter().take(255).map(|p| p.1.clone()).collect();
     // areas are rounded the way the file says, when it writes them in the unit BIMCraft shows
@@ -436,7 +439,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     for (i, (name, g)) in f.grids.iter().enumerate() {
         if g.iter().all(|v| v.is_finite()) {
             let id = d.new_id();
-            d.grids.push(Grid { id, name: name.clone(), a: p2(g[0], g[1]), b: p2(g[2], g[3]), words: f.grid_words.get(i).cloned().unwrap_or_default() });
+            d.grids.push(Grid { id, name: name.clone(), file_id: f.grid_ids.get(i).copied().unwrap_or(0), a: p2(g[0], g[1]), b: p2(g[2], g[3]), words: f.grid_words.get(i).cloned().unwrap_or_default() });
         }
     }
 
@@ -451,6 +454,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         let curtain = f.wall_types.iter().any(|t| t.name == w.type_name && t.width <= 1e-6);
         let kind = if curtain { Kind::CurtainWall } else { Kind::Wall };
         let mut e = d.make(kind, level.id, Some(&w.type_name));
+        e.file_id = w.id;
         e.pts = vec![p2(w.from[0], w.from[1]), p2(w.to[0], w.to[1])];
         e.off = w.base - level.elev;
         e.h = w.height;
@@ -671,6 +675,17 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
     // numbers that came with elements are written out now that their measures are known
     write_out_values(&mut d, &x.parts.defs, &x.parts.materials);
+    // the mark and the comments the file gives show as the element's own
+    for e in d.elems.iter_mut().filter(|e| e.file_id != 0 && e.kind != Kind::Room) {
+        let word = |n: i64| e.params.iter().find(|p| p.0 == n).map(|p| p.1.clone());
+        let (mark, comments) = (word(-1001203), word(-1010106));
+        if e.mark.is_empty() {
+            e.mark = mark.unwrap_or_default();
+        }
+        if let Some(c) = comments {
+            e.comments = c;
+        }
+    }
 
     // the project's own details
     let detail = |id: i64| s.project.iter().find(|p| p.0 == id).map(|p| p.1.clone()).filter(|t| !t.is_empty());
@@ -756,6 +771,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         // words lists of views show (its kind as "family: type", discipline, title on a
         // sheet, view template and phase filter)
         if let Some(view) = fresh.last_mut() {
+            view.file_id = v.id;
             if (1..=3).contains(&v.detail) {
                 view.detail = (v.detail - 1) as u8;
             }
@@ -843,7 +859,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         let lower = v.name.to_lowercase();
         if lower.contains("sheet") && (lower.contains("index") || lower.contains("list")) {
             let id = d.new_id();
-            d.views.push(View { id, kind: ViewKind::Schedule, name: v.name.clone(), scale: 1.0, sheet_list: true, ..Default::default() });
+            d.views.push(View { id, kind: ViewKind::Schedule, file_id: sch.schedule_id, name: v.name.clone(), scale: 1.0, sheet_list: true, ..Default::default() });
             lists.push((sch.schedule_id, id));
         }
     }
@@ -987,6 +1003,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
         d.views.push(View {
             id,
             kind: ViewKind::Schedule,
+            file_id: sch.id,
             name: sch.name.clone(),
             scale: 1.0,
             sched_kind: kind,
@@ -1079,7 +1096,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             _ => "As indicated".to_string(),
         };
         let words = sheet_words.iter().find(|s| s.0 == sh.id).map(|s| s.1.clone()).unwrap_or_default();
-        d.views.push(View { id, kind: ViewKind::Sheet, words, unlisted: sh.unlisted, name: sh.name.clone(), sheet_no: sh.number.clone(), scale: 1.0, placed: list, paper, bare, ..Default::default() });
+        d.views.push(View { id, kind: ViewKind::Sheet, file_id: sh.id, words, unlisted: sh.unlisted, name: sh.name.clone(), sheet_no: sh.number.clone(), scale: 1.0, placed: list, paper, bare, ..Default::default() });
         let labels = LabelValues { project: &s.project, sheet_no: &sh.number, sheet_name: &sh.name, scale };
         let (a, b, c) = add_annotations(&mut d, id, first_level, s, -1, sh.id, Place::none(), &labels, &mut pictures, 0);
         n_notes += a;
@@ -1134,7 +1151,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             n_schedules, n_filters_out, n_schedules_out
         ));
     }
-    lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); surface patterns and pictures of materials (only their plain colours are used); stairs and railings come in as shapes only (their step counts and rules are not read); small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
+    lines.push("Not brought in yet: the true shapes of fittings (shown as short runs); surface patterns and pictures of materials (only their plain colours are used); the rules for placing balusters; small details of shapes (handles, bevels) are left out to keep drawing fast; title block parts that are switched on and off by the sheet's type are all shown.".to_string());
     lines.push(format!("Lengths are shown in {}.", if units == UnitSys::Metric { "millimetres" } else { "feet and inches" }));
     lines.extend(f.notes.iter().cloned());
     (d, lines)
@@ -1729,6 +1746,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         let z = if kind == Kind::Floor { s.top.map(|t| place([0.0, 0.0, t])[2]).unwrap_or(low) } else { low };
         let level = level_named(d, s.level_id).unwrap_or_else(|| level_at(d, z));
         let mut e = d.make(kind, level.id, None);
+        e.file_id = if linked { 0 } else { s.id };
         e.pts = outline.iter().map(|p| p2(p[0], p[1])).collect();
         let ty = parts.slab_types.get(&s.type_id);
         if s.thickness > 1e-4 {
@@ -1784,6 +1802,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             continue;
         };
         let mut e = d.make(Kind::Room, level.id, None);
+        e.file_id = r.id;
         e.pts = vec![p2(r.at[0], r.at[1])];
         if !r.name.is_empty() {
             e.text = r.name.clone();
@@ -1873,6 +1892,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             let (wall_id, wall_level) = (walls[k].0, walls[k].1);
             let kind = if cat == -2000023 { Kind::Door } else { Kind::Window };
             let mut e = d.make(kind, wall_level, None);
+            e.file_id = *own_id;
             e.host = Some(wall_id);
             e.pts = vec![p2(t, 0.0)];
             e.w = w;
@@ -2012,7 +2032,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             new_types.push(ElemType { kind, name: type_name.clone(), w: w.max(0.05), h: h.max(0.02), d: dep.max(0.05), material: String::new() });
         }
         let id = d.new_id();
-        let mut e = Element { id, kind, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() };
+        let mut e = Element { id, kind, file_id: *own_id, ty: type_name, level: level.id, pts: vec![centre], w: w.max(0.05), d: dep.max(0.05), h: h.max(0.02), off: z0 - level.elev, rot, mark: i.mark.clone(), ..Default::default() };
         if cat == PANELS {
             // a panel's own width and height, whichever way it stands: along the ground and up
             let (wide, high) = if let Some(sh) = own_shape.filter(|_| model_box.is_some()) {
@@ -2081,7 +2101,7 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
             _ => (Kind::Generic, o.name),
         };
         let id = d.new_id();
-        let mut e = Element { id, kind, ty: name.to_string(), level: level.id, off: lo[2] - level.elev, h: (hi[2] - lo[2]).max(0.02), ..Default::default() };
+        let mut e = Element { id, kind, file_id: o.id, ty: name.to_string(), level: level.id, off: lo[2] - level.elev, h: (hi[2] - lo[2]).max(0.02), ..Default::default() };
         if kind == Kind::Generic {
             e.pts = vec![p2((lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5)];
             e.w = (hi[0] - lo[0]).max(0.05);
@@ -2132,6 +2152,18 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         }
         e.phase = phase(o.phase_id);
         e.gone = phase(o.gone_id);
+        // (a support belongs to the stair of the run or landing it carries)
+        let part = parts.stair_parts.get(&o.id).copied().or_else(|| parts.stair_supports.get(&o.id).and_then(|p| parts.stair_parts.get(p)).map(|p| (p.0, 0.0, 0)));
+        if let Some((id, width, risers)) = part {
+            if let Some(s) = parts.stairs.get(&id) {
+                let t = parts.stair_types.get(&s.type_id).cloned().unwrap_or_default();
+                let named = |id: i64| level_named(d, id).map(|l| l.name.clone()).unwrap_or_default();
+                e.steps = Some(Box::new(StairFacts { stair: id, ty: t.name, base: named(s.base_id), top: named(s.top_id), height: s.height, risers: s.risers.clamp(0, 100_000) as u32, riser: s.riser, tread: s.tread, max_riser: t.max_riser, min_tread: t.min_tread, min_width: t.min_width, rule: t.rule, run_risers: risers.clamp(0, 100_000) as u32, run_width: width }));
+            }
+        }
+        if let Some((name, height, rails)) = parts.rails.get(&o.id).and_then(|t| parts.rail_types.get(t)) {
+            e.rail = Some(Box::new(RailFacts { ty: name.clone(), height: *height, rails: rails.clone() }));
+        }
         d.elems.push(e);
     }
     d.types.append(&mut new_types);
@@ -2167,10 +2199,10 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
             .iter()
             .map(|f| {
                 let paint = paints.get(&f.mat).copied().or(own);
-                ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || paint.map(|p| p.1 >= SEE_THROUGH).unwrap_or(false), paint: paint.map(|p| p.0) }
+                ShapeFace { pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || paint.map(|p| p.1 >= SEE_THROUGH).unwrap_or(false), paint: paint.map(|p| p.0), soft: vec![] }
             })
             .collect(),
     });
-    e.shape = Some(ShapeUse { def: key as u64, m, top });
+    e.shape = Some(ShapeUse { def: key as u64, m, top, family: false });
     true
 }

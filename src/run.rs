@@ -26,7 +26,8 @@ pub struct Input {
 pub fn inputs(text: &str) -> Vec<Input> {
     let none = Names::new();
     text.lines()
-        .filter_map(|l| l.trim().strip_prefix("input "))
+        // (JavaScript has them in its notes)
+        .filter_map(|l| l.trim().trim_start_matches("//").trim_start().strip_prefix("input "))
         .filter_map(|l| {
             let (name, rest) = l.split_once('=')?;
             let after = |w: &str| -> Option<f64> {
@@ -149,8 +150,82 @@ struct Run<'a> {
     left: usize,
     given: Names,
 }
+/// What a script waits for, when it runs by itself: "when added Doors", "when changed Walls",
+/// "when deleted Rooms", "when added anything". JavaScript has these lines in its notes.
+pub fn waits_for(text: &str) -> Vec<(String, String)> {
+    let js = crate::js::is_js(text);
+    text.lines()
+        .filter_map(|l| if js { l.trim().strip_prefix("//") } else { Some(l) })
+        .filter_map(|l| l.trim().strip_prefix("when "))
+        .filter_map(|l| l.trim().split_once(' '))
+        .filter(|(w, _)| ["added", "changed", "deleted"].contains(w))
+        .map(|(w, k)| (w.to_string(), k.trim().to_string()))
+        .collect()
+}
+impl Doc {
+    /// Runs the scripts that wait for what happened since these were the elements. Each runs
+    /// once, with the new and changed things chosen; what they do starts no other script.
+    pub fn on_change(&mut self, before: &[Element]) -> Vec<String> {
+        let waiting: Vec<(String, String, Vec<(String, String)>)> = self.kit.scripts.iter().map(|s| (s.0.clone(), s.1.clone(), waits_for(&s.1))).filter(|s| !s.2.is_empty()).collect();
+        if waiting.is_empty() {
+            return vec![];
+        }
+        let old: BTreeMap<Id, &Element> = before.iter().map(|e| (e.id, e)).collect();
+        let now: HashSet<Id> = self.elems.iter().map(|e| e.id).collect();
+        let added: Vec<(Id, Kind)> = self.elems.iter().filter(|e| !e.linked && !old.contains_key(&e.id)).map(|e| (e.id, e.kind)).collect();
+        let changed: Vec<(Id, Kind)> = self.elems.iter().filter(|e| !e.linked && old.get(&e.id).is_some_and(|o| **o != **e)).map(|e| (e.id, e.kind)).collect();
+        let gone: Vec<(Id, Kind)> = before.iter().filter(|e| !e.linked && !now.contains(&e.id)).map(|e| (e.id, e.kind)).collect();
+        let mut out = vec![];
+        for (name, text, waits) in waiting {
+            let mut sel: Vec<Id> = vec![];
+            let mut called = false;
+            for (what, kind) in &waits {
+                let k = kind_named(self, kind);
+                if k.is_none() && !kind.eq_ignore_ascii_case("anything") {
+                    out.push(format!("{name}: \"{kind}\" is not a category"));
+                    continue;
+                }
+                let list = match what.as_str() {
+                    "added" => &added,
+                    "changed" => &changed,
+                    _ => &gone,
+                };
+                let hit: Vec<Id> = list.iter().filter(|x| k.map(|k| k == x.1).unwrap_or(!x.1.is_anno())).map(|x| x.0).collect();
+                called |= !hit.is_empty();
+                sel.extend(hit.into_iter().filter(|i| now.contains(i)));
+            }
+            if !called {
+                continue;
+            }
+            sel.sort();
+            sel.dedup();
+            let keep = self.clone();
+            let level = sel.first().and_then(|i| self.get(*i)).map(|e| e.level).filter(|l| self.level(*l).is_some()).unwrap_or(self.levels[0].id);
+            match run(self, level, &sel, &text, &Names::new()) {
+                Ok(r) => out.extend(r.said.into_iter().map(|s| format!("{name}: {s}"))),
+                Err(e) => {
+                    *self = keep;
+                    out.push(format!("{name} did not run. {e}"));
+                }
+            }
+        }
+        out
+    }
+}
 /// Runs a script on a project. A mistake stops it and names its line.
 pub fn run(doc: &mut Doc, level: Id, sel: &[Id], text: &str, given: &Names) -> Result<Ran, String> {
+    if crate::js::is_js(text) {
+        let mut s = crate::agent::Snap { level, sel: sel.to_vec(), ..crate::agent::Snap::of(doc.clone()) };
+        let mut all: Names = inputs(text).into_iter().map(|i| (i.name, i.value)).collect();
+        all.extend(given.clone());
+        let r = crate::js::run(&mut s, text, &all)?;
+        let old: HashSet<Id> = doc.elems.iter().map(|e| e.id).collect();
+        let made: Vec<Id> = s.doc.elems.iter().map(|e| e.id).filter(|i| !old.contains(i)).collect();
+        *doc = s.doc;
+        // the numbers in the object it ends with are its results
+        let results = r.value.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))).collect();
+        return Ok(Ran { said: r.said, results, sel: if made.is_empty() { sel.to_vec() } else { made.clone() }, made });
+    }
     let lines: Vec<&str> = text.lines().map(|l| l.split('#').next().unwrap_or("").trim()).collect();
     let mut names = crate::panels::globals(doc);
     names.insert("pi".into(), std::f64::consts::PI);
@@ -291,12 +366,16 @@ impl Run<'_> {
                     i = end + 1;
                     continue;
                 }
-                "" => {}
+                "" | "when" => {}
                 _ => self.line(first, l[first.len()..].trim(), one).map_err(err)?,
             }
             i += 1;
         }
         Ok(())
+    }
+    /// The thing an `each` is at, or everything chosen.
+    fn about(&self, one: Option<Id>) -> Vec<Id> {
+        one.map(|i| vec![i]).unwrap_or_else(|| self.out.sel.clone())
     }
     fn about_to(&self, one: Option<Id>) -> Vec<Id> {
         one.map(|i| vec![i]).unwrap_or_else(|| self.out.sel.clone()).into_iter().filter(|i| self.doc.get(*i).map(|e| !e.pinned && !e.linked).unwrap_or(false)).collect()
@@ -361,6 +440,31 @@ impl Run<'_> {
                 };
             }
             "select" => self.select(rest, one)?,
+            "measure" => {
+                let (name, v) = pair()?;
+                let n = self.nums(&v, one)?;
+                let [x, y, z, dx, dy, dz] = n[..] else { return Err("write it like: measure Clear = x, y, z, 1, 0, 0 (a point and a direction)".into()) };
+                let hit = crate::space::Scene::of(self.doc).ray([x, y, z].map(|v| v * MM), [dx, dy, dz], mm(1.0e6), &|_, _| true);
+                self.names.insert(name, hit.first().map(|h| (h.dist / MM * 1000.0).round() / 1000.0).unwrap_or(-1.0));
+            }
+            "store" => {
+                let (name, v) = pair()?;
+                let (kind, field) = name.split_once('.').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).ok_or("write it like: store Order.Price = 310")?;
+                for id in self.about_to(one) {
+                    let v = if v.starts_with('"') { serde_json::json!(self.words(v.trim_matches('"'), Some(id))?) } else { serde_json::json!(self.num(&v, Some(id))?) };
+                    let is = if v.is_string() { "text" } else { "number" };
+                    let was = self.doc.kit.schemas.entry(kind.clone()).or_default().entry(field.clone()).or_insert_with(|| is.into()).clone();
+                    if was != is {
+                        return Err(format!("{name} holds: {was}"));
+                    }
+                    if let Some(e) = self.doc.get_mut(id) {
+                        let d = e.data.entry(kind.clone()).or_insert_with(|| serde_json::json!({}));
+                        if let Some(m) = d.as_object_mut() {
+                            m.insert(field.clone(), v);
+                        }
+                    }
+                }
+            }
             "set" => {
                 let (name, v) = pair()?;
                 for id in self.about_to(one) {
@@ -502,6 +606,27 @@ impl Run<'_> {
             "all" => self.doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.linked).map(|e| e.id).collect(),
             "made" => self.out.made.clone(),
             "same" => self.out.sel.clone(),
+            "touching" => {
+                let s = crate::space::Scene::of(self.doc);
+                let l: BTreeSet<Id> = self.about(one).iter().flat_map(|i| s.hits_with(self.doc, *i, mm(5.0))).collect();
+                l.into_iter().collect()
+            }
+            "carried" => {
+                let on = self.about(one);
+                self.doc.elems.iter().filter(|e| !e.kind.is_anno() && e.host.is_some_and(|h| on.contains(&h))).map(|e| e.id).collect()
+            }
+            "neighbours" => {
+                let on = self.about(one);
+                let levels: BTreeSet<Id> = on.iter().filter_map(|i| self.doc.get(*i)).filter(|e| e.kind == Kind::Room).map(|e| e.level).collect();
+                let l: BTreeSet<Id> = levels.into_iter().flat_map(|l| crate::space::beside(self.doc, l).into_keys()).flat_map(|(a, b)| [(a, b), (b, a)]).filter(|(a, b)| on.contains(a) && *b != 0 && !on.contains(b)).map(|x| x.1).collect();
+                l.into_iter().collect()
+            }
+            w if w.starts_with("near ") => {
+                let n = self.nums(&w[5..], one)?;
+                let [x, y, far] = n[..] else { return Err("write it like: select near x, y, distance".into()) };
+                let p = p2(x, y) * MM;
+                self.doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.linked && self.doc.spot_of(e).dist(p) <= far * MM).map(|e| e.id).collect()
+            }
             w if w.starts_with("level ") => {
                 let l = self.doc.levels.iter().find(|l| l.name.eq_ignore_ascii_case(w[6..].trim())).map(|l| l.id).ok_or_else(|| format!("there is no level \"{}\"", &w[6..]))?;
                 self.doc.elems.iter().filter(|e| e.level == l && !e.kind.is_anno() && !e.linked).map(|e| e.id).collect()
@@ -551,6 +676,8 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("Simple tower", "# A stack of floors with glass around them\ninput Floors = 8 from 3 to 20 step 1\ninput Width = 24000 from 12000 to 40000 step 2000\ninput Depth = 16000 from 10000 to 30000 step 2000\ninput Storey = 3600 from 3000 to 4500 step 100\nrepeat n from 0 to Floors - 1\n  level \"Storey {n + 1}\", n * Storey\n  floor 0, 0, Width, 0, Width, Depth, 0, Depth\n  curtain_wall 0, 0, Width, 0, Storey\n  curtain_wall Width, 0, Width, Depth, Storey\n  curtain_wall Width, Depth, 0, Depth, Storey\n  curtain_wall 0, Depth, 0, 0, Storey\nend\nresult Floor area = Floors * Width * Depth / 1000000\nresult Facade area = 2 * (Width + Depth) * Floors * Storey / 1000000\nresult Facade per floor area = 2 * (Width + Depth) * Storey / (Width * Depth)\n"),
     ("Row of rooms", "# Rooms side by side, each with a door and a window\ninput Rooms = 4 from 2 to 10 step 1\ninput Width = 3500 from 2500 to 6000 step 250\ninput Depth = 4500 from 3000 to 7000 step 250\nlet L = Rooms * Width\nwall 0, 0, L, 0\nrepeat i from 1 to Rooms\n  door (i - 0.5) * Width\nend\nwall L, 0, L, Depth\nwall L, Depth, 0, Depth\nrepeat i from 1 to Rooms\n  window (i - 0.5) * Width\nend\nwall 0, Depth, 0, 0\nrepeat i from 1 to Rooms - 1\n  wall i * Width, 0, i * Width, Depth\nend\nrepeat i from 1 to Rooms\n  room (i - 0.5) * Width, Depth / 2\nend\nresult Walls per room = (2 * (L + Depth) + (Rooms - 1) * Depth) / 1000 / Rooms\n"),
     ("Mark long walls", "# Writes a comment on every wall longer than the limit\ninput Limit = 6000 from 2000 to 12000 step 1000\nselect Walls where Length > Limit\nset Comments = \"Long wall: {Length:0} mm\"\nsay Marked the walls longer than {Limit:0} mm\n"),
+    ("Number new doors", "# Runs by itself: new doors get the next number\nwhen added Doors\neach\n  set Mark = \"D-{Doors Count + Index - 1:0}\"\n  say Numbered a new door\nend\n"),
+    ("Doors in a row (JavaScript)", "// JavaScript: numbers the first fifty doors from left to right\n// input Start = 100 from 1 to 900 step 1\nconst all = bim.find_elements({category: 'Doors', limit: 50}).rows.map(r => r[0]);\nconst doors = all.length ? bim.get_elements({ids: all}).elements : [];\ndoors.sort((a, b) => a.middle[0] - b.middle[0] || a.middle[1] - b.middle[1]);\nif (doors.length) bim.set_values({changes: doors.map((d, i) => ({ids: [d.id], values: {Mark: String(input.Start + i)}}))});\nprint('Numbered', doors.length, 'doors');\n({Doors: doors.length})\n"),
     ("List of doors", "# Says what every door is\nselect Doors\neach\n  say Door {Index}: {Type} on {Level}, {Width:0} x {Height:0} mm\nend\n"),
 ];
 pub const HELP: &str = "One command on each line; lengths in mm, angles in degrees, areas in m². Text after # is a note.\n\
@@ -564,6 +691,11 @@ column x, y, angle      also struct_column, furniture, room, light, footing, pla
 door distance      window distance, sill      in the wall made last\n\
 select all / made / Walls / level Level 2 ... where Length > 3000 (or Type contains \"Brick\")\n\
 set Mark = \"W-{Index}\"      set Width = Width + 50      move x, y, z      copy x, y, z      rotate angle      delete\n\
+select near x, y, distance      select touching / carried / neighbours (of what is chosen)\n\
+measure Clear = x, y, z, 0, 0, 1      how far to the next thing from a point in a direction (-1: nothing)\n\
+store Order.Price = 310      keeps data of your own on the chosen things\n\
+when added Doors      (or changed, deleted; or anything) runs the script by itself after such a change\n\
+// JavaScript      as the first line: the rest is JavaScript, with bim.find_elements({...}) and the assistant's other tools\n\
 Formulas know + - * / ^ ( ), if(a > b, x, y), min, max, round, roundup, rounddown, sqrt, abs, sin, cos, tan, and totals such as Walls Length or Rooms Area.";
 
 // ---------- boxes and wires ----------

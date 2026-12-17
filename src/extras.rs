@@ -427,6 +427,7 @@ impl App {
                 s.tries = s.tries.max(60);
                 self.dlg = Dlg::Kit(if id == "gen_study" { "Create Study" } else { "Explore Outcomes" });
             }
+            "ai_assistant" => self.dlg = Dlg::Kit("AI Assistant"),
             "macro_manager" => self.dlg = Dlg::Kit("Macro Manager"),
             "macro_security" => self.dlg = Dlg::Kit("Macro Security"),
             "visual_prog" => self.dlg = Dlg::Kit("Visual Programming"),
@@ -448,6 +449,7 @@ impl App {
     }
     pub fn extra_dialog(&mut self, ui: &mut egui::Ui, which: &'static str, close: &mut bool) -> bool {
         match which {
+            "AI Assistant" => self.assist_window(ui),
             "Macro Manager" => self.scripts_window(ui),
             "Script Player" => self.player_window(ui),
             "Macro Security" => {
@@ -557,6 +559,7 @@ impl App {
                 (s.script, s.given, s.said) = (l.len() - 1, BTreeMap::new(), vec![]);
             }
             ui.menu_button("Add an Example", |ui| {
+                crate::ui::roomy(ui);
                 for (n, t) in run::EXAMPLES {
                     if ui.button(*n).clicked() {
                         l.push((n.to_string(), t.to_string()));
@@ -645,6 +648,7 @@ impl App {
         let v = self.av();
         ui.horizontal(|ui| {
             ui.menu_button("Add a Box", |ui| {
+                crate::ui::roomy(ui);
                 egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                     for b in BOXES {
                         if ui.button(b.0).on_hover_text(b.3).clicked() {
@@ -1241,6 +1245,7 @@ pub fn find_commands(words: &str) -> Vec<(&'static str, &'static str, String)> {
 pub fn library(doc: &Doc) -> Doc {
     let mut d = Doc::new(doc.units);
     (d.types, d.layers, d.paints) = (doc.types.clone(), doc.layers.clone(), doc.paints.clone());
+    d.bring_families(doc, None);
     d.info.name = format!("{} types", doc.info.name);
     d
 }

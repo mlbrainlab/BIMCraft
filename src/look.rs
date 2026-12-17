@@ -122,7 +122,7 @@ pub fn camera(c: &mut Ctx, hide: &Hide) {
     };
     let flat = |q: V3| p2(q[0] / q[2] * k, q[1] / q[2] * k);
     let light = unit([r[0] * -0.45 + u[0] * 0.75 - f[0] * 0.5, r[1] * -0.45 + u[1] * 0.75 - f[1] * 0.5, r[2] * -0.45 + u[2] * 0.75 - f[2] * 0.5]);
-    let mut items: Vec<(f64, Vec<Prim>)> = vec![];
+    let mut items: Vec<(f64, Vec<V3>, Vec<Prim>)> = vec![];
     for e in doc.elems.iter().filter(|e| !e.kind.is_anno() && visible(v, hide, e)) {
         for fc in elem_geometry(doc, e).1 {
             let n = fc.normal();
@@ -170,12 +170,20 @@ pub fn camera(c: &mut Ctx, hide: &Hide) {
                     }
                     prims.push(Prim { id: fc.id, shape: Shape::Line(flat(a), flat(b)), pen: 1, color: [40; 3], fill: None, dash: e.demolished });
                 }
-                items.push((far, prims));
+                // (seen through the eye, straight stays straight and flat stays flat: in these
+                // numbers the piece lies as if looked at from far away)
+                let even = front.iter().map(|q| [q[0] / q[2] * 100.0, q[1] / q[2] * 100.0, -100.0 / q[2]]).collect();
+                items.push((far, even, prims));
             }
         }
     }
-    items.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let all: Vec<Prim> = items.into_iter().flat_map(|x| x.1).collect();
+    let all: Vec<Prim> = if items.len() > crate::render::EXACT_MOST {
+        items.sort_by(|a, b| b.0.total_cmp(&a.0));
+        items.into_iter().flat_map(|x| x.2).collect()
+    } else {
+        let order = crate::render::back_to_front(&items.iter().map(|x| x.1.as_slice()).collect::<Vec<_>>(), [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        order.into_iter().flat_map(|i| std::mem::take(&mut items[i].2)).collect()
+    };
     c.out.extend(clip_prims(all, p2(-w, -h), p2(w, h)));
     c.push(0, Shape::Poly(vec![p2(-w, -h), p2(w, -h), p2(w, h), p2(-w, h)]), 3, BLACK, None, false);
 }

@@ -131,7 +131,11 @@ impl Doc {
                     }
                 }
             }
-            if let Some(s) = &mut n.shape {
+            if let Some(s) = n.shape.as_ref().filter(|s| s.family) {
+                if let Some(d) = o.kit.family_shapes.0.get(&s.def) {
+                    Arc::make_mut(&mut self.kit.family_shapes.0).insert(s.def, d.clone());
+                }
+            } else if let Some(s) = &mut n.shape {
                 let def = s.def;
                 s.def = *defs.entry(def).or_insert_with(|| {
                     let mut k = self.new_id();
@@ -222,7 +226,7 @@ impl Doc {
                 w: (hi[0] - lo[0]) as f64,
                 d: (hi[1] - lo[1]) as f64,
                 h: (hi[2] - lo[2]) as f64,
-                shape: Some(ShapeUse { def: key, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top: (hi[2] - lo[2]) as f64 }),
+                shape: Some(ShapeUse { def: key, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top: (hi[2] - lo[2]) as f64, family: false }),
                 ..Default::default()
             });
             out.push(id);
@@ -250,8 +254,11 @@ impl Doc {
     }
     pub fn shift(&mut self, ids: &[Id], by: P2) {
         let set: BTreeSet<Id> = ids.iter().copied().collect();
+        // (the measured points of a dimension stay on what stays)
+        let moving: std::collections::HashSet<Id> = ids.iter().copied().collect();
+        let stay: std::collections::HashMap<Id, usize> = self.elems.iter().filter(|e| e.links.is_some() && set.contains(&e.id)).map(|e| (e.id, self.free_from(e, &moving))).collect();
         for e in self.elems.iter_mut().filter(|e| set.contains(&e.id) && e.kind.geo() != Geo::Hosted) {
-            e.pts.iter_mut().chain(e.outline.iter_mut()).chain(e.cuts.iter_mut().flat_map(|c| c.pts.iter_mut())).for_each(|p| *p = *p + by);
+            e.pts.iter_mut().skip(stay.get(&e.id).copied().unwrap_or(0)).chain(e.outline.iter_mut()).chain(e.cuts.iter_mut().flat_map(|c| c.pts.iter_mut())).for_each(|p| *p = *p + by);
             for p in &mut e.p3 {
                 p[0] += by.x;
                 p[1] += by.y;
@@ -280,6 +287,9 @@ impl Doc {
             "Building Model" | "Group" => {
                 let o = read_project(&path)?;
                 let ids = self.merge_elements(&o, &|e| !e.kind.is_anno() && !e.linked && !matches!(e.kind, Kind::Room | Kind::RoomSep | Kind::SectionMark | Kind::RefPlane | Kind::Space | Kind::SpaceSep | Kind::Area | Kind::AreaLine | Kind::ScopeBox | Kind::PlanRegion | Kind::Matchline | Kind::AnaMember | Kind::AnaPanel));
+                if l.what == "Group" {
+                    self.bring_families(&o, Some(&ids));
+                }
                 let n = ids.len();
                 (ids, format!("{} elements", n))
             }
@@ -439,6 +449,7 @@ impl Doc {
     /// Types and layers the other project has and this one lacks.
     pub fn take_types(&mut self, o: &Doc) -> usize {
         let mut n = 0;
+        self.bring_families(&o, None);
         for t in &o.types {
             if self.find_type(t.kind, &t.name).is_none() {
                 self.types.push(t.clone());

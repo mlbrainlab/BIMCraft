@@ -32,7 +32,7 @@ fn unit(a: V3) -> V3 {
 }
 pub fn to_shape(f: &Face) -> ShapeFace {
     let g = |p: &V3| [p[0] as f32, p[1] as f32, p[2] as f32];
-    ShapeFace { pts: f.pts.iter().map(g).collect(), lines: f.edges.as_ref().map(|l| l.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: f.alpha < 200, paint: Some(f.color) }
+    ShapeFace { pts: f.pts.iter().map(g).collect(), lines: f.edges.as_ref().map(|l| l.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: f.alpha < 200, paint: Some(f.color), soft: vec![] }
 }
 /// The smallest convex outline round some points.
 pub fn hull(pts: &[P2]) -> Vec<P2> {
@@ -1083,9 +1083,9 @@ pub fn obj(text: &str, k: f64) -> Vec<Body> {
 pub fn mesh(name: String, f: Vec<Vec<V3>>) -> Body {
     let g = |p: &V3| [p[0] as f32, p[1] as f32, p[2] as f32];
     let faces = if f.iter().all(|t| t.len() == 3) {
-        with_creases(&f).into_iter().map(|(p, e)| ShapeFace { pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None }).collect()
+        with_creases(&f).into_iter().map(|(p, e)| ShapeFace { pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None, soft: vec![] }).collect()
     } else {
-        f.iter().map(|p| ShapeFace { pts: p.iter().map(g).collect(), lines: None, glass: false, paint: None }).collect()
+        f.iter().map(|p| ShapeFace { pts: p.iter().map(g).collect(), lines: None, glass: false, paint: None, soft: vec![] }).collect()
     };
     Body { class: "Mesh".into(), name, faces }
 }

@@ -49,6 +49,8 @@ pub enum Dlg {
     Visibility,
     TypeProps,
     NewSchedule,
+    /// the columns, filters and sorting of the schedule in front
+    Sched,
     PlaceView,
     Warnings,
     Interference,
@@ -59,6 +61,8 @@ pub enum Dlg {
     Ids,
     Rename(Id),
     EditText(Id),
+    /// the value of a dimension, to move what it measures
+    DimValue(Id),
     Discard(u8),
     /// What was read from one of the original program's files.
     Original,
@@ -91,6 +95,7 @@ pub struct App {
     pub cams: HashMap<Id, Cam>,
     /// the drawing of the view last shown, kept until the project, the view or what is hidden changes
     pub start_zoom: Option<f64>,
+    pub clicks: Vec<(f32, f32, bool)>,
     pub prim_cache: Option<(Doc, View, crate::render::Hide, std::rc::Rc<Vec<crate::render::Prim>>)>,
     /// Textures of the pictures drawn so far (none for a picture that could not be read).
     pub pic_tex: std::cell::RefCell<HashMap<Id, Option<egui::TextureHandle>>>,
@@ -144,6 +149,8 @@ pub struct App {
     pub first: Option<String>,
     pub text_buf: String,
     pub sched_kind: Kind,
+    /// typing in schedules, and their settings window
+    pub sched: crate::sched_ui::SchedState,
     pub type_kind: Kind,
     pub type_name: String,
     pub clashes: Vec<(Id, Id, String)>,
@@ -151,6 +158,10 @@ pub struct App {
     pub snap_ang_text: String,
     pub last_title: String,
     /// Summary of the last file of the original program that was opened: title, lines, preview picture.
+    /// the original's file the project was opened from in this sitting
+    pub orig_path: Option<PathBuf>,
+    /// a copy being written in the background: its name, and what comes back
+    pub copying: Option<(String, std::sync::mpsc::Receiver<Result<Vec<String>, String>>)>,
     pub orig_title: String,
     pub orig_lines: Vec<String>,
     pub orig_png: Option<Vec<u8>>,
@@ -234,6 +245,7 @@ impl App {
             cams: HashMap::new(),
             prim_cache: None,
             start_zoom: None,
+            clicks: vec![],
             pic_tex: Default::default(),
             prim_stamp: 0,
             fast_paint: Default::default(),
@@ -281,12 +293,15 @@ impl App {
             first: None,
             text_buf: String::new(),
             sched_kind: Kind::Door,
+            sched: Default::default(),
             type_kind: Kind::Wall,
             type_name: String::new(),
             clashes: vec![],
             snap_len_text: String::new(),
             snap_ang_text: String::new(),
             last_title: String::new(),
+            orig_path: None,
+            copying: None,
             orig_title: String::new(),
             orig_lines: vec![],
             orig_png: None,
@@ -356,6 +371,8 @@ impl App {
         }
     }
     fn after_restore(&mut self) {
+        // (scripts that wait for changes do not answer steps back)
+        self.kit.assist.seen = None;
         self.pts.clear();
         self.typed.clear();
         self.dirty = true;
@@ -597,6 +614,18 @@ impl App {
     }
 
     // ---------- changing elements ----------
+    /// Dimensions go along with what they measure, whatever changed it.
+    fn dims_follow(&mut self, ctx: &egui::Context) {
+        let (changed, gone) = self.doc.follow_dims();
+        if gone > 0 {
+            let doc = &self.doc;
+            self.sel.retain(|i| doc.get(*i).is_some() || doc.grids.iter().any(|g| g.id == *i) || doc.level(*i).is_some() || doc.views.iter().any(|v| v.id == *i || v.placed.iter().any(|p| p.id == *i)));
+            self.status = if gone == 1 { "A dimension went with what it measured.".into() } else { format!("{} dimensions went with what they measured.", gone) };
+        }
+        if changed {
+            ctx.request_repaint();
+        }
+    }
     pub fn xform(&mut self, ids: &[Id], xf: Xf, v: &View, stretch: bool) {
         let set: HashSet<Id> = ids.iter().copied().collect();
         // trims, bars, plates, parts and openings go along with what they sit on
@@ -635,7 +664,8 @@ impl App {
                             old_ends.push((e.level, *p));
                         }
                     }
-                    for p in &mut n.pts {
+                    // (the measured points of a dimension stay on what stays)
+                    for p in n.pts.iter_mut().skip(self.doc.free_from(&e, &set)) {
                         *p = f(*p);
                     }
                     for p in n.cuts.iter_mut().flat_map(|c| c.pts.iter_mut()) {
@@ -926,6 +956,7 @@ impl App {
             "open_sample" => self.ask_discard(3),
             "save" => self.save(false),
             "save_as" => self.save(true),
+            "save_original" => self.save_original(),
             "export_dxf" => self.export("dxf", ctx),
             "export_svg" => self.export("svg", ctx),
             "export_obj" => self.export("obj", ctx),
@@ -1224,7 +1255,9 @@ impl App {
             "purge" => {
                 self.push_undo();
                 let before = self.doc.types.len();
-                let used: HashSet<(Kind, String)> = self.doc.elems.iter().map(|e| (e.kind, e.ty.clone())).collect();
+                // (the types of a family made here go with that family)
+                let own = self.doc.kit.families.iter().flat_map(|f| f.types.iter().map(|t| (f.kind, f.full(t))));
+                let used: HashSet<(Kind, String)> = self.doc.elems.iter().map(|e| (e.kind, e.ty.clone())).chain(own).collect();
                 let mut kept: HashSet<Kind> = HashSet::new();
                 let mut out = vec![];
                 for t in self.doc.types.clone() {
@@ -1325,12 +1358,14 @@ impl App {
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
                 _ => {
                     let name = if f.kind == "template" { "Project1".to_string() } else { stem };
-                    let (doc, more) = crate::orig::to_doc_with(&f, &name, &extras);
+                    let (mut doc, more) = crate::orig::to_doc_with(&f, &name, &extras);
+                    doc.from_file = FromFile { file: file_name.clone(), size: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0), name };
                     lines.extend(extras.notes.iter().cloned());
                     self.load_doc(doc, None);
+                    self.orig_path = Some(path.clone());
                     self.dirty = true;
                     lines.extend(more);
-                    lines.push("Saving goes to a BIMCraft project file; writing the original's own file format is not built.".into());
+                    lines.push("Save keeps everything in a BIMCraft project file. File > Save a Revit Copy writes changed names, numbers, marks, comments, text notes, view scales and moved furniture into a copy of this file; new, deleted and resized things cannot be written into it yet.".into());
                     self.status = format!("Opened {}", file_name);
                 }
             }
@@ -1349,6 +1384,78 @@ impl App {
             }
             Ok(_) => self.status = "That file has no levels or views, so it was not opened.".into(),
             Err(e) => self.status = format!("Could not open that file: {}", e),
+        }
+    }
+    /// Writes the changed words into a copy of the original's file the project came from.
+    pub fn save_original(&mut self) {
+        if self.shot.is_some() {
+            return;
+        }
+        if let Some((name, _)) = &self.copying {
+            self.status = format!("{name} is still being written.");
+            return;
+        }
+        let from = self.doc.from_file.clone();
+        if from.none() {
+            self.status = "Only a project that was opened from a Revit file can be saved as one. Export it as an IFC file to open it in other programs.".into();
+            return;
+        }
+        // the file it came from: known in this sitting, asked for when the project was saved since
+        let fits = |p: &PathBuf| std::fs::metadata(p).map(|m| m.len() == from.size).unwrap_or(false);
+        let source = match self.orig_path.clone().filter(fits) {
+            Some(p) => p,
+            None => {
+                let Some(p) = rfd::FileDialog::new().set_title(format!("Where is the file this project came from ({})?", from.file)).add_filter("Project or template", &["rvt", "rte"]).pick_file() else { return };
+                if !fits(&p) {
+                    self.status = format!("That is not the {} this project was opened from, or it was changed since. Nothing was saved.", from.file);
+                    return;
+                }
+                p
+            }
+        };
+        let ext = source.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "rvt".into());
+        let stem = source.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let Some(to) = rfd::FileDialog::new().set_title("Save a Revit Copy").add_filter("Project or template", &[ext.as_str()]).set_file_name(format!("{stem} - BIMCraft copy.{ext}")).save_file() else { return };
+        self.orig_path = Some(source.clone());
+        let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        // (a large file takes a minute: it is read again, compared, written and checked)
+        let (send, get) = std::sync::mpsc::channel();
+        let doc = self.doc.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(crate::rvt_save::save_copy(&source, &doc, &to));
+        });
+        self.status = format!("Writing {name} ... You can go on working.");
+        self.copying = Some((name, get));
+    }
+    /// Shows how a copy turned out once it is written.
+    fn copy_done(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        let Some((name, get)) = &self.copying else { return };
+        let result = match get.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err("Something went wrong while the copy was written.".into()),
+        };
+        let name = name.clone();
+        self.copying = None;
+        self.orig_png = None;
+        self.orig_tex = None;
+        match result {
+            Ok(lines) => {
+                self.orig_title = format!("Saved {name}");
+                self.orig_lines = lines;
+                self.status = format!("Saved {name}");
+                self.dlg = Dlg::Original;
+            }
+            Err(why) => {
+                self.orig_title = format!("{name} was not saved");
+                self.orig_lines = vec![why];
+                self.status = "The copy was not saved.".into();
+                self.dlg = Dlg::Original;
+            }
         }
     }
     pub fn save(&mut self, as_new: bool) {
@@ -1586,15 +1693,53 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// For pictures of open menus (`--click 30,50;200,120r`): one click every 15 frames, with
+    /// an r for the right button; the pointer then rests where it clicked last.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.take_edges(ctx, raw);
+        if self.shot.is_none() || self.clicks.is_empty() {
+            return;
+        }
+        raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone));
+        let step = (self.frame as usize).saturating_sub(15);
+        let (n, part) = (step / 15, step % 15);
+        let Some(&(x, y, right)) = self.clicks.get(n.min(self.clicks.len() - 1)) else { return };
+        let pos = egui::pos2(x, y);
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if n < self.clicks.len() && (part == 4 || part == 6) {
+            let button = if right { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
+            raw.events.push(egui::Event::PointerButton { pos, button, pressed: part == 4, modifiers: Default::default() });
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.frame += 1;
+        crate::ui::follow_theme(ctx, self.kit.opts.theme);
+        self.copy_done(ctx);
+        if crate::ui::follow_paper(self.kit.opts.paper) {
+            // the drawings kept ready have the colours of the other paper
+            self.prim_cache = None;
+            self.kit.tile_cache = Default::default();
+        }
         self.fix_views();
+        self.doc.families_follow();
+        self.dims_follow(ctx);
         if self.frame == 8 {
+            if let Some((name, tab)) = self.first.as_deref().and_then(|f| f.strip_prefix("family:")).and_then(|f| f.split_once(',')).map(|(n, t)| (n.to_string(), t == "1")) {
+                // (for pictures only: a family to look at, with one placed)
+                self.first = None;
+                self.show_start(&name, tab);
+            }
+            if self.first.as_deref() == Some("question") {
+                self.first = None;
+                self.show_question();
+            }
             if let Some(id) = self.first.take() {
                 self.cmd(&id, ctx);
             }
         }
         self.look_tick(ctx);
+        self.assist_tick(ctx);
         self.team_tick(ctx.input(|i| i.time));
         self.shots(ctx);
         self.keys(ctx);
@@ -1605,7 +1750,12 @@ impl eframe::App for App {
         self.view_bar(ctx);
         self.canvas(ctx);
         self.dialogs(ctx);
+        if self.doc.families_follow() {
+            ctx.request_repaint();
+        }
+        self.dims_follow(ctx);
         self.fix_views();
+        self.show_edges(ctx);
         let v = self.av();
         let title = format!("BIMCraft - {}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
         if title != self.last_title {

@@ -279,7 +279,7 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
         ("Roofs and Floors", &[("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof Soffit", "soffit"), ("Fascia", "fascia"), ("Gutter", "gutter"), ("Floor by Face", "mass_floors"), ("Slab Edge", "slab_edge")]),
         ("Stairs and Railings", &[("Railing on Stair/Ramp", "stair_rails"), ("Multistory Stairs", "multi_stairs"), ("Stair Path", "stair_path"), ("Tread and Riser Numbers", "treads")]),
         ("Openings", &[("Opening by Face", "open_face"), ("Wall Opening", "open_wall"), ("Vertical Opening", "open_vertical"), ("Dormer Opening", "open_dormer")]),
-        ("Areas and In-Place", &[("Area", "area"), ("Area Boundary", "area_line"), ("Area Tag", "area_tag"), ("Area Plan", "area_plan"), ("Colour Schemes", "color_schemes"), ("Model In-Place", "in_place")]),
+        ("Areas", &[("Area", "area"), ("Area Boundary", "area_line"), ("Area Tag", "area_tag"), ("Area Plan", "area_plan"), ("Colour Schemes", "color_schemes"), ("Model In-Place", "in_place")]),
         ("Work Plane", &[("Set Work Plane", "set_plane"), ("Show Work Plane", "show_plane"), ("Work Plane Viewer", "plane_viewer")]),
     ]),
     ("Structure", &[
@@ -309,7 +309,7 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
     ("Insert", &[
         ("Link", &[("Link Building Model", "link_model"), ("Link IFC", "link_ifc"), ("Link CAD", "link_cad"), ("Link Topography", "link_topo"), ("Link PDF", "link_pdf"), ("Link Image", "link_image"), ("Coordination Model", "coord_model"), ("Point Cloud", "point_cloud"), ("Manage Links", "manage_links")]),
         ("Bring In", &[("Import Drawing or 3D Shape (DXF, OBJ, STL)", "import_cad"), ("Import PDF", "import_pdf"), ("Import gbXML", "import_gbxml"), ("Import Line Weights", "import_weights"), ("Manage Images", "manage_images")]),
-        ("Load From Files", &[("Load Component File", "load_component"), ("Load as Group", "load_group"), ("Insert Views from File", "insert_views"), ("Insert 2D Elements from File", "insert_2d")]),
+        ("Load From Files", &[("Make or Edit a Family", "families"), ("Load Component File", "load_component"), ("Load as Group", "load_group"), ("Insert Views from File", "insert_views"), ("Insert 2D Elements from File", "insert_2d")]),
         ("Decals", &[("Decal", "decal"), ("Decal Types", "decal_types")]),
     ]),
     ("Annotate", &[
@@ -342,14 +342,14 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
         ("Pictures", &[("Render", "render"), ("Render Gallery", "gallery"), ("Camera", "camera"), ("Walkthrough", "walkthrough")]),
         ("More Views", &[("Framing Elevation", "framing_elev"), ("Area Plan", "area_plan"), ("Plan Region", "plan_region"), ("Scope Box", "scope_box"), ("Duplicate as Dependent", "dependent"), ("Note Block", "note_block"), ("Graphical Column Schedule", "column_schedule")]),
         ("Sheets", &[("Title Block", "title_block"), ("Revisions", "revisions"), ("Guide Grid", "guide_grid"), ("Matchline", "matchline"), ("View Reference", "view_ref")]),
-        ("Window", &[("Tile Views", "tile_views"), ("Canvas Theme", "canvas_theme"), ("Navigation Wheel", "nav_wheel")]),
+        ("Window", &[("Tile Views", "tile_views"), ("Theme: Same as the System", "theme_system"), ("Theme: Light", "theme_light"), ("Theme: Dark", "theme_dark"), ("Canvas Theme", "canvas_theme"), ("Navigation Wheel", "nav_wheel")]),
     ]),
     ("Manage", &[
         ("Styles", &[("Object Styles", "object_styles"), ("Line Styles", "line_styles"), ("Line Weights", "line_weights"), ("Line Patterns", "line_patterns"), ("Fill Patterns", "fill_patterns"), ("Material Assets", "material_assets"), ("Halftone / Underlay", "halftone"), ("Detail Level Table", "detail_table"), ("Decal Types", "decal_types")]),
         ("Tags and Marks", &[("Callout Tags", "callout_tags"), ("Elevation Tags", "elevation_tags"), ("Section Tags", "section_tags"), ("Temporary Dimensions", "temp_dims"), ("Keynoting Settings", "keynotes"), ("Keynotes by Type", "keynote_types"), ("Assembly Code", "assembly_code")]),
         ("Parameters", &[("Project Parameters", "project_params"), ("Shared Parameters", "shared_params"), ("Global Parameters", "global_params"), ("Transfer Project Standards", "transfer_standards"), ("Browser Organization", "browser_org")]),
         ("Place and Phases", &[("Location", "location"), ("Coordinates (Acquire, Publish, Specify, Report)", "coordinates"), ("Position (Relocate, Rotate True North, Mirror Project, Rotate Project North)", "position"), ("Design Options", "design_options"), ("Phases", "phases")]),
-        ("Macros and Scripts", &[("Macro Manager", "macro_manager"), ("Macro Security", "macro_security"), ("Visual Programming", "visual_prog"), ("Script Player", "script_player"), ("Create Study", "gen_study"), ("Explore Outcomes", "gen_outcomes")]),
+        ("Macros and Scripts", &[("AI Assistant", "ai_assistant"), ("Macro Manager", "macro_manager"), ("Macro Security", "macro_security"), ("Visual Programming", "visual_prog"), ("Script Player", "script_player"), ("Create Study", "gen_study"), ("Explore Outcomes", "gen_outcomes")]),
         ("Program", &[("Options", "options")]),
     ]),
     ("Add-Ins", &[
@@ -372,7 +372,7 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
 pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("wall", &[("Wall: Architectural", "wall"), ("Wall: Structural", "struct_wall"), ("Wall: Curtain", "curtain_wall"), ("Wall by Face", "wall_face"), ("Wall: Sweep", "wall_sweep"), ("Wall: Reveal", "wall_reveal")]),
     ("struct_wall", &[("Wall: Structural", "struct_wall"), ("Wall: Architectural", "wall"), ("Wall by Face", "wall_face"), ("Wall: Sweep", "wall_sweep"), ("Wall: Reveal", "wall_reveal")]),
-    ("component", &[("Place a Component", "component"), ("Model In-Place", "in_place")]),
+    ("component", &[("Place a Component", "component"), ("Model In-Place", "in_place"), ("Make or Edit a Family", "families")]),
     ("column", &[("Column: Architectural", "column"), ("Structural Column", "struct_column")]),
     ("struct_column", &[("Structural Column", "struct_column"), ("Column: Architectural", "column")]),
     ("roof", &[("Roof by Footprint", "roof"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof: Soffit", "soffit"), ("Roof: Fascia", "fascia"), ("Roof: Gutter", "gutter")]),

@@ -21,6 +21,8 @@ pub struct RvtPlaced {
 /// A text note or a label, in a view, on a sheet or inside a family (a title block, say).
 #[derive(Clone, Debug, Default)]
 pub struct RvtNote {
+    /// the note's own number in the file
+    pub id: i64,
     pub view_id: i64,
     /// the family it is part of (-1 when it stands in the project itself)
     pub family_id: i64,
@@ -251,6 +253,8 @@ pub struct Sheets {
     pub project: Vec<(i64, String)>,
     found_placed: BTreeMap<i64, RvtPlaced>,
     found_notes: BTreeMap<i64, RvtNote>,
+    /// the number of the element that holds the project's details
+    pub project_id: i64,
     found_lines: BTreeMap<i64, Option<RvtLine>>,
     /// picture, the id of its symbol, the two scales
     found_pictures: BTreeMap<i64, (RvtPicture, i64, f64, f64)>,
@@ -295,7 +299,21 @@ struct Classes {
 /// The words of a formatted-text block ("{\rtf1 ...}"), and the letter size in points it asks
 /// for (0 when it does not say).
 pub fn plain_text(rtf: &[u8]) -> (String, f64) {
-    let mut out = String::new();
+    let (letters, points) = letters(rtf);
+    let text: String = letters.iter().map(|l| l.0).collect();
+    (text.trim_end_matches(['\n', ' ']).to_string(), points)
+}
+
+/// The letters 0x80 to 0x9F of the Western code page, which differ from the plain Latin ones.
+const WESTERN: &str = "\u{20ac}\u{81}\u{201a}\u{192}\u{201e}\u{2026}\u{2020}\u{2021}\u{2c6}\u{2030}\u{160}\u{2039}\u{152}\u{8d}\u{17d}\u{8f}\u{90}\u{2018}\u{2019}\u{201c}\u{201d}\u{2022}\u{2013}\u{2014}\u{2dc}\u{2122}\u{161}\u{203a}\u{153}\u{9d}\u{17e}\u{178}";
+fn western(b: u8) -> char {
+    if (0x80..0xA0).contains(&b) { WESTERN.chars().nth(b as usize - 0x80).unwrap_or(b as char) } else { b as char }
+}
+
+/// Every letter of a formatted-text block with the bytes it stands in (from, up to), and the
+/// letter size in points.
+pub fn letters(rtf: &[u8]) -> (Vec<(char, usize, usize)>, f64) {
+    let mut out: Vec<(char, usize, usize)> = vec![];
     let mut points = 0.0;
     let mut i = 0;
     // groups that hold tables and hidden data, not words: skipped whole
@@ -304,6 +322,11 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
     let mut skip_after_unicode = 0;
     while i < rtf.len() {
         let c = rtf[i];
+        // (the letter before ends where this piece starts)
+        if let Some(l) = out.last_mut().filter(|l| l.2 == 0) {
+            l.2 = i;
+        }
+        let from = i;
         match c {
             b'{' => {
                 depth += 1;
@@ -330,7 +353,7 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
                 let Some(&n) = rtf.get(i) else { break };
                 if n == b'\\' || n == b'{' || n == b'}' {
                     if skip_depth.is_none() {
-                        out.push(n as char);
+                        out.push((n as char, from, 0));
                     }
                     i += 1;
                 } else if n == b'\'' {
@@ -339,8 +362,11 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
                     i += 3;
                     if skip_after_unicode > 0 {
                         skip_after_unicode -= 1;
+                        if let Some(l) = out.last_mut() {
+                            l.2 = 0;
+                        }
                     } else if let (Some(b), None) = (hex, skip_depth) {
-                        out.push(b as char);
+                        out.push((western(b), from, 0));
                     }
                 } else if n.is_ascii_alphabetic() {
                     let start = i;
@@ -361,8 +387,8 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
                     }
                     if skip_depth.is_none() {
                         match word {
-                            b"par" | b"line" => out.push('\n'),
-                            b"tab" => out.push('\t'),
+                            b"par" | b"line" => out.push(('\n', from, 0)),
+                            b"tab" => out.push(('\t', from, 0)),
                             b"fs" => {
                                 // half points
                                 if let Some(n) = num.filter(|n| *n > 0 && *n < 2000) {
@@ -375,7 +401,7 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
                                 if let Some(n) = num {
                                     let code = if n < 0 { (n + 65536) as u32 } else { n as u32 };
                                     if let Some(ch) = char::from_u32(code) {
-                                        out.push(ch);
+                                        out.push((ch, from, 0));
                                     }
                                     skip_after_unicode = 1;
                                 }
@@ -386,7 +412,7 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
                 } else {
                     // a one-sign command ("\~", "\-" and the like)
                     if n == b'~' && skip_depth.is_none() {
-                        out.push(' ');
+                        out.push((' ', from, 0));
                     }
                     i += 1;
                 }
@@ -395,19 +421,24 @@ pub fn plain_text(rtf: &[u8]) -> (String, f64) {
             _ => {
                 if skip_after_unicode > 0 {
                     skip_after_unicode -= 1;
+                    if let Some(l) = out.last_mut() {
+                        l.2 = 0;
+                    }
                 } else if skip_depth.is_none() && depth > 0 {
-                    out.push(c as char);
+                    out.push((western(c), from, 0));
                 }
                 i += 1;
             }
         }
     }
-    let text = out.trim_end_matches(|c: char| c == '\n' || c == ' ').to_string();
-    (text, points)
+    if let Some(l) = out.last_mut().filter(|l| l.2 == 0) {
+        l.2 = i.min(rtf.len());
+    }
+    (out, points)
 }
 
 /// The formatted-text block inside a record, whether stored one byte or two bytes a letter.
-fn formatted_text(data: &[u8]) -> Option<Vec<u8>> {
+pub fn formatted_text(data: &[u8]) -> Option<Vec<u8>> {
     if let Some(at) = find_bytes(data, b"{\\rtf") {
         let end = data[at..].iter().position(|b| *b == 0).map(|n| at + n).unwrap_or(data.len());
         return Some(data[at..end].to_vec());
@@ -535,6 +566,7 @@ impl Sheets {
         if k == c.project {
             let found = details(rec.data);
             if !found.is_empty() {
+                self.project_id = rec.id;
                 self.project = found;
             }
             return;
@@ -722,7 +754,7 @@ impl Sheets {
                 1 => 1,
                 _ => 2,
             };
-            self.found_notes.insert(rec.id, RvtNote { view_id, family_id, at, along, box_height: size("m_height"), box_width: size("m_lineWidth").max(size("m_maxWidth")), points, text, align, flags: e.int("m_flags").unwrap_or(0), label: k == c.label });
+            self.found_notes.insert(rec.id, RvtNote { id: rec.id, view_id, family_id, at, along, box_height: size("m_height"), box_width: size("m_lineWidth").max(size("m_maxWidth")), points, text, align, flags: e.int("m_flags").unwrap_or(0), label: k == c.label });
         } else if k == c.curve {
             let scheme = e.int("m_areaSchemeId").filter(|s| *s > 0 && family_id == -1);
             if view_id <= 0 && scheme.is_none() {

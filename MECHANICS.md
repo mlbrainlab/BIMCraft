@@ -81,6 +81,14 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | Focus border and halo | #0160BF and #4195DB | found: light theme file |
 | Disabled | #C0C0C0 | found: light theme file |
 | Search box background | #F2F2F2 | found: light theme file |
+| Dark theme: panels, headers, menus | #3B4453, #2E3440, #454F61 | found: the original's dark theme file |
+| Dark theme: lines and fields | #4E5A6E | found: the original's dark theme file |
+| Dark theme: selected item | #416A86 and #397899 | found: the original's dark theme file |
+| Dark theme: focus | #38ABDF | found: the original's dark theme file |
+| Dark theme: text | #F5F5F5, lighter notes #D9D9D9 | found: the original's dark theme file |
+| Menu rows: letters, space around them, least width | 14.5 px; 14 by 7 px; 210 px | estimated: own choice |
+| Rows of the lists under the ribbon | 36 px high | estimated: own choice |
+| Theme to start with | the one the computer uses (light or dark); it can be fixed in Options | estimated: own choice |
 | Ribbon tabs and their order | Architecture, Structure, Concrete, Steel, Systems, Insert, Annotate, Analyze, Massing & Site, Collaborate, View, Manage, Add-Ins, Modify | found: read from the original's open window |
 | Architecture tab panels | Select, Build, Circulation, Model, Room & Area, Opening, Datum, Work Plane (every tab starts with Select) | found: read from the original's open window |
 | Quick bar | small pictures only: open, save, undo, redo, measure, aligned dimension, tag by category, text, default 3D view, section, thin lines, close inactive views | found: read from the original's open window (its sync, print and switch-windows buttons are not built) |
@@ -168,7 +176,27 @@ families (no code of the original is used). Every row is "found" in that sense.
 | --- | --- |
 | Container | a compound file (a small file system in a file) of named streams |
 | Packed data | most streams hold gzip blocks; each block is followed by its check sum and size, and the reader verifies both |
-| Long streams | stored in pages: 64,896 bytes of content, then 353 bytes that are not content (purpose unknown). All blocks pass their check sums only when read this way |
+| Long streams | stored in pages: 64,896 bytes of content, then 353 bytes of check bits that can repair damage. All blocks pass their check sums only when read this way |
+| Check bits of a page | many Hamming codes side by side: bit i (lowest first) belongs to lane i mod L, row i div L. Each lane is divided by a polynomial; what is left follows after the last row, highest power first |
+| Polynomials | 4 bits 0x13, 5 bits 0x25, 6 bits 0x43, 7 bits 0x83, 9 bits 0x211, 11 bits 0x805 |
+| Which one a page uses | by its bytes of content: 4 bits to 105, 5 bits to 245 at least, 6 bits from 341 to 548, 7 bits to 1274, 9 bits to 4747 at least, 11 bits from 5447. Lengths between were never seen and are not written |
+| Lanes of a page | an odd number, 65 at least; more only when the rows would pass the most the code allows (a full page: 255) |
+| End of the last row | its last 4 (4 to 6 check bits), 5 (7), 7 (9) or 9 (11) bits tell how many whole bytes before them are empty |
+| Check value of an element record | Adler-32 of its data (20,001 of 20,001 records agree) |
+| Frame of a packed block | 63 0f, kind (4 whole records; 6, 7, 5 the first, middle and last piece of one large element), number of records, packed size + 8, size of the data less 20 (elements) or 16 (headers) per record, part number; after the block 5c 0f and the packed size again |
+| Pieces of a large element | 131,072 bytes each |
+| End of the model's own elements | an empty frame, then a 64-byte mark by which the original vouches for data it wrote. BIMCraft never copies or imitates it: changed data carries an empty mark, as one of the original's own sample files does |
+| Walls without faces of their own | curtain walls (bottom: value -1001108 above the level; height: value -1001101) and pieces that close the hole of a removed door or window (the box they fill is kept with them) |
+| Words of a text note | formatted text (RTF), one byte a letter, in the note's RtfData object: first the number of bytes with the closing zero, then the bytes. Line breaks are \par; letters outside the Western code page \uN? |
+| Place of a text note | m_orig, the corner it hangs from, in the units of its drawing; leader lines keep points of their own (such notes are not moved) |
+| Scale of a view | m_scale: size drawn over real size (1/96 for 1 : 96) |
+| Detail level of a view | value -1011002: 1 coarse, 2 medium, 3 fine |
+| Display style of a view | m_surfaces of its display settings: 1 wireframe, 2 hidden line, 3 to 6 and 8 shaded or realistic kinds, 7 consistent colours. Shaded is written as 4, the kind the samples use most |
+| Place of a placed thing | kept twice, with the thing and with how it is drawn: zero point m_or and nine numbers m_3x3 (first of the x, y and z directions side by side, then second, then third); with the thing also m_instOrigin and m_RefDir, with the drawing also two boxes |
+| Which things can be moved in a copy | those without a host, group, parent family, nested families, connectors or cuts, with both places alike. The box around a turned thing is the box around its turned old box (own choice) |
+| Steps of a stair | StairsElement: number of risers, riser height, tread depth, height, levels and type; a run: width and its first and last riser. In 26 of 26 sample stairs the runs hold as many risers as the stair counts |
+| Rules of a stair type | riser at most, tread at least, run width at least; comfort rule: 2 risers + 1 tread between 1.9167 and 2.125 ft in the sample |
+| Type of a railing | name, height of the top rail, names and heights of the rails below it |
 | Class list | one stream names every kind of object with the name and type of each field; classes are numbered in order of first appearance, starting at 12 |
 | Element table | a count, then one 40-byte row per element that starts with the element's id |
 | Element record | id (8 bytes), check value (4), length (4), data, length again (4). The data is the element's own fields in class-list order (parents first), then the objects it points at, and so on |
@@ -244,7 +272,7 @@ floors and roofs,
 schedules of revisions, typed-in lists and seating, faces ruled between
 curves of the "control points and weights" kind (14 faces in the sample), title block parts switched by the sheet's type (all are
 shown), text colours (the cover's blue titles: not found in the text styles looked
-at), the "not for construction" stamp, patterns and pictures of materials, the step counts and rules of stairs and railings (they come in as shapes only),
+at), the "not for construction" stamp, patterns and pictures of materials, the rules for placing balusters on railings,
 curved grids. Writing these files is not built.
 
 Drop-down lists on ribbon buttons: the Component list ("Place a Component", "Model
@@ -688,7 +716,7 @@ Worked out from the bytes of the original's Architectural sample; checked by the
 
 Choices of this rebuild (estimated): a curtain wall whose panels came in as things of their own draws no
 panels and mullions itself; a stair or railing brought in this way is a line down the
-middle of its shape with the shape's width and height, and has no step count or rules;
+middle of its shape with the shape's width and height;
 a placed thing's own record is looked at for faces only from 1,200 bytes on; the kept
 picture of a very large view holds at most 2,000,000 corner points (a view needing more
 leaves out its smallest pieces, from 2 pixels upward) because twice as much ran out of
@@ -745,10 +773,109 @@ its points.
 - IFC: version 4; every element with its shape, colour, type and mark, rooms as spaces,
   lengths in metres.
 
+### Changing the model in a schedule, and dimensions that follow (choices of this rebuild, estimated)
+
+- Every row of a schedule knows what it stands for. What is typed into a cell is written to
+  all of it as one step back; a row shared by several elements changes them all.
+- Can be typed: marks, comments, room numbers and names, a room's words from a file, project
+  parameters, sizes and sill heights of doors and windows, the height of a wall that is not
+  tied to a level, thickness of floors, roofs and ceilings, offsets; names and heights of
+  levels, names of grid lines, views and sheets, sheet numbers, the scale of a view. Chosen
+  from a list: type, level, phase, detail level, yes or no. Everything else (areas, lengths,
+  volumes, counts, calculated columns) follows from the model.
+- Refused, with the reason: a length that is not one, a size of zero, an empty or used sheet
+  number or level, grid or view name, anything from a linked file. A mark or room number used
+  twice is allowed, but said.
+- At most 8 filters and 4 levels of sorting. Filters compare lengths, areas and volumes as
+  numbers in the project's units; words without regard to capitals.
+- A calculated column is a sum of other columns: + - * / with brackets, round( ), roundup( ),
+  rounddown( ). When a column it uses is taken away its cells stay empty.
+- A dimension remembers for each measured point what it was taken from: the middle or a face
+  of a wall, the end or middle of a line, the edge or middle of a door or window, a grid line,
+  the point something stands on, or (in elevations and sections) a level. Where two lines
+  cross it keeps both. A point within 1/30 mm of something belongs to it; walls come before
+  other things, and those before grid lines.
+- The dimension line keeps its distance from what is measured. Moving only the dimension
+  moves its line. A dimension goes when something it measured is deleted and nothing else is
+  at that point. Radius dimensions do not follow yet.
+
+### Typing a value on a dimension, and families made here (choices of this rebuild, estimated)
+
+- A new value on a dimension moves what one of its two points belongs to; the second point
+  unless the other is chosen. Walls, grid lines and levels move square to themselves and walls
+  that meet a moved wall at its end stretch along. A door or window slides along its wall. The
+  end of a wall goes out or in when the dimension runs along it, and what is in the wall stays
+  where it is. Of an outline only the side that was measured moves; its neighbours keep their
+  direction.
+- Nothing changes, and the reason is said, when: the point belongs to nothing, the thing is
+  pinned or linked, a door would leave its wall, a wall would get too short, both points go
+  along together, or the dimension came from a file. Slanted walls are brought to the value in
+  up to 12 steps, to within 1/300 mm.
+- A family has named sizes (length, number, yes or no), types that give them values, and
+  shapes: extrusion, blend, revolve, sweep and swept blend, as a solid or as a cut. Every
+  measure can be a sum of named sizes with the project's formulas. A size with a formula is
+  worked out from the others; a size marked "own" can differ for every placed one.
+- Plain numbers are millimetres, or feet in a project of feet; numbers with a unit work too.
+- A cut takes away only from the solids above it in the list. Whole circles have 32 corners.
+  At most 200 copies of a shape, 20,000 faces in a family, 1,500 in a shape that is cut.
+- Doors and windows use the sizes called Width and Height for the hole in the wall and can
+  use "Wall Thickness". Other families take their width, depth and height from their shape.
+- Placed ones follow their family at once. While a family can't be worked out they keep their
+  last good shape. A family or type that is in use can't be taken away.
+- A family is kept in its project and can be saved to a file of its own (.bimfamily). These
+  are not the original's family files, and saved Revit copies do not contain them.
+- In a section the cut through such a component is still a plain box, and in plan a door or
+  window of a family has the usual door or window sign.
+- Views of up to 1,800 pieces are painted in their exact order from back to front; larger
+  ones are sorted by the middles of their pieces, as before.
+
+### Letters, assistants and scripts that run by themselves (choices of this rebuild, estimated)
+
+- The window's letters are Inter 4.1 (asked for by the person), Regular for text and SemiBold
+  for headings; signs it lacks come from the fonts used before. Its licence, the SIL Open Font
+  License 1.1, is kept beside the font. PDF files still use the standard PDF font.
+- Assistants speak the Model Context Protocol, one JSON message on each line of standard input
+  and output. `--mcp` passes requests on to the open window; `--mcp <file>` works on a project
+  file without a window and only looks unless `--allow values` or `--allow all` is given.
+- The window listens on this computer only, at a port drawn by the system, and only while the
+  person has switched assistants on (off at first). The port and a number drawn anew each time
+  are in the person's settings folder; whoever does not give that number gets no answer.
+- Every request is held against a strict description of its inputs. A change is made on a copy,
+  compared with the project, and judged by what really differs: "Names and Values" lets
+  through names, numbers, comments, own values and stored data, "Everything" the rest.
+- The person is asked before every change (at first), only before big ones, or never. Big is:
+  something is deleted, walls, floors, roofs, columns, beams, stairs or foundations change,
+  a level or the types change, or more than 25 things are touched.
+- A kept change is one undo step. If the project changed while the request ran, it runs again,
+  up to three times. A trial collects changes on a copy until it is kept or thrown away.
+- Everything asked is written down in a record file beside the settings; past 4 MB a new one
+  starts and the last one stays.
+- JavaScript runs in a helper process with no files and no network: 600 MB of memory, 20
+  seconds without asking anything, 120 seconds altogether, 20 million rounds of one loop.
+- A ray meets the surfaces things are drawn with. Two things are in each other's way when
+  their solids overlap by more than 5 mm; things without solids count as their box. Rooms lie
+  side by side where a wall has one on each side, looked at every 150 mm along it.
+- Scripts with a line such as "when added Doors" run once after a change is finished, in the
+  same undo step; what they do starts no other script, and undoing starts none.
+- Views through a camera of up to 1,800 pieces are painted in their exact order as well.
+
+### The window's top bar (choices of this rebuild, estimated)
+
+- The quick buttons, the title and the window buttons share one bar, 36 high (asked for by the
+  person). BIMCraft draws it itself; the system draws no title bar of its own.
+- The title stands in the middle of the window, or of the room that is left, and is shortened
+  when there is too little. A star after the project's name means unsaved changes.
+- Dragging an empty part of the bar moves the window; a double click makes it fill the screen
+  or puts it back. Each window button is 46 wide; Close turns red under the pointer.
+- The window is resized from within 5 of its edge; a corner reaches 14 along both sides.
+- On macOS the system's own three buttons stay, at the left of the same bar.
+
 ## Where this rebuild differs
 
-- Projects are saved in this program's own file format. The original's projects,
-  templates and families can be opened in part (see above) but not saved.
+- Projects are saved in this program's own file format. The original's projects and
+  templates can be opened in part (see above). Changed names, numbers, marks, comments,
+  notes, room values, view scales and project details, and things that stand by themselves
+  and were moved, can be written into a copy of them, but not resized, new or deleted ones.
 - Types are named and sized in millimetres even in a feet-and-inches project.
 - Shafts, rooms and tags are drawn but shafts do not cut floors in 3D.
 - Roofs are hip roofs over convex outlines; other outlines get a flat roof.

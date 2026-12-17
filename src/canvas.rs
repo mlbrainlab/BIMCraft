@@ -3,9 +3,9 @@ use crate::app::*;
 use crate::geom::*;
 use crate::model::*;
 use crate::render::*;
-use crate::ui::C2;
+use crate::ui::{c2, dark_paper, pick as tint};
 use crate::units::*;
-use eframe::egui::{self, Color32, Pos2, RichText, Stroke};
+use eframe::egui::{self, Color32, Pos2, Stroke};
 use std::collections::{HashMap, HashSet};
 
 pub fn chainable(k: Kind) -> bool {
@@ -13,7 +13,9 @@ pub fn chainable(k: Kind) -> bool {
     matches!(k, Wall | CurtainWall | RoomSep | ModelLine | DetailLine | Duct | Pipe | CableTray | Conduit | PropertyLine | Railing | WallFooting | Beam)
 }
 
-const SEL: Color32 = Color32::from_rgb(0, 96, 191);
+fn sel_color() -> Color32 {
+    if dark_paper() { Color32::from_rgb(92, 178, 255) } else { Color32::from_rgb(0, 96, 191) }
+}
 const PRE: Color32 = Color32::from_rgb(0, 135, 235);
 const SNAP: Color32 = Color32::from_rgb(200, 0, 200);
 
@@ -81,6 +83,9 @@ fn darken(prims: &mut [Prim]) {
         if let Some(f) = &mut p.fill {
             if f[0] > 240 && f[1] > 240 && f[2] > 240 {
                 *f = [33, 40, 48, f[3]];
+            } else if f[0].abs_diff(f[1]) < 12 && f[1].abs_diff(f[2]) < 12 && f[0] < 90 {
+                // (black arrows and heads are light on a dark paper, like the lines)
+                *f = [235 - f[0] / 2, 235 - f[1] / 2, 235 - f[2] / 2, f[3]];
             } else if f[0].abs_diff(f[1]) < 12 && f[1].abs_diff(f[2]) < 12 {
                 *f = [f[0] / 3 + 30, f[1] / 3 + 36, f[2] / 3 + 42, f[3]];
             }
@@ -160,16 +165,16 @@ impl App {
             self.kit.tile_cache = ((self.prim_stamp, self.active), HashMap::new());
         }
         let mut go = None;
-        egui::SidePanel::right("tiles").resizable(true).default_width(ctx.available_rect().width() * 0.38).frame(egui::Frame::none().fill(C2)).show(ctx, |ui| {
+        egui::SidePanel::right("tiles").resizable(true).default_width(ctx.available_rect().width() * 0.38).frame(egui::Frame::none().fill(c2())).show(ctx, |ui| {
             let high = ui.available_height() / others.len() as f32;
             for id in &others {
                 let Some(v) = self.doc.view(*id).cloned() else { continue };
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), high - 3.0), egui::Sense::click());
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 0.0, if self.kit.opts.dark { DARK } else { Color32::WHITE });
+                painter.rect_filled(rect, 0.0, if dark_paper() { DARK } else { Color32::WHITE });
                 let hide = self.hides.get(id).cloned().unwrap_or_default();
                 let doc = &self.doc;
-                let dark = self.kit.opts.dark;
+                let dark = dark_paper();
                 let prims = self.kit.tile_cache.1.entry(*id).or_insert_with(|| {
                     let mut p = view_prims(doc, &v, &hide);
                     if dark && (v.kind != ViewKind::ThreeD || v.style < 2) {
@@ -183,8 +188,8 @@ impl App {
                 for p in prims.iter().take(30_000) {
                     self.paint_one(&painter, p, cam, body, px_per_mm, self.sel.contains(&p.id) && p.id != 0, false);
                 }
-                painter.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 18.0)), 0.0, C2);
-                painter.text(rect.min + egui::vec2(6.0, 9.0), egui::Align2::LEFT_CENTER, format!("{}: {}", v.kind.one(), v.name), egui::FontId::proportional(11.5), Color32::BLACK);
+                painter.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 18.0)), 0.0, c2());
+                painter.text(rect.min + egui::vec2(6.0, 9.0), egui::Align2::LEFT_CENTER, format!("{}: {}", v.kind.one(), v.name), egui::FontId::proportional(11.5), crate::ui::ink());
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, if resp.hovered() { PRE } else { Color32::from_rgb(160, 160, 160) }));
                 if resp.clicked() {
                     go = Some(*id);
@@ -202,16 +207,16 @@ impl App {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(136.0, 136.0), egui::Sense::click_and_drag());
             let p = ui.painter();
             let c = rect.center();
-            p.circle(c, 66.0, Color32::from_rgba_unmultiplied(240, 243, 247, 235), Stroke::new(1.0, SEL));
-            p.circle_stroke(c, 24.0, Stroke::new(1.0, SEL));
+            p.circle(c, 66.0, tint(0xF0F3F7, 0x454F61).gamma_multiply(0.92), Stroke::new(1.0, sel_color()));
+            p.circle_stroke(c, 24.0, Stroke::new(1.0, sel_color()));
             for a in [0.785f32, 2.356, 3.927, 5.498] {
                 let d = egui::vec2(a.cos(), a.sin());
-                p.line_segment([c + d * 24.0, c + d * 66.0], Stroke::new(1.0, SEL));
+                p.line_segment([c + d * 24.0, c + d * 66.0], Stroke::new(1.0, sel_color()));
             }
             let flat = v.kind != ViewKind::ThreeD;
             let names = [("Pan", egui::vec2(0.0, 45.0)), (if flat { "Left" } else { "Orbit" }, egui::vec2(-45.0, 0.0)), ("Zoom", egui::vec2(0.0, -45.0)), (if v.kit.eye.is_some() { "Walk" } else if flat { "Right" } else { "Tilt" }, egui::vec2(45.0, 0.0)), ("Fit", egui::Vec2::ZERO)];
             for (n, d) in names {
-                p.text(c + d, egui::Align2::CENTER_CENTER, n, egui::FontId::proportional(12.0), SEL);
+                p.text(c + d, egui::Align2::CENTER_CENTER, n, egui::FontId::proportional(12.0), sel_color());
             }
             let part = ui.input(|i| i.pointer.press_origin()).map(|o| o - c).map(|d| if d.length() < 24.0 { 4 } else if d.y.abs() > d.x.abs() { if d.y > 0.0 { 0 } else { 2 } } else if d.x < 0.0 { 1 } else { 3 });
             let moved = resp.drag_delta();
@@ -307,8 +312,9 @@ impl App {
         if self.kit.wheel && v.kind != ViewKind::Schedule {
             self.wheel(ctx, &v);
         }
-        let dark = self.kit.opts.dark;
-        let bg = if dark { DARK } else if v.kind == ViewKind::Sheet { C2 } else { Color32::WHITE };
+        let dark = dark_paper();
+        // (a table is part of the window, not of the paper)
+        let bg = if v.kind == ViewKind::Schedule { tint(0xFFFFFF, 0x333B48) } else if dark { DARK } else if v.kind == ViewKind::Sheet { tint(0xE1E1E1, 0xB4BAC2) } else { Color32::WHITE };
         egui::CentralPanel::default().frame(egui::Frame::none().fill(bg)).show(ctx, |ui| {
             if v.kind == ViewKind::Schedule {
                 self.canvas_rect = ui.max_rect();
@@ -426,7 +432,10 @@ impl App {
             } else {
                 self.drag = Drag::None;
             }
-            resp.context_menu(|ui| self.canvas_menu(ui));
+            resp.context_menu(|ui| {
+                crate::ui::roomy(ui);
+                self.canvas_menu(ui)
+            });
 
             // painting
             let painter = ui.painter_at(rect);
@@ -435,45 +444,6 @@ impl App {
             if prims.iter().all(|p| p.id == 0) && matches!(v.kind, ViewKind::Drafting | ViewKind::Legend) {
                 painter.text(rect.center(), egui::Align2::CENTER_CENTER, "This drawing is empty. Use the Annotate tab to add lines, text and regions.", egui::FontId::proportional(13.0), Color32::from_rgb(140, 140, 140));
             }
-        });
-    }
-
-    fn schedule_table(&mut self, ui: &mut egui::Ui, v: &View) {
-        let (head, rows) = self.doc.schedule(v);
-        egui::Frame::none().inner_margin(12.0).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("<{}>", v.name)).strong().size(15.0));
-                ui.add_space(12.0);
-                if ui.button("Export as CSV table").clicked() {
-                    self.cmd("export_csv", ui.ctx());
-                }
-            });
-            ui.add_space(6.0);
-            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                egui::Grid::new("sched_grid").striped(true).min_col_width(90.0).spacing([18.0, 6.0]).show(ui, |ui| {
-                    // titles above groups of columns, where the schedule has them
-                    for line in v.sched_heads.iter().filter(|l| l.len() == head.len()) {
-                        for t in line {
-                            ui.label(RichText::new(t).strong());
-                        }
-                        ui.end_row();
-                    }
-                    for h in &head {
-                        ui.label(RichText::new(h).strong());
-                    }
-                    ui.end_row();
-                    for r in &rows {
-                        for c in r {
-                            ui.label(c);
-                        }
-                        ui.end_row();
-                    }
-                });
-                if rows.is_empty() {
-                    ui.add_space(8.0);
-                    ui.label(RichText::new("Nothing of this category has been placed yet.").color(Color32::from_rgb(120, 120, 120)));
-                }
-            });
         });
     }
 
@@ -561,7 +531,7 @@ impl App {
             return (raw, "");
         }
         let tol = 9.0 / z;
-        let segs: Vec<(P2, P2)> = self.snap_segs(v, skip).into_iter().filter(|(a, b)| seg_dist(raw, *a, *b) < tol * 4.0).collect();
+        let mut segs: Vec<(P2, P2)> = self.snap_segs(v, skip).into_iter().filter(|(a, b)| seg_dist(raw, *a, *b) < tol * 4.0).collect();
         let mut best: Option<(f64, P2, &'static str)> = None;
         let mut consider = |p: P2, name: &'static str, bias: f64| {
             let d = p.dist(raw);
@@ -580,6 +550,11 @@ impl App {
             if s.midpoints {
                 consider(a.lerp(*b, 0.5), "Midpoint", 0.25);
             }
+        }
+        // a dimension can be taken from the faces of walls and the edges of their openings too
+        let measuring = matches!(self.tool, Tool::Place(k) if k.geo() == Geo::Dim) || matches!(self.drag, Drag::Grip { id, .. } if self.doc.get(id).is_some_and(|e| e.kind.geo() == Geo::Dim));
+        if measuring && s.nearest {
+            segs.extend(self.doc.measure_lines(v).into_iter().filter(|(a, b)| seg_dist(raw, *a, *b) < tol * 4.0));
         }
         if s.intersections {
             for i in 0..segs.len() {
@@ -719,7 +694,7 @@ impl App {
                         self.push_undo();
                         let name = self.next_grid_name();
                         let id = self.doc.new_id();
-                        self.doc.grids.push(Grid { id, name, a, b, words: vec![] });
+                        self.doc.grids.push(Grid { id, name, file_id: 0, a, b, words: vec![] });
                     }
                     self.pts.clear();
                 }
@@ -1164,6 +1139,11 @@ impl App {
                     self.text_buf = e.text.clone();
                     self.dlg = Dlg::EditText(id);
                 }
+                Kind::Dim => {
+                    self.sel = vec![id];
+                    self.kit.dim = crate::follow::DimEdit { focus: true, ..Default::default() };
+                    self.dlg = Dlg::DimValue(id);
+                }
                 Kind::SectionMark => {
                     if let Some(sv) = self.doc.views.iter().find(|x| x.src == Some(id)).map(|x| x.id) {
                         self.open_view(sv);
@@ -1264,6 +1244,7 @@ impl App {
                         self.status = "Pinned elements stay where they are. Unpin first (UP).".into();
                     } else if let Some(q) = e.pts.get_mut(idx) {
                         *q = target;
+                        self.doc.take_hold(id, idx);
                     }
                 } else if let Some(g) = self.doc.grids.iter_mut().find(|g| g.id == id) {
                     if idx == 0 {
@@ -1481,7 +1462,7 @@ impl App {
             return;
         }
         let col = if sel {
-            SEL
+            sel_color()
         } else if hov {
             PRE
         } else {
@@ -1522,7 +1503,21 @@ impl App {
                     }
                 }
                 if let Some(fc) = f {
-                    if is_convex(&wpts) {
+                    // (a slender piece would get long spikes at its sharp corners from a smooth rim)
+                    let sharp = p.pen == 0 && (0..sp.len()).any(|i| {
+                        let n = sp.len();
+                        let (a, b) = ((sp[(i + n - 1) % n] - sp[i]).normalized(), (sp[(i + 1) % n] - sp[i]).normalized());
+                        a.dot(b) > 0.85 || !a.x.is_finite() || a == egui::Vec2::ZERO || b == egui::Vec2::ZERO
+                    });
+                    if sharp && is_convex(&wpts) {
+                        let mut mesh = egui::Mesh::default();
+                        sp.iter().for_each(|q| mesh.colored_vertex(*q, fc));
+                        (1..sp.len() as u32 - 1).for_each(|i| mesh.add_triangle(0, i, i + 1));
+                        painter.add(egui::Shape::mesh(mesh));
+                        if fc.a() == 255 {
+                            (0..sp.len()).for_each(|i| drop(painter.line_segment([sp[i], sp[(i + 1) % sp.len()]], Stroke::new(1.0, fc))));
+                        }
+                    } else if is_convex(&wpts) {
                         // pieces of one face get a hairline in their own colour so no seams show
                         let seam = if p.pen == 0 && fc.a() == 255 { Stroke::new(1.0, fc) } else { Stroke::NONE };
                         painter.add(egui::Shape::convex_polygon(sp.clone(), fc, seam));
@@ -1620,7 +1615,7 @@ impl App {
         let label = |at: P2, text: String| {
             let pos = s(at) + egui::vec2(10.0, -10.0);
             let g = painter.layout_no_wrap(text, font.clone(), PRE);
-            painter.rect_filled(egui::Rect::from_min_size(pos - egui::vec2(2.0, g.size().y + 1.0), g.size() + egui::vec2(4.0, 2.0)), 2.0, Color32::from_rgba_unmultiplied(255, 255, 255, 220));
+            painter.rect_filled(egui::Rect::from_min_size(pos - egui::vec2(2.0, g.size().y + 1.0), g.size() + egui::vec2(4.0, 2.0)), 2.0, if dark_paper() { DARK } else { Color32::from_rgba_unmultiplied(255, 255, 255, 220) });
             painter.galley(pos - egui::vec2(0.0, g.size().y), g, PRE);
         };
         let rubber = |a: P2, with_angle: bool| {
@@ -1750,7 +1745,7 @@ impl App {
             painter.extend(egui::Shape::dashed_line(&[s(a - d), s(b + d)], Stroke::new(1.5, PRE), 8.0, 5.0));
         }
         for (a, b, d) in self.near_dims(v) {
-            let blue = Color32::from_rgb(0, 110, 220);
+            let blue = if dark_paper() { Color32::from_rgb(92, 178, 255) } else { Color32::from_rgb(0, 110, 220) };
             let k = Stroke::new(1.0, blue);
             painter.line_segment([s(a), s(b)], k);
             let n = (s(b) - s(a)).normalized().rot90() * 5.0;
@@ -1760,13 +1755,13 @@ impl App {
             let size = self.doc.setting_num("Temporary Dimensions", "Text size (points)", 1, 12.0).clamp(6.0, 40.0) as f32;
             let g = painter.layout_no_wrap(fmt_len(d, u), egui::FontId::proportional(size), blue);
             let at = s(a.lerp(b, 0.5)) - g.size() * 0.5;
-            painter.rect_filled(egui::Rect::from_min_size(at, g.size()).expand(1.0), 0.0, if self.kit.opts.dark { DARK } else { Color32::WHITE });
+            painter.rect_filled(egui::Rect::from_min_size(at, g.size()).expand(1.0), 0.0, if dark_paper() { DARK } else { Color32::WHITE });
             painter.galley(at, g, blue);
         }
         // grips on a single selected element
         if self.tool == Tool::Select && self.sel.len() == 1 {
             for g in self.grips(self.sel[0], v) {
-                painter.circle(s(g), 4.0, Color32::WHITE, Stroke::new(1.6, SEL));
+                painter.circle(s(g), 4.0, Color32::WHITE, Stroke::new(1.6, sel_color()));
             }
         }
         // selection box
@@ -1774,10 +1769,10 @@ impl App {
             let r = egui::Rect::from_two_pos(*a, b);
             painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(0, 96, 191, 22));
             if b.x >= a.x {
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, SEL));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, sel_color()));
             } else {
                 let c = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-                painter.extend(egui::Shape::dashed_line(&c, Stroke::new(1.0, SEL), 6.0, 4.0));
+                painter.extend(egui::Shape::dashed_line(&c, Stroke::new(1.0, sel_color()), 6.0, 4.0));
             }
         }
         // snap marker
@@ -1803,7 +1798,7 @@ impl App {
         }
         if !self.typed.is_empty() {
             if let Some(pp) = pos {
-                painter.text(pp + egui::vec2(14.0, 18.0), egui::Align2::LEFT_TOP, format!("{}_", self.typed), egui::FontId::proportional(13.0), SEL);
+                painter.text(pp + egui::vec2(14.0, 18.0), egui::Align2::LEFT_TOP, format!("{}_", self.typed), egui::FontId::proportional(13.0), sel_color());
             }
         }
     }

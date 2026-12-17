@@ -69,7 +69,7 @@ pub fn svg(prims: &[Prim], u: UnitSys) -> String {
             Shape::Text { p: q, s: t, h, center, rot, .. } => {
                 let q = tx(*q);
                 let safe = t.replace('&', "&amp;").replace('<', "&lt;");
-                s += &format!("<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{:.2}\" font-family=\"sans-serif\" text-anchor=\"{}\" transform=\"rotate({:.2} {:.2} {:.2})\">{}</text>\n", q.0, q.1 + if *center { h * k * 0.35 } else { h * k }, h * k, if *center { "middle" } else { "start" }, -rot.to_degrees(), q.0, q.1, safe);
+                s += &format!("<text x=\"{:.2}\" y=\"{:.2}\" font-size=\"{:.2}\" font-family=\"Inter,sans-serif\" text-anchor=\"{}\" transform=\"rotate({:.2} {:.2} {:.2})\">{}</text>\n", q.0, q.1 + if *center { h * k * 0.35 } else { h * k }, h * k, if *center { "middle" } else { "start" }, -rot.to_degrees(), q.0, q.1, safe);
             }
         }
     }

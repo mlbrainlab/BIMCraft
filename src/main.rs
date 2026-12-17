@@ -2,6 +2,13 @@
 #![allow(unknown_lints, float_literal_f32_fallback)]
 //! BIMCraft: a building design program (plans, elevations, sections, 3D, schedules, sheets).
 
+mod frame;
+mod agent;
+mod assist;
+mod js;
+mod mcp;
+mod paint;
+mod space;
 mod icon;
 mod kit;
 mod links;
@@ -10,7 +17,12 @@ mod panels;
 mod read;
 mod reports;
 mod extras;
+mod family;
+mod family_ui;
+mod follow;
 mod run;
+mod sched;
+mod sched_ui;
 mod script;
 mod steps;
 mod team;
@@ -26,6 +38,8 @@ mod more;
 mod orig;
 mod render;
 mod rvt;
+mod rvt_place;
+mod rvt_save;
 mod rvt_mep;
 mod rvt_parts;
 mod rvt_shapes;
@@ -37,6 +51,10 @@ mod units;
 
 use eframe::egui;
 use std::path::PathBuf;
+
+/// (hands memory out as usual; only the helper for JavaScript has a limit)
+#[global_allocator]
+static MEMORY: js::Capped = js::Capped;
 
 /// Direct3D/Vulkan/Metal when the computer has a graphics adapter for it (this includes
 /// Windows' built-in software adapter), OpenGL otherwise.
@@ -53,6 +71,19 @@ fn main() -> eframe::Result<()> {
     // `--screenshot <file.png>`: start as usual, draw about 120 frames, save a picture of the window, and exit.
     let args: Vec<String> = std::env::args().collect();
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    // `--js-worker`: the helper that runs an assistant's JavaScript (started by BIMCraft itself)
+    if args.get(1).map(|a| a == "--js-worker").unwrap_or(false) {
+        js::helper();
+        return Ok(());
+    }
+    // `--mcp [file] [--allow look|values|all]`: speak with an assistant, without a window
+    if args.iter().any(|a| a == "--mcp") {
+        if let Err(e) = mcp::run(after("--mcp").filter(|f| !f.starts_with("--")).map(PathBuf::from), after("--allow")) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     // `--write-icons <folder>`: write the icon files a build uses, and exit
     if let Some(folder) = after("--write-icons") {
         if let Err(e) = icon::write_files(std::path::Path::new(&folder)) {
@@ -69,10 +100,24 @@ fn main() -> eframe::Result<()> {
     // optional: `--zoom <times>` starts that much closer in than the whole drawing
     let zoom: Option<f64> = after("--zoom").and_then(|z| z.parse().ok()).filter(|z: &f64| *z > 0.0);
 
+    // optional: `--assist` lets assistants in for this one time, whatever the kept choice is
+    let assist = args.iter().any(|a| a == "--assist");
     // optional: `--run <command>` gives a command once the window is there
     let first = after("--run");
+    // optional, for pictures only: `--click 30,50;200,120r` clicks there first
+    let clicks: Vec<(f32, f32, bool)> = after("--click")
+        .unwrap_or_default()
+        .split(';')
+        .filter_map(|c| {
+            let (x, y) = c.trim_end_matches('r').split_once(',')?;
+            Some((x.parse().ok()?, y.parse().ok()?, c.ends_with('r')))
+        })
+        .collect();
+    // optional: `--theme system|light|dark` for this one time; the kept choice stays
+    let theme = after("--theme").and_then(|t| ui::Look::ALL.iter().find(|l| l.2.strip_prefix("theme_") == Some(t.as_str())).map(|l| l.0));
 
     let mut viewport = egui::ViewportBuilder::default().with_title("BIMCraft - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(egui::IconData { rgba: icon::draw(128), width: 128, height: 128 });
+    viewport = frame::plain(viewport);
     if shot.is_some() {
         // stay out of the way: no focus, and behind other windows
         viewport = viewport.with_active(false);
@@ -94,8 +139,14 @@ fn main() -> eframe::Result<()> {
         "BIMCraft",
         options,
         Box::new(move |cc| {
+            #[cfg(target_os = "windows")]
+            frame::soften(cc);
             let mut a = app::App::new(cc, shot, None, start_tab);
             a.first = first;
+            a.clicks = clicks;
+            if let Some(t) = theme {
+                a.kit.opts.theme = t;
+            }
             if let Some(p) = open {
                 a.open_path(p);
                 if a.shot.is_some() {
@@ -103,6 +154,7 @@ fn main() -> eframe::Result<()> {
                 }
             }
             a.start_zoom = zoom;
+            a.kit.assist.now = assist;
             if let Some(v) = start_view {
                 a.show_view_named(&v);
             }

@@ -114,6 +114,29 @@ pub struct RvtRoom {
     pub use_id: i64,
 }
 
+/// A whole stair as the file counts it.
+#[derive(Clone, Debug, Default)]
+pub struct RvtStair {
+    pub type_id: i64,
+    pub risers: i64,
+    pub riser: f64,
+    pub tread: f64,
+    pub height: f64,
+    pub base_id: i64,
+    pub top_id: i64,
+}
+
+/// What a stair type asks of its stairs.
+#[derive(Clone, Debug, Default)]
+pub struct RvtStairRules {
+    pub name: String,
+    pub max_riser: f64,
+    pub min_tread: f64,
+    pub min_width: f64,
+    /// the comfort rule: so many risers and so many treads together, least and most
+    pub rule: [f64; 4],
+}
+
 /// An element known only by its true shape: what it is ("stair", "railing", "trim").
 #[derive(Clone, Debug)]
 pub struct RvtOther {
@@ -164,6 +187,18 @@ pub struct Parts {
     /// stair runs, landings and supports, railings and their rails, wall trims: elements
     /// known only by their true shape (kept under their own number)
     pub others: Vec<RvtOther>,
+    /// whole stairs with their step counts, and the types with their rules
+    pub stairs: BTreeMap<i64, RvtStair>,
+    pub stair_types: BTreeMap<i64, RvtStairRules>,
+    /// parts of stairs: the stair each belongs to, and for a run its width and risers
+    pub stair_parts: BTreeMap<i64, (i64, f64, i64)>,
+    /// the run or landing each support carries
+    pub stair_supports: BTreeMap<i64, i64>,
+    /// types of railings: name, height of the top rail, heights of the rails below it
+    pub rail_types: BTreeMap<i64, (String, f64, Vec<f64>)>,
+    /// the type each railing is of
+    pub rails: BTreeMap<i64, i64>,
+    stair_classes: [u16; 3],
     /// the types of curtain wall panels and mullions: the category each stands for
     pub sys_symbols: BTreeMap<i64, i64>,
     pub sys_types: BTreeMap<i64, RvtSysType>,
@@ -480,11 +515,42 @@ impl Parts {
             let n = |s: &str| layout.number(s);
             self.classes = Some(Classes { family: n("Family"), symbol: n("FamilySymbol"), instance: n("FamilyInstance"), floor: n("Floor"), ceiling: n("Ceiling"), roof: n("ProfileRoof"), room: n("RoomElem"), gstyle: n("GStyleElem"), others: [("StairsRun", "stair", "Stair Run"), ("StairsLanding", "stair", "Stair Landing"), ("StairsSupport", "stair", "Stair Support"), ("BaseRailing", "railing", "Railing"), ("HandRail", "railing", "Handrail"), ("TopRail", "railing", "Top Rail"), ("WallSweep", "trim", "Wall Sweep")].iter().map(|(c, k, name)| (n(c), *k, *name)).filter(|(c, _, _)| *c != 0).collect(), shape_symbols: ["StairsTriserSymbol", "ContinuousRailSymbol", "BaseRailingSym"].iter().map(|c| n(c)).filter(|c| *c != 0).collect(), sys: [(n("SysPanelFamSym"), -2000170), (n("SysMullionFamSym"), -2000171)], line: n("GLine"), arc: n("GArc"), loop_: n("CurveLoop") });
         }
+        if self.stair_classes == [0; 3] {
+            self.stair_classes = ["StairsElement", "StairsType", "StairsRailingAttr"].map(|n| layout.number(n));
+        }
         let Some(c) = self.classes.as_ref() else { return };
         let k = rec.class;
         if k != 0 && !rec.header {
+            if self.stair_classes.contains(&k) {
+                let objs = if k == self.stair_classes[0] { layout.own_fields(rec).into_iter().collect() } else { layout.graph(rec).0 };
+                let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id)) else { return };
+                let num = |n: &str| e.num(n).filter(|v| v.is_finite() && v.abs() < 1.0e5).unwrap_or(0.0);
+                let name = || e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|s| s.text("m_name")).unwrap_or("").to_string();
+                if k == self.stair_classes[0] {
+                    self.stairs.insert(rec.id, RvtStair { type_id: e.int("m_typeId").unwrap_or(-1), risers: e.int("m_actualNumberOfRisers").unwrap_or(0), riser: num("m_actualRiserHeight"), tread: num("m_actualTreadDepth"), height: num("m_stairsHeight"), base_id: e.int("m_baseLevelId").unwrap_or(-1), top_id: e.int("m_topLevelId").unwrap_or(-1) });
+                } else if k == self.stair_classes[1] {
+                    let times = |n: &str| e.int(n).unwrap_or(0) as f64;
+                    self.stair_types.insert(rec.id, RvtStairRules { name: name(), max_riser: num("m_maxRiserHeight"), min_tread: num("m_minTreadDepth"), min_width: num("m_minRunWidth"), rule: [times("m_calcRuleRiserMultiplier"), times("m_calcRuleTreadMultiplier"), num("m_calcRuleMinResult"), num("m_calcRuleMaxResult")] });
+                } else {
+                    let rail = layout.number("NonContinuousRailInfo");
+                    let mut below: Vec<f64> = objs.iter().filter(|o| o.class == rail && rail != 0).filter_map(|o| o.num("m_height")).filter(|h| h.is_finite() && h.abs() < 100.0).collect();
+                    below.sort_by(|a, b| b.total_cmp(a));
+                    self.rail_types.insert(rec.id, (name(), num("m_topRailHeight"), below));
+                }
+                return;
+            }
             if let Some((_, kind, name)) = c.others.iter().find(|(n, _, _)| *n == k) {
                 if let Some(e) = layout.own_fields(rec).filter(|e| e.int("m_id") == Some(rec.id)) {
+                    if let Some(stair) = e.int("m_stairsId").filter(|s| *s > 0 && *kind == "stair") {
+                        let risers = e.int("m_topRiserIndex").zip(e.int("m_baseRiserIndex")).map(|(a, b)| a - b).unwrap_or(0);
+                        self.stair_parts.insert(rec.id, (stair, e.num("m_actualRunWidth").unwrap_or(0.0), risers));
+                    }
+                    if let Some(part) = e.int("m_hostCompId").filter(|s| *s > 0 && *kind == "stair") {
+                        self.stair_supports.insert(rec.id, part);
+                    }
+                    if let Some(t) = e.int("m_stairsRailingAttrId").filter(|t| *t > 0) {
+                        self.rails.insert(rec.id, t);
+                    }
                     let gone = !e.own(false);
                     match e.int("m_designOptionId").filter(|o| *o > 0) {
                         Some(o) => self.options.insert(rec.id, o),

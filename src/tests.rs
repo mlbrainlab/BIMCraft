@@ -22,6 +22,17 @@ fn sample_rooms_are_enclosed_with_sensible_areas() {
     assert!(d.warnings().is_empty(), "{:?}", d.warnings());
 }
 
+/// For study: what the reader says about every sample project.
+#[test]
+fn study_notes() {
+    if std::env::var("BIMCRAFT_STUDY_NOTES").is_err() {
+        return;
+    }
+    for e in std::fs::read_dir("C:/ProgramData/Autodesk/Revit 2027/Samples").unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "rvt")) {
+        let f = crate::rvt::read(&e.path()).unwrap();
+        println!("{:?}: {:#?}", e.file_name(), f.notes);
+    }
+}
 #[test]
 fn stair_follows_riser_rule() {
     let d = Doc::sample();
@@ -155,6 +166,20 @@ fn original_files_open_as_projects() {
         let of_cat = |cat: i64| d.elems.iter().filter(|e| e.cat == cat && e.shape.is_some()).count();
         let got = [named(Kind::Stair, "Stair Run"), named(Kind::Stair, "Stair Landing"), named(Kind::Railing, "Railing"), of_cat(-2000170), of_cat(-2000171), named(Kind::Generic, "Wall Sweep")];
         assert!(got[0] > 30 && got[1] > 10 && got[2] > 100 && got[3] > 100 && got[4] > 100 && got[5] > 100, "runs, landings, railings, panels, mullions, trims: {:?}", got);
+        // whole stairs with the file's own step counts: risers times their height is the stair's (give or take the first or last one)
+        // height, and the runs of a stair hold its risers between them
+        let stairs = d.file_stairs();
+        for (s, width, ids) in &stairs {
+            println!("STAIR {} {:?} {} to {}: {} risers of {:.4}, tread {:.4}, width {width:.3}, {} parts, rule {:?}, limits {:.4} {:.4} {:.3}", s.stair, s.ty, s.base, s.top, s.risers, s.riser, s.tread, ids.len(), s.rule, s.max_riser, s.min_tread, s.min_width);
+            assert!(!s.ty.is_empty() && s.risers > 0 && (s.risers as f64 * s.riser - s.height).abs() < s.riser + 0.01, "{s:?}");
+            let runs: u32 = ids.iter().filter_map(|id| d.get(*id)).filter_map(|e| e.steps.as_ref()).map(|s| s.run_risers).sum();
+            println!("   risers in its runs {runs}");
+        }
+        assert!(stairs.len() > 15, "{} stairs", stairs.len());
+        assert!(stairs.iter().any(|(s, w, _)| s.risers == 24 && (s.tread - 11.0 / 12.0).abs() < 1e-6 && (w - 44.0 / 12.0).abs() < 1e-6));
+        let rails = d.elems.iter().filter(|e| e.rail.as_ref().is_some_and(|r| !r.ty.is_empty() && r.height > 1.0)).count();
+        println!("{rails} railings with a type; warnings on stairs {:?}", d.warnings().into_iter().filter(|w| w.0.starts_with("Stair")).map(|w| (w.0, w.1.len())).collect::<Vec<_>>());
+        assert!(rails > 50, "{rails} railings with a type");
         // a stair or railing is as high as its shape, and its line runs along it
         for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Stair | Kind::Railing) && e.shape.is_some()) {
             let (z0, z1) = d.z_range(e);

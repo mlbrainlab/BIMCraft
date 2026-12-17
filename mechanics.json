@@ -2040,6 +2040,366 @@
          "group" : "colours",
          "name" : "dark canvas",
          "value" : "#212830"
+      },
+      {
+         "group" : "colours and sizes",
+         "name" : "dark theme: panels, headers, menus",
+         "source" : "the original's dark theme file",
+         "value" : "#3B4453, #2E3440, #454F61"
+      },
+      {
+         "group" : "colours and sizes",
+         "name" : "dark theme: lines and fields",
+         "source" : "the original's dark theme file",
+         "value" : "#4E5A6E"
+      },
+      {
+         "group" : "colours and sizes",
+         "name" : "dark theme: selected item",
+         "source" : "the original's dark theme file",
+         "value" : "#416A86 and #397899"
+      },
+      {
+         "group" : "colours and sizes",
+         "name" : "dark theme: focus",
+         "source" : "the original's dark theme file",
+         "value" : "#38ABDF"
+      },
+      {
+         "group" : "colours and sizes",
+         "name" : "dark theme: text",
+         "source" : "the original's dark theme file",
+         "value" : "#F5F5F5, lighter notes #D9D9D9"
+      },
+      {
+         "estimated" : true,
+         "group" : "colours and sizes",
+         "name" : "menu rows: letters, space around them, least width",
+         "value" : "14.5 px; 14 by 7 px; 210 px"
+      },
+      {
+         "estimated" : true,
+         "group" : "colours and sizes",
+         "name" : "rows of the lists under the ribbon",
+         "value" : "36 px high"
+      },
+      {
+         "estimated" : true,
+         "group" : "colours and sizes",
+         "name" : "theme to start with",
+         "value" : "the one the computer uses (light or dark); it can be fixed in Options"
+      },
+      {
+         "group" : "file format",
+         "name" : "check bits of a page",
+         "source" : "sample files, every page and record checked",
+         "value" : "many Hamming codes side by side: bit i (lowest first) belongs to lane i mod L, row i div L. Each lane is divided by a polynomial; what is left follows after the last row, highest power first"
+      },
+      {
+         "group" : "file format",
+         "name" : "polynomials",
+         "source" : "sample files, every page and record checked",
+         "value" : "4 bits 0x13, 5 bits 0x25, 6 bits 0x43, 7 bits 0x83, 9 bits 0x211, 11 bits 0x805"
+      },
+      {
+         "group" : "file format",
+         "name" : "which one a page uses",
+         "source" : "sample files, every page and record checked",
+         "value" : "by its bytes of content: 4 bits to 105, 5 bits to 245 at least, 6 bits from 341 to 548, 7 bits to 1274, 9 bits to 4747 at least, 11 bits from 5447. Lengths between were never seen and are not written"
+      },
+      {
+         "group" : "file format",
+         "name" : "lanes of a page",
+         "source" : "sample files, every page and record checked",
+         "value" : "an odd number, 65 at least; more only when the rows would pass the most the code allows (a full page: 255)"
+      },
+      {
+         "group" : "file format",
+         "name" : "end of the last row",
+         "source" : "sample files, every page and record checked",
+         "value" : "its last 4 (4 to 6 check bits), 5 (7), 7 (9) or 9 (11) bits tell how many whole bytes before them are empty"
+      },
+      {
+         "group" : "file format",
+         "name" : "check value of an element record",
+         "source" : "sample files, every page and record checked",
+         "value" : "Adler-32 of its data (20,001 of 20,001 records agree)"
+      },
+      {
+         "group" : "file format",
+         "name" : "frame of a packed block",
+         "source" : "sample files, every page and record checked",
+         "value" : "63 0f, kind (4 whole records; 6, 7, 5 the first, middle and last piece of one large element), number of records, packed size + 8, size of the data less 20 (elements) or 16 (headers) per record, part number; after the block 5c 0f and the packed size again"
+      },
+      {
+         "group" : "file format",
+         "name" : "pieces of a large element",
+         "source" : "sample files, every page and record checked",
+         "value" : "131,072 bytes each"
+      },
+      {
+         "group" : "file format",
+         "name" : "end of the model's own elements",
+         "source" : "sample files, every page and record checked",
+         "value" : "an empty frame, then a 64-byte mark by which the original vouches for data it wrote. BIMCraft never copies or imitates it: changed data carries an empty mark, as one of the original's own sample files does"
+      },
+      {
+         "group" : "file format",
+         "name" : "walls without faces of their own",
+         "source" : "sample files, every page and record checked",
+         "value" : "curtain walls (bottom: value -1001108 above the level; height: value -1001101) and pieces that close the hole of a removed door or window (the box they fill is kept with them)"
+      },
+      {
+         "group" : "file format",
+         "name" : "words of a text note",
+         "source" : "TextNote records of the Structural and Architectural samples, all read whole",
+         "value" : "formatted text (RTF), one byte a letter, in the note's RtfData object: first the number of bytes with the closing zero, then the bytes. Line breaks are \\par; letters outside the Western code page \\uN?"
+      },
+      {
+         "group" : "file format",
+         "name" : "place of a text note",
+         "source" : "TextNote records of the samples",
+         "value" : "m_orig, the corner it hangs from, in the units of its drawing; leader lines keep points of their own (such notes are not moved)"
+      },
+      {
+         "group" : "file format",
+         "name" : "scale of a view",
+         "source" : "view records of the samples",
+         "value" : "m_scale: size drawn over real size (1/96 for 1 : 96)"
+      },
+      {
+         "group" : "file format",
+         "name" : "detail level of a view",
+         "source" : "view records of the samples",
+         "value" : "value -1011002: 1 coarse, 2 medium, 3 fine"
+      },
+      {
+         "group" : "file format",
+         "name" : "display style of a view",
+         "source" : "view records of 12 sample projects",
+         "value" : "m_surfaces of its display settings: 1 wireframe, 2 hidden line, 3 to 6 and 8 shaded or realistic kinds, 7 consistent colours. Shaded is written as 4, the kind the samples use most"
+      },
+      {
+         "group" : "file format",
+         "name" : "place of a placed thing",
+         "source" : "FamilyInstance and GElement records of the Architectural sample",
+         "value" : "kept twice, with the thing and with how it is drawn: zero point m_or and nine numbers m_3x3 (first of the x, y and z directions side by side, then second, then third); with the thing also m_instOrigin and m_RefDir, with the drawing also two boxes"
+      },
+      {
+         "estimated" : true,
+         "group" : "file format",
+         "name" : "which things can be moved in a copy",
+         "value" : "those without a host, group, parent family, nested families, connectors or cuts, with both places alike. The box around a turned thing is the box around its turned old box"
+      },
+      {
+         "group" : "file format",
+         "name" : "steps of a stair",
+         "source" : "stair records of the Architectural sample",
+         "value" : "StairsElement: number of risers, riser height, tread depth, height, levels and type; a run: width and its first and last riser. In 26 of 26 sample stairs the runs hold as many risers as the stair counts"
+      },
+      {
+         "group" : "file format",
+         "name" : "rules of a stair type",
+         "source" : "StairsType records of the Architectural sample",
+         "value" : "riser at most, tread at least, run width at least; comfort rule: 2 risers + 1 tread between 1.9167 and 2.125 ft in the sample"
+      },
+      {
+         "group" : "file format",
+         "name" : "type of a railing",
+         "source" : "StairsRailingAttr records of the Architectural sample",
+         "value" : "name, height of the top rail, names and heights of the rails below it"
+      },
+      {
+         "estimated" : true,
+         "group" : "schedules",
+         "name" : "filters of a schedule at most",
+         "value" : 8
+      },
+      {
+         "estimated" : true,
+         "group" : "schedules",
+         "name" : "sorting levels of a schedule at most",
+         "value" : 4
+      },
+      {
+         "estimated" : true,
+         "group" : "dimensions",
+         "name" : "how near a measured point lies to what it belongs to",
+         "unit" : "feet",
+         "value" : 0.0001
+      },
+      {
+         "estimated" : true,
+         "group" : "dimensions",
+         "name" : "what a dimension point belongs to first",
+         "value" : "walls, then other things, then grid lines; both where two lines cross"
+      },
+      {
+         "estimated" : true,
+         "group" : "dimensions",
+         "name" : "steps to bring a dimension to its typed value at most",
+         "value" : 12
+      },
+      {
+         "estimated" : true,
+         "group" : "dimensions",
+         "name" : "which end of a dimension moves first",
+         "value" : "the second point"
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "corners of a whole circle in a family",
+         "value" : 32
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "copies of one shape in a family at most",
+         "value" : 200
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "faces in a family at most",
+         "value" : 20000
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "faces in a shape that is cut at most",
+         "value" : 1500
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "what a cut in a family takes away from",
+         "value" : "the solids above it in the list"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "pieces of a view painted in exact order at most",
+         "value" : 1800
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "font of the window",
+         "value" : "Inter 4.1"
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "weight of headings",
+         "value" : "SemiBold"
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "things changed at once that count as a big change",
+         "value" : 25
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "rows in one answer at most",
+         "value" : 500
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "things made by one request at most",
+         "value" : 2000
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "times a request runs again when the project changed meanwhile",
+         "value" : 3
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "time the person has to answer a question",
+         "unit" : "min",
+         "value" : 15
+      },
+      {
+         "estimated" : true,
+         "group" : "assistants",
+         "name" : "size of the record file before a new one starts",
+         "unit" : "bytes",
+         "value" : 4000000
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "memory for JavaScript",
+         "unit" : "MB",
+         "value" : 600
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "time JavaScript may think without asking anything",
+         "unit" : "s",
+         "value" : 20
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "time JavaScript may take altogether",
+         "unit" : "s",
+         "value" : 120
+      },
+      {
+         "estimated" : true,
+         "group" : "scripts",
+         "name" : "rounds of one loop in JavaScript at most",
+         "value" : 20000000
+      },
+      {
+         "estimated" : true,
+         "group" : "space",
+         "name" : "overlap from which two things are in each other's way",
+         "unit" : "mm",
+         "value" : 5
+      },
+      {
+         "estimated" : true,
+         "group" : "space",
+         "name" : "distance between the places a wall is looked at for the rooms beside it",
+         "unit" : "mm",
+         "value" : 152.4
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "height of the top bar",
+         "unit" : "px",
+         "value" : 36
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "width of one window button",
+         "unit" : "px",
+         "value" : 46
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "distance from the edge that resizes the window",
+         "unit" : "px",
+         "value" : 5
+      },
+      {
+         "estimated" : true,
+         "group" : "look",
+         "name" : "length of a corner that resizes both ways",
+         "unit" : "px",
+         "value" : 14
       }
    ],
    "version" : 1

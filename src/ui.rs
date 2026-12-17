@@ -7,70 +7,243 @@ use crate::model::*;
 use crate::units::*;
 use eframe::egui::{self, Color32, RichText, Stroke};
 
-// Colours of the original's light theme (see MECHANICS.md).
-pub const C1: Color32 = Color32::from_rgb(0xEF, 0xEF, 0xEF);
-pub const C2: Color32 = Color32::from_rgb(0xE1, 0xE1, 0xE1);
-pub const C3: Color32 = Color32::from_rgb(0xBB, 0xBB, 0xBB);
-pub const C4: Color32 = Color32::from_rgb(0xA6, 0xA6, 0xA6);
-pub const WIDGET: Color32 = Color32::from_rgb(0xFE, 0xFE, 0xFE);
-pub const SELECTED: Color32 = Color32::from_rgb(0xCA, 0xE2, 0xF7);
-pub const HOVER: Color32 = Color32::from_rgb(0xD1, 0xEB, 0xFA);
-pub const HOVER2: Color32 = Color32::from_rgb(0xC6, 0xE8, 0xF7);
-pub const FOCUS: Color32 = Color32::from_rgb(0x01, 0x60, 0xBF);
-pub const HALO: Color32 = Color32::from_rgb(0x41, 0x95, 0xDB);
-pub const SEARCH_BG: Color32 = Color32::from_rgb(0xF2, 0xF2, 0xF2);
-const GREY_TEXT: Color32 = Color32::from_rgb(105, 105, 105);
-/// Greens of the original's "Modify | ..." tab and its ribbon, judged from a picture of its window.
-const CTX_TAB: Color32 = Color32::from_rgb(156, 204, 101);
-const CTX_RIBBON: Color32 = Color32::from_rgb(232, 242, 220);
+// The colours of the program's window in its two themes. The light ones and most of the dark
+// ones are those of the original's own light and dark theme files (see MECHANICS.md).
+static NIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Is the window dark right now?
+pub fn night() -> bool {
+    NIGHT.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// One colour for the light window, one for the dark window.
+pub fn pick(light: u32, dark: u32) -> Color32 {
+    let c = if night() { dark } else { light };
+    Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+/// Panels, then bands and bars, then thin lines, then stronger lines.
+pub fn c1() -> Color32 {
+    pick(0xEFEFEF, 0x3B4453)
+}
+pub fn c2() -> Color32 {
+    pick(0xE1E1E1, 0x2E3440)
+}
+pub fn c3() -> Color32 {
+    pick(0xBBBBBB, 0x596373)
+}
+pub fn c4() -> Color32 {
+    pick(0xA6A6A6, 0x8691A1)
+}
+/// Menus and windows that open over the rest.
+fn float() -> Color32 {
+    pick(0xF7F7F7, 0x454F61)
+}
+pub fn widget() -> Color32 {
+    pick(0xFEFEFE, 0x4E5A6E)
+}
+pub fn field() -> Color32 {
+    pick(0xFEFEFE, 0x2E3440)
+}
+pub fn selected() -> Color32 {
+    pick(0xCAE2F7, 0x416A86)
+}
+pub fn hover() -> Color32 {
+    pick(0xD1EBFA, 0x566275)
+}
+pub fn hover2() -> Color32 {
+    pick(0xC6E8F7, 0x616C7D)
+}
+pub fn focus() -> Color32 {
+    pick(0x0160BF, 0x38ABDF)
+}
+pub fn halo() -> Color32 {
+    pick(0x4195DB, 0x8691A1)
+}
+pub fn search_bg() -> Color32 {
+    pick(0xF2F2F2, 0x424C5D)
+}
+/// Text, and text that steps back.
+pub fn ink() -> Color32 {
+    pick(0x000000, 0xF5F5F5)
+}
+pub fn grey_text() -> Color32 {
+    pick(0x696969, 0xB7BFCA)
+}
+/// Greens of the original's "Modify | ..." tab and its ribbon, judged from a picture of its
+/// light window; the dark pair is this program's own.
+fn ctx_tab() -> Color32 {
+    pick(0x9CCC65, 0x5C8A3A)
+}
+fn ctx_ribbon() -> Color32 {
+    pick(0xE8F2DC, 0x414F45)
+}
 
-pub fn apply_theme(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
-    let mut v = egui::Visuals::light();
-    v.panel_fill = C1;
-    v.window_fill = C1;
-    v.extreme_bg_color = WIDGET;
-    v.faint_bg_color = SEARCH_BG;
-    v.window_stroke = Stroke::new(1.0, C4);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, C3);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::BLACK);
-    v.widgets.inactive.bg_fill = WIDGET;
-    v.widgets.inactive.weak_bg_fill = WIDGET;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, C3);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::BLACK);
-    v.widgets.hovered.bg_fill = HOVER;
-    v.widgets.hovered.weak_bg_fill = HOVER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, HALO);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::BLACK);
-    v.widgets.active.bg_fill = HOVER2;
-    v.widgets.active.weak_bg_fill = HOVER2;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, FOCUS);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::BLACK);
-    v.widgets.open.bg_fill = SELECTED;
-    v.widgets.open.weak_bg_fill = SELECTED;
-    v.widgets.open.fg_stroke = Stroke::new(1.0, Color32::BLACK);
-    v.selection.bg_fill = SELECTED;
-    v.selection.stroke = Stroke::new(1.0, Color32::BLACK);
-    let round = egui::Rounding::same(2.0);
+/// What the person wants the window to look like.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Look {
+    /// as the computer is set, and changing along with it
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+impl Look {
+    pub const ALL: [(Look, &'static str, &'static str); 3] = [(Look::System, "Same as the System", "theme_system"), (Look::Light, "Light", "theme_light"), (Look::Dark, "Dark", "theme_dark")];
+    pub fn name(self) -> &'static str {
+        Look::ALL.iter().find(|l| l.0 == self).map(|l| l.1).unwrap_or("")
+    }
+}
+
+fn style_of(base: &egui::Style, dark: bool) -> egui::Style {
+    let was = NIGHT.swap(dark, std::sync::atomic::Ordering::Relaxed);
+    let mut style = base.clone();
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.panel_fill = c1();
+    v.window_fill = float();
+    v.extreme_bg_color = field();
+    v.faint_bg_color = search_bg();
+    v.window_stroke = Stroke::new(1.0, c4());
+    v.hyperlink_color = focus();
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, c3());
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, ink());
+    v.widgets.inactive.bg_fill = widget();
+    v.widgets.inactive.weak_bg_fill = widget();
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, c3());
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, ink());
+    v.widgets.hovered.bg_fill = hover();
+    v.widgets.hovered.weak_bg_fill = hover();
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, halo());
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, ink());
+    v.widgets.active.bg_fill = hover2();
+    v.widgets.active.weak_bg_fill = hover2();
+    v.widgets.active.bg_stroke = Stroke::new(1.0, focus());
+    v.widgets.active.fg_stroke = Stroke::new(1.0, ink());
+    v.widgets.open.bg_fill = selected();
+    v.widgets.open.weak_bg_fill = selected();
+    v.widgets.open.fg_stroke = Stroke::new(1.0, ink());
+    v.selection.bg_fill = selected();
+    v.selection.stroke = Stroke::new(1.0, ink());
+    let round = egui::Rounding::same(3.0);
     v.widgets.noninteractive.rounding = round;
     v.widgets.inactive.rounding = round;
     v.widgets.hovered.rounding = round;
     v.widgets.active.rounding = round;
     v.widgets.open.rounding = round;
-    v.window_rounding = egui::Rounding::same(3.0);
-    v.menu_rounding = egui::Rounding::same(2.0);
+    v.window_rounding = egui::Rounding::same(5.0);
+    v.menu_rounding = egui::Rounding::same(5.0);
     style.visuals = v;
-    style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-    style.spacing.button_padding = egui::vec2(6.0, 2.0);
-    for (ts, size) in [(egui::TextStyle::Body, 12.5), (egui::TextStyle::Button, 12.5), (egui::TextStyle::Small, 10.5), (egui::TextStyle::Heading, 16.0), (egui::TextStyle::Monospace, 12.0)] {
-        let family = if ts == egui::TextStyle::Monospace { egui::FontFamily::Monospace } else { egui::FontFamily::Proportional };
+    style.spacing.item_spacing = egui::vec2(7.0, 5.0);
+    style.spacing.button_padding = egui::vec2(8.0, 3.0);
+    style.spacing.interact_size.y = 21.0;
+    style.spacing.menu_margin = egui::Margin::same(6.0);
+    for (ts, size) in [(egui::TextStyle::Body, 13.0), (egui::TextStyle::Button, 13.0), (egui::TextStyle::Small, 11.0), (egui::TextStyle::Heading, 17.0), (egui::TextStyle::Monospace, 12.5)] {
+        let family = match ts {
+            egui::TextStyle::Monospace => egui::FontFamily::Monospace,
+            egui::TextStyle::Heading => heavy(),
+            _ => egui::FontFamily::Proportional,
+        };
         style.text_styles.insert(ts, egui::FontId::new(size, family));
     }
-    ctx.set_style(style);
+    NIGHT.store(was, std::sync::atomic::Ordering::Relaxed);
+    style
+}
+
+/// The heavier weight of the window's letters, for headings.
+pub fn heavy() -> egui::FontFamily {
+    egui::FontFamily::Name("Inter SemiBold".into())
+}
+/// Inter for everything in the window; the letters and signs it does not have come from the
+/// fonts that were there before. (Its licence: assets/fonts/Inter-LICENSE.txt.)
+fn fonts() -> egui::FontDefinitions {
+    let mut f = egui::FontDefinitions::default();
+    f.font_data.insert("Inter".into(), egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")));
+    f.font_data.insert("Inter SemiBold".into(), egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")));
+    let usual = f.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    for (family, first) in [(egui::FontFamily::Proportional, "Inter"), (heavy(), "Inter SemiBold")] {
+        f.families.insert(family, [first.to_string()].into_iter().chain(usual.clone()).collect());
+    }
+    f
+}
+
+pub fn apply_theme(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
+    let base = (*ctx.style()).clone();
+    ctx.set_style_of(egui::Theme::Light, style_of(&base, false));
+    ctx.set_style_of(egui::Theme::Dark, style_of(&base, true));
+    // (some systems do not say which they use: the window is light there)
+    ctx.options_mut(|o| o.fallback_theme = egui::Theme::Light);
+    #[cfg(target_os = "linux")]
+    ask_desktop(ctx);
+}
+
+/// Linux desktops keep their light or dark setting in a place of their own, which the window
+/// library does not read: ask for it in the background.
+#[cfg(target_os = "linux")]
+fn ask_desktop(ctx: &egui::Context) {
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let out = std::process::Command::new("gsettings").args(["get", "org.gnome.desktop.interface", "color-scheme"]).output();
+        let Ok(out) = out else { return };
+        let dark = String::from_utf8_lossy(&out.stdout).contains("dark");
+        ctx.options_mut(|o| o.fallback_theme = if dark { egui::Theme::Dark } else { egui::Theme::Light });
+        ctx.request_repaint();
+    });
+}
+
+/// Puts the chosen look on the window; called at the start of every picture, so that a change
+/// of the computer's setting shows at once.
+pub fn follow_theme(ctx: &egui::Context, look: Look) {
+    let want = match look {
+        Look::System => egui::ThemePreference::System,
+        Look::Light => egui::ThemePreference::Light,
+        Look::Dark => egui::ThemePreference::Dark,
+    };
+    if ctx.options(|o| o.theme_preference) != want {
+        ctx.set_theme(want);
+    }
+    // the window's own title bar goes along
+    let title = egui::Id::new("title bar look");
+    if ctx.data(|d| d.get_temp::<Look>(title)) != Some(look) {
+        ctx.data_mut(|d| d.insert_temp(title, look));
+        ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(match look {
+            Look::System => egui::SystemTheme::SystemDefault,
+            Look::Light => egui::SystemTheme::Light,
+            Look::Dark => egui::SystemTheme::Dark,
+        }));
+    }
+    #[cfg(target_os = "linux")]
+    if look == Look::System && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
+        ask_desktop(ctx);
+    }
+    NIGHT.store(ctx.theme() == egui::Theme::Dark, std::sync::atomic::Ordering::Relaxed);
+}
+
+// Is the paper of the drawings dark? (It can differ from the window.)
+static PAPER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn dark_paper() -> bool {
+    PAPER.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Sets the paper as chosen; true when that changed it.
+pub fn follow_paper(paper: Look) -> bool {
+    let dark = match paper {
+        Look::System => night(),
+        l => l == Look::Dark,
+    };
+    PAPER.swap(dark, std::sync::atomic::Ordering::Relaxed) != dark
+}
+
+/// Letter size and room around every item of a menu. Called first inside each menu.
+pub fn roomy(ui: &mut egui::Ui) {
+    let s = ui.style_mut();
+    s.spacing.button_padding = egui::vec2(14.0, 7.0);
+    s.spacing.item_spacing = egui::vec2(10.0, 2.0);
+    s.spacing.interact_size.y = 30.0;
+    for ts in [egui::TextStyle::Button, egui::TextStyle::Body] {
+        s.text_styles.insert(ts, egui::FontId::proportional(14.5));
+    }
+    ui.set_min_width(210.0);
 }
 
 fn bar(fill: Color32) -> egui::Frame {
-    egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(6.0, 1.0)).stroke(Stroke::new(1.0, C3))
+    egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(6.0, 1.0)).stroke(Stroke::new(1.0, c3()))
 }
 
 pub fn len_edit(ui: &mut egui::Ui, v: &mut f64, u: UnitSys) -> egui::Response {
@@ -81,14 +254,14 @@ fn sect(ui: &mut egui::Ui, name: &str) {
     // a grey band across the panel, like a group heading
     let top = ui.cursor().top();
     let clip = ui.clip_rect();
-    ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(clip.left(), top - 1.0), egui::pos2(clip.right(), top + 18.0)), 0.0, C2);
-    ui.label(RichText::new(name).strong().color(Color32::from_rgb(30, 30, 30)));
+    ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(clip.left(), top - 1.0), egui::pos2(clip.right(), top + 20.0)), 0.0, c2());
+    ui.label(RichText::new(name).strong().color(pick(0x1E1E1E, 0xF5F5F5)));
     ui.label("");
     ui.end_row();
 }
 fn ro(ui: &mut egui::Ui, label: &str, val: String) {
     ui.label(label);
-    ui.label(RichText::new(val).color(GREY_TEXT));
+    ui.label(RichText::new(val).color(grey_text()));
     ui.end_row();
 }
 fn len_row(ui: &mut egui::Ui, label: &str, v: &mut f64, u: UnitSys) {
@@ -162,6 +335,12 @@ fn apply_diff(doc: &mut Doc, ids: &[Id], a: &Element, b: &Element) {
             ($($n:ident),*) => { $( if a.$n != b.$n { x.$n = b.$n.clone(); } )* };
         }
         f!(level, w, h, d, off, slope, rot, top, flip, flip2, text, mark, comments, pinned, structural, room_bounding, demolished, phase, gone);
+        // (words from the file are changed only where the element has that kind of value)
+        for (p, q) in a.params.iter().zip(&b.params).filter(|(p, q)| p.0 == q.0 && p.1 != q.1) {
+            if let Some(w) = x.params.iter_mut().find(|w| w.0 == p.0) {
+                w.1 = q.1.clone();
+            }
+        }
         for (n, t) in &b.props {
             if a.props.get(n) != Some(t) {
                 x.set_prop(n, t);
@@ -213,8 +392,13 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             // (the size its family states; the hole in the wall keeps its allowance for the frame)
             let (mut w, mut h) = (e.w - e.frame[0], e.h - e.frame[1]);
             let was = (w, h);
-            len_row(ui, "Width", &mut w, u);
-            len_row(ui, "Height", &mut h, u);
+            if doc.family_of(e).is_some() {
+                ro(ui, "Width", fmt_len(w, u));
+                ro(ui, "Height", fmt_len(h, u));
+            } else {
+                len_row(ui, "Width", &mut w, u);
+                len_row(ui, "Height", &mut h, u);
+            }
             if w != was.0 {
                 e.w = w + e.frame[0];
             }
@@ -292,6 +476,40 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             ro(ui, "Length", fmt_len(doc.length(e), u));
             ro(ui, "Volume", fmt_vol(doc.volume(e), u));
         }
+        Stair if e.steps.is_some() => {
+            let s = e.steps.clone().unwrap_or_default();
+            let len = |v: f64| if v > 1e-6 { fmt_len(v, u) } else { "-".to_string() };
+            sect(ui, "Constraints");
+            ro(ui, "Stair Type", s.ty.clone());
+            ro(ui, "Base Level", s.base.clone());
+            ro(ui, "Top Level", s.top.clone());
+            ro(ui, "Stair Height", len(s.height));
+            sect(ui, "Dimensions");
+            ro(ui, "Number of Risers", format!("{}", s.risers));
+            ro(ui, "Actual Riser Height", len(s.riser));
+            ro(ui, "Actual Tread Depth", len(s.tread));
+            if s.run_width > 1e-6 {
+                ro(ui, "Risers in This Run", format!("{}", s.run_risers));
+                ro(ui, "Actual Run Width", len(s.run_width));
+            }
+            sect(ui, "Rules of the Type");
+            ro(ui, "Maximum Riser Height", len(s.max_riser));
+            ro(ui, "Minimum Tread Depth", len(s.min_tread));
+            ro(ui, "Minimum Run Width", len(s.min_width));
+            if s.rule[3] > 1e-6 {
+                let sum = s.rule[0] * s.riser + s.rule[1] * s.tread;
+                let fits = if sum < s.rule[2] - 1e-4 || sum > s.rule[3] + 1e-4 { "outside" } else { "within" };
+                ro(ui, "Comfort Rule", format!("{} risers + {} tread: {}", s.rule[0], s.rule[1], fmt_len(sum, u)));
+                ro(ui, "Allowed by the Rule", format!("{} to {} ({fits})", fmt_len(s.rule[2], u), fmt_len(s.rule[3], u)));
+            }
+        }
+        Stair if e.shape.is_some() => {
+            let (z0, z1) = doc.z_range(e);
+            sect(ui, "Constraints");
+            level_row(ui, "Base Level", doc, &mut e.level);
+            sect(ui, "Dimensions");
+            ro(ui, "Height", fmt_len(z1 - z0, u));
+        }
         Stair => {
             let c = doc.stair_calc(e);
             sect(ui, "Constraints");
@@ -328,6 +546,14 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             sect(ui, "Dimensions");
             len_row(ui, "Height", &mut e.h, u);
             ro(ui, "Length", fmt_len(doc.length(e), u));
+            if let Some(r) = e.rail.clone() {
+                sect(ui, "Railing Type");
+                ro(ui, "Type in the File", r.ty.clone());
+                ro(ui, "Top Rail Height", fmt_len(r.height, u));
+                if !r.rails.is_empty() {
+                    ro(ui, "Other Rails", format!("{} at {}", r.rails.len(), r.rails.iter().map(|h| fmt_len(*h, u)).collect::<Vec<_>>().join(", ")));
+                }
+            }
         }
         Room => {
             sect(ui, "Constraints");
@@ -388,9 +614,15 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             level_row(ui, "Level", doc, &mut e.level);
             len_row(ui, "Offset From Level", &mut e.off, u);
             sect(ui, "Dimensions");
-            len_row(ui, "Width", &mut e.w, u);
-            len_row(ui, "Depth", &mut e.d, u);
-            len_row(ui, "Height", &mut e.h, u);
+            if doc.family_of(e).is_some() {
+                ro(ui, "Width", fmt_len(e.w, u));
+                ro(ui, "Depth", fmt_len(e.d, u));
+                ro(ui, "Height", fmt_len(e.h, u));
+            } else {
+                len_row(ui, "Width", &mut e.w, u);
+                len_row(ui, "Depth", &mut e.d, u);
+                len_row(ui, "Height", &mut e.h, u);
+            }
             deg_row(ui, "Rotation", &mut e.rot);
         }
     }
@@ -409,6 +641,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
     }
     // values of its own that the tools gave it, and the project's extra values for its category
     const QUIET: &[&str] = &["Cut by", "Joined", "Not Joined", "In Parts", "Link", "Picture", "Profile Points", "Copied From"];
+    let ticks: Vec<String> = doc.family_of(e).map(|(f, _)| f.params.iter().filter(|p| p.each && p.what == crate::family::What::YesNo).map(|p| p.name.clone()).collect()).unwrap_or_default();
     let mut own: Vec<(String, bool, Vec<String>)> = doc.table("Project Parameters").into_iter().filter(|r| r.len() > 2 && !r[0].trim().is_empty() && !k.is_anno() && (r[2].trim().is_empty() || r[2].eq_ignore_ascii_case(k.label()))).map(|r| (r[0].clone(), r[1].starts_with("Yes"), vec![])).collect();
     for n in e.props.keys().filter(|n| !QUIET.contains(&n.as_str())) {
         if !own.iter().any(|o| o.0 == *n) {
@@ -418,7 +651,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 "Mullions" => ["All", "Border only", "None"].map(String::from).to_vec(),
                 _ => vec![],
             };
-            own.push((n.clone(), false, list));
+            own.push((n.clone(), ticks.contains(n), list));
         }
     }
     if !own.is_empty() {
@@ -463,11 +696,17 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             // title says too little on its own)
             names.entry(id).or_insert(name);
         }
-        let rows: Vec<(&str, &str)> = e.params.iter().filter_map(|(id, text)| names.get(id).map(|n| (*n, text.as_str()))).collect();
-        if !rows.is_empty() {
+        if e.params.iter().any(|(id, _)| names.contains_key(id)) {
             sect(ui, "From the File");
-            for (name, text) in rows {
-                ro(ui, name, text.to_string());
+            for (id, text) in e.params.iter_mut() {
+                let Some(name) = names.get(id) else { continue };
+                // (a room's words are its own and can be changed; its heights and limits are
+                // worked out, and other things share words with their type)
+                if k == Room && !(-1006925..=-1006920).contains(id) {
+                    text_row(ui, name, text);
+                } else {
+                    ro(ui, name, text.clone());
+                }
             }
         }
     }
@@ -525,7 +764,7 @@ pub fn scale_text(s: f64, u: UnitSys) -> String {
 const DETAIL: [&str; 3] = ["Coarse", "Medium", "Fine"];
 const STYLE: [&str; 4] = ["Wireframe", "Hidden Line", "Shaded", "Consistent Colors"];
 
-const QAT: &[(&str, &str, &str)] = &[
+pub const QAT: &[(&str, &str, &str)] = &[
     ("new", "New", "Start a new project in millimetres (Ctrl+N)"),
     ("open", "Open", "Open a project (Ctrl+O)"),
     ("save", "Save", "Save the project (Ctrl+S)"),
@@ -556,12 +795,13 @@ fn arc_pts(c: egui::Pos2, r: f32, a0: f32, a1: f32) -> Vec<egui::Pos2> {
 }
 
 /// Small drawn pictures for the ribbon buttons (original artwork, made of simple shapes).
-fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
-    let ink = Color32::from_rgb(70, 70, 70);
-    let blue = Color32::from_rgb(40, 120, 190);
-    let pale = Color32::from_rgb(205, 225, 240);
-    let sand = Color32::from_rgb(228, 208, 165);
-    let grey = Color32::from_rgb(170, 170, 172);
+pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
+    let ink = pick(0x464646, 0xDDE3EA);
+    let blue = pick(0x2878BE, 0x6BBDF2);
+    let pale = pick(0xCDE1F0, 0x4C7492);
+    let sand = pick(0xE4D0A5, 0x94794A);
+    let grey = pick(0xAAAAAC, 0x7C8899);
+    let paper = pick(0xFFFFFF, 0x55617A);
     let s = Stroke::new(1.3, ink);
     let sb = Stroke::new(1.6, blue);
     let q = |x: f32, y: f32| egui::pos2(r.left() + x * r.width(), r.top() + y * r.height());
@@ -606,9 +846,9 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         "floor" | "struct_floor" | "found_slab" | "toposolid" | "ceiling" | "shaft" => {
             let fill = match id {
                 "ceiling" => pale,
-                "toposolid" => Color32::from_rgb(160, 195, 130),
+                "toposolid" => pick(0xA0C382, 0x5F8A45),
                 "floor" => sand,
-                "shaft" => Color32::WHITE,
+                "shaft" => paper,
                 _ => grey,
             };
             poly(&[(0.03, 0.72), (0.3, 0.28), (0.97, 0.28), (0.7, 0.72)], fill, s);
@@ -618,8 +858,8 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "roof" => {
-            p.rect(bx((0.2, 0.52), (0.8, 0.92)), 0.0, Color32::WHITE, s);
-            poly(&[(0.03, 0.55), (0.5, 0.1), (0.97, 0.55)], Color32::from_rgb(190, 110, 90), s);
+            p.rect(bx((0.2, 0.52), (0.8, 0.92)), 0.0, paper, s);
+            poly(&[(0.03, 0.55), (0.5, 0.1), (0.97, 0.55)], pick(0xBE6E5A, 0xA65B48), s);
         }
         "column" | "struct_column" | "found_isolated" => {
             p.rect(bx((0.37, 0.14), (0.63, 0.86)), 0.0, grey, s);
@@ -635,7 +875,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "room" | "tag_room" | "room_sep" => {
-            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, Color32::WHITE, s);
+            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, paper, s);
             if id == "room_sep" {
                 line((0.5, 0.14), (0.5, 0.86), sb);
             } else {
@@ -668,7 +908,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             p.text(r.center(), egui::Align2::CENTER_CENTER, "A", egui::FontId::proportional(r.height() * 0.95), if id == "text" { ink } else { blue });
         }
         "tag" | "tag_all" => {
-            poly(&[(0.06, 0.5), (0.32, 0.22), (0.94, 0.22), (0.94, 0.78), (0.32, 0.78)], Color32::WHITE, s);
+            poly(&[(0.06, 0.5), (0.32, 0.22), (0.94, 0.22), (0.94, 0.78), (0.32, 0.78)], paper, s);
             p.circle_stroke(q(0.34, 0.5), rad * 0.07, sb);
         }
         "beam" => {
@@ -682,7 +922,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.12, 0.9), (0.88, 0.1), Stroke::new(2.4, blue));
         }
         "duct" | "cable_tray" => {
-            p.rect(bx((0.04, 0.34), (0.96, 0.66)), 0.0, if id == "duct" { pale } else { Color32::from_rgb(240, 215, 150) }, s);
+            p.rect(bx((0.04, 0.34), (0.96, 0.66)), 0.0, if id == "duct" { pale } else { pick(0xF0D796, 0x8F7636) }, s);
             if id == "cable_tray" {
                 for x in [0.25, 0.5, 0.75] {
                     line((x, 0.34), (x, 0.66), s);
@@ -699,7 +939,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "copy" | "copy_clip" | "paste" | "paste_same" | "dup_view" | "cut" => {
-            p.rect(bx((0.1, 0.1), (0.62, 0.62)), 0.0, Color32::WHITE, s);
+            p.rect(bx((0.1, 0.1), (0.62, 0.62)), 0.0, paper, s);
             p.rect(bx((0.38, 0.38), (0.9, 0.9)), 0.0, if id.starts_with("paste") { sand } else { pale }, sb);
         }
         "rotate" => {
@@ -736,7 +976,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.45, 0.5), (0.24, 0.5), s);
         }
         "delete" => {
-            let red = Stroke::new(2.4, Color32::from_rgb(200, 50, 50));
+            let red = Stroke::new(2.4, pick(0xC83232, 0xF07070));
             line((0.2, 0.2), (0.8, 0.8), red);
             line((0.2, 0.8), (0.8, 0.2), red);
         }
@@ -751,11 +991,11 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         }
         "view3d" => {
             poly(&[(0.1, 0.4), (0.5, 0.2), (0.9, 0.4), (0.5, 0.6)], pale, s);
-            poly(&[(0.1, 0.4), (0.5, 0.6), (0.5, 0.92), (0.1, 0.7)], Color32::WHITE, s);
+            poly(&[(0.1, 0.4), (0.5, 0.6), (0.5, 0.92), (0.1, 0.7)], paper, s);
             poly(&[(0.5, 0.6), (0.9, 0.4), (0.9, 0.7), (0.5, 0.92)], grey, s);
         }
         "new_sheet" | "place_view" | "drafting_view" | "legend" | "plan_view" => {
-            p.rect(bx((0.14, 0.08), (0.86, 0.92)), 0.0, Color32::WHITE, s);
+            p.rect(bx((0.14, 0.08), (0.86, 0.92)), 0.0, paper, s);
             match id {
                 "place_view" => {
                     p.rect_stroke(bx((0.26, 0.24), (0.74, 0.6)), 0.0, sb);
@@ -777,7 +1017,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "schedule" | "takeoff" => {
-            p.rect(bx((0.08, 0.14), (0.92, 0.86)), 0.0, Color32::WHITE, s);
+            p.rect(bx((0.08, 0.14), (0.92, 0.86)), 0.0, paper, s);
             p.rect(bx((0.08, 0.14), (0.92, 0.32)), 0.0, pale, s);
             for y in [0.5, 0.68] {
                 line((0.08, y), (0.92, y), s);
@@ -795,9 +1035,9 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.1, 0.75), (0.6, 0.2), Stroke::new(3.5, ink));
             line((0.45, 0.85), (0.92, 0.3), Stroke::new(1.0, blue));
         }
-        "modify" => poly(&[(0.25, 0.08), (0.25, 0.82), (0.44, 0.64), (0.75, 0.62)], Color32::WHITE, Stroke::new(1.5, ink)),
+        "modify" => poly(&[(0.25, 0.08), (0.25, 0.82), (0.44, 0.64), (0.75, 0.62)], paper, Stroke::new(1.5, ink)),
         "new" => {
-            poly(&[(0.24, 0.08), (0.6, 0.08), (0.78, 0.26), (0.78, 0.92), (0.24, 0.92)], Color32::WHITE, s);
+            poly(&[(0.24, 0.08), (0.6, 0.08), (0.78, 0.26), (0.78, 0.92), (0.24, 0.92)], paper, s);
             path(&[(0.6, 0.08), (0.6, 0.26), (0.78, 0.26)], s);
         }
         "open" => {
@@ -806,7 +1046,7 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         }
         "save" => {
             p.rect(bx((0.12, 0.12), (0.88, 0.88)), 1.5, blue, s);
-            p.rect_filled(bx((0.3, 0.14), (0.7, 0.4)), 0.0, Color32::WHITE);
+            p.rect_filled(bx((0.3, 0.14), (0.7, 0.4)), 0.0, paper);
             p.rect_filled(bx((0.27, 0.56), (0.73, 0.86)), 0.0, pale);
         }
         "undo" | "redo" => {
@@ -817,18 +1057,18 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             p.add(egui::Shape::convex_polygon(vec![egui::pos2(x - rad * 0.2, c.y - rad * 0.06), egui::pos2(x + rad * 0.2, c.y - rad * 0.06), egui::pos2(x, c.y + rad * 0.24)], blue, Stroke::NONE));
         }
         "close_inactive" => {
-            p.rect(bx((0.08, 0.1), (0.66, 0.6)), 1.0, Color32::WHITE, Stroke::new(1.0, grey));
-            p.rect(bx((0.3, 0.36), (0.92, 0.9)), 1.0, Color32::WHITE, s);
-            line((0.5, 0.52), (0.72, 0.76), Stroke::new(1.4, Color32::from_rgb(200, 60, 50)));
-            line((0.72, 0.52), (0.5, 0.76), Stroke::new(1.4, Color32::from_rgb(200, 60, 50)));
+            p.rect(bx((0.08, 0.1), (0.66, 0.6)), 1.0, paper, Stroke::new(1.0, grey));
+            p.rect(bx((0.3, 0.36), (0.92, 0.9)), 1.0, paper, s);
+            line((0.5, 0.52), (0.72, 0.76), Stroke::new(1.4, pick(0xC83C32, 0xF07070)));
+            line((0.72, 0.52), (0.5, 0.76), Stroke::new(1.4, pick(0xC83C32, 0xF07070)));
         }
         "warnings" => {
-            poly(&[(0.5, 0.1), (0.94, 0.88), (0.06, 0.88)], Color32::from_rgb(250, 215, 90), s);
+            poly(&[(0.5, 0.1), (0.94, 0.88), (0.06, 0.88)], pick(0xFAD75A, 0xA98215), s);
             line((0.5, 0.38), (0.5, 0.64), Stroke::new(2.0, ink));
             p.circle_filled(q(0.5, 0.76), 1.4, ink);
         }
         _ => {
-            p.rect(r.shrink(2.0), 4.0, Color32::WHITE, Stroke::new(1.0, C4));
+            p.rect(r.shrink(2.0), 4.0, paper, Stroke::new(1.0, c4()));
             let initials: String = label.split_whitespace().filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(2).collect();
             p.text(r.center(), egui::Align2::CENTER_CENTER, initials, egui::FontId::proportional(r.height() * 0.45), blue);
         }
@@ -840,28 +1080,28 @@ fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
 /// Returns the command to run, or the name of a listed tool that is not built yet.
 fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static str>, Option<&'static str>) {
     let drops = crate::catalog::drops(b.id);
-    let galley = ui.painter().layout(b.label.to_string(), egui::FontId::proportional(11.0), Color32::BLACK, 66.0);
+    let galley = ui.painter().layout(b.label.to_string(), egui::FontId::proportional(12.0), ink(), 74.0);
     let two_rows = galley.rows.len() > 1;
-    let w = (galley.size().x + if drops.is_some() && two_rows { 20.0 } else { 10.0 }).max(44.0);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 62.0), egui::Sense::click());
+    let w = (galley.size().x + if drops.is_some() && two_rows { 22.0 } else { 10.0 }).max(48.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 74.0), egui::Sense::click());
     let popup_id = ui.make_persistent_id(("ribbon_drop", b.id));
     let open = ui.memory(|m| m.is_popup_open(popup_id));
     let resp = if open { resp } else { resp.on_hover_text(if drops.is_some() { format!("{}\nClick the name or the arrow for related tools.", b.tip) } else { b.tip.to_string() }) };
     let p = ui.painter();
-    let split = rect.top() + 32.0;
+    let split = rect.top() + 38.0;
     if active || open {
-        p.rect(rect, 2.0, SELECTED, Stroke::new(1.0, FOCUS));
+        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()));
     } else if resp.hovered() {
-        p.rect(rect, 2.0, HOVER, Stroke::new(1.0, HALO));
+        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()));
         if drops.is_some() {
             // like the original's split buttons: a line between the tool and its list
-            p.line_segment([egui::pos2(rect.left() + 1.0, split), egui::pos2(rect.right() - 1.0, split)], Stroke::new(1.0, HALO));
+            p.line_segment([egui::pos2(rect.left() + 1.0, split), egui::pos2(rect.right() - 1.0, split)], Stroke::new(1.0, halo()));
         }
     }
-    let ir = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 17.0), egui::vec2(26.0, 26.0));
+    let ir = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 20.0), egui::vec2(30.0, 30.0));
     icon(p, ir, b.id, b.label);
     let text_h = galley.size().y;
-    p.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, rect.top() + 33.0), galley, Color32::BLACK);
+    p.galley(egui::pos2(rect.center().x - galley.size().x * 0.5, rect.top() + 39.0), galley, ink());
     let mut out = (None, None);
     let Some(drops) = drops else {
         if resp.clicked() {
@@ -870,8 +1110,8 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
         return out;
     };
     // the small arrow: under a one-line name, beside a two-line one
-    let c = if two_rows { egui::pos2(rect.right() - 7.0, rect.top() + 33.0 + text_h - 7.0) } else { egui::pos2(rect.center().x, rect.top() + 33.0 + text_h + 5.0) };
-    p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)], Color32::from_rgb(60, 60, 60), Stroke::NONE));
+    let c = if two_rows { egui::pos2(rect.right() - 7.0, rect.top() + 39.0 + text_h - 7.0) } else { egui::pos2(rect.center().x, rect.top() + 39.0 + text_h + 5.0) };
+    p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)], grey_text(), Stroke::NONE));
     if resp.clicked() {
         let low = resp.interact_pointer_pos().map(|q| q.y >= split).unwrap_or(false);
         if low || open {
@@ -881,20 +1121,26 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
         }
     }
     egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        ui.set_min_width(190.0);
+        roomy(ui);
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let font = egui::FontId::proportional(14.5);
+        let wide = drops.iter().map(|d| ui.painter().layout_no_wrap(d.0.to_string(), font.clone(), ink()).size().x).fold(150.0f32, f32::max) + 62.0;
         for (name, cmd) in drops {
             if cmd.is_empty() {
-                if ui.add(egui::Button::new(RichText::new(format!("{}  (not built yet)", name)).color(GREY_TEXT)).frame(false)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(format!("{}  (not built yet)", name)).color(grey_text())).frame(false)).clicked() {
                     out.1 = Some(*name);
                     ui.memory_mut(|m| m.close_popup());
                 }
             } else {
-                let r = ui.horizontal(|ui| {
-                    let (ir, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
-                    icon(ui.painter(), ir, cmd, name);
-                    ui.add(egui::Button::new(*name).frame(false)).clicked()
-                });
-                if r.inner {
+                // the whole row can be clicked, not only the words
+                let (row, r) = ui.allocate_exact_size(egui::vec2(wide, 36.0), egui::Sense::click());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name));
+                if r.hovered() || r.has_focus() {
+                    ui.painter().rect(row, 3.0, hover(), Stroke::new(1.0, halo()));
+                }
+                icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(row.left() + 24.0, row.center().y), egui::vec2(24.0, 24.0)), cmd, name);
+                ui.painter().text(egui::pos2(row.left() + 46.0, row.center().y), egui::Align2::LEFT_CENTER, *name, font.clone(), ink());
+                if r.clicked() {
                     out.0 = Some(*cmd);
                     ui.memory_mut(|m| m.close_popup());
                 }
@@ -906,9 +1152,9 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
 
 fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
     let mut close = false;
-    egui::Frame::none().fill(C2).inner_margin(egui::Margin::symmetric(6.0, 3.0)).show(ui, |ui| {
+    egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(6.0, 3.0)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(title).strong().size(12.0));
+            ui.label(RichText::new(title).strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add(egui::Button::new("×").frame(false)).on_hover_text("Close this panel (View tab brings it back)").clicked() {
                     close = true;
@@ -957,54 +1203,39 @@ impl App {
             }
             self.ctx_name = ctx_name.clone();
         }
-        egui::TopBottomPanel::top("qat").exact_height(26.0).frame(bar(C2)).show(ctx, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (id, label, tip) in QAT {
-                    if id.is_empty() {
-                        ui.separator();
-                        continue;
-                    }
-                    // small pictures only, like the original's quick bar; the name shows on hover
-                    let on = *id == "thin_lines" && self.thin;
-                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(24.0, 22.0), egui::Sense::click());
-                    let resp = resp.on_hover_text(format!("{}\n{}", label, tip));
-                    if on {
-                        ui.painter().rect(rect, 2.0, SELECTED, Stroke::new(1.0, FOCUS));
-                    } else if resp.hovered() {
-                        ui.painter().rect(rect, 2.0, HOVER, Stroke::new(1.0, HALO));
-                    }
-                    icon(ui.painter(), egui::Rect::from_center_size(rect.center(), egui::vec2(17.0, 17.0)), id, label);
-                    if resp.clicked() {
-                        run = Some(id.to_string());
-                    }
-                }
-                let v = self.av();
-                let title = format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
-                let left = ui.min_rect().right() + 20.0;
-                let c = ui.max_rect().center();
-                let x = c.x.max(left + 120.0);
-                ui.painter().text(egui::pos2(x, c.y), egui::Align2::CENTER_CENTER, title, egui::FontId::proportional(12.0), Color32::from_rgb(40, 40, 40));
-            });
+        egui::TopBottomPanel::top("qat").exact_height(crate::frame::HIGH).frame(bar(c2())).show(ctx, |ui| {
+            ui.horizontal_centered(|ui| run = self.title_bar(ui));
         });
-        egui::TopBottomPanel::top("tabs").exact_height(25.0).frame(bar(C1)).show(ctx, |ui| {
+        egui::TopBottomPanel::top("tabs").exact_height(36.0).frame(bar(c1())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
+                // bigger tabs where the window is wide enough for all of them
+                let wide = ctx.screen_rect().width() >= 1320.0;
+                ui.spacing_mut().button_padding = if wide { egui::vec2(11.0, 6.0) } else { egui::vec2(5.0, 5.0) };
+                ui.spacing_mut().item_spacing.x = if wide { 3.0 } else { 1.0 };
+                ui.style_mut().text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(if wide { 14.0 } else { 12.0 }));
                 ui.scope(|ui| {
                     let w = &mut ui.visuals_mut().widgets;
-                    w.inactive.weak_bg_fill = FOCUS;
-                    w.hovered.weak_bg_fill = HALO;
-                    w.active.weak_bg_fill = HALO;
-                    w.open.weak_bg_fill = HALO;
+                    w.inactive.weak_bg_fill = pick(0x0160BF, 0x397899);
+                    w.hovered.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
+                    w.active.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
+                    w.open.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
                     ui.menu_button(RichText::new("File").color(Color32::WHITE).strong(), |ui| {
+                        roomy(ui);
                         mi(ui, &mut run, "New (millimetres)", "new");
                         mi(ui, &mut run, "New (feet and inches)", "new_imperial");
-                        mi(ui, &mut run, "Open... (BIMCraft projects; the original's projects, templates, families)", "open");
+                        mi(ui, &mut run, "Open...", "open");
                         mi(ui, &mut run, "Open the sample house", "open_sample");
                         ui.separator();
                         mi(ui, &mut run, "Save", "save");
                         mi(ui, &mut run, "Save As...", "save_as");
+                        if self.doc.from_file.none() {
+                            ui.add_enabled(false, egui::Button::new("Save a Revit Copy...")).on_disabled_hover_text("For projects opened from a Revit file");
+                        } else {
+                            mi(ui, &mut run, "Save a Revit Copy...", "save_original");
+                        }
                         ui.separator();
                         ui.menu_button("Export", |ui| {
+                            roomy(ui);
                             mi(ui, &mut run, "This view or sheet as a PDF", "export_pdf");
                             mi(ui, &mut run, "All sheets as one PDF", "export_sheets");
                             mi(ui, &mut run, "This view as a DXF drawing", "export_dxf");
@@ -1020,12 +1251,13 @@ impl App {
                             mi(ui, &mut run, "A report on the rooms", "rooms_report");
                             mi(ui, &mut run, "The types of the project as a table", "export_types");
                             ui.separator();
-                            ui.label(RichText::new("In the original, not built (file formats that are not published):").color(GREY_TEXT));
+                            ui.label(RichText::new("In the original, not built (file formats that are not published):").color(grey_text()));
                             for n in ["DWG", "DGN", "DWF", "FBX", "NWC"] {
                                 ui.add_enabled(false, egui::Button::new(n));
                             }
                         });
                         ui.menu_button("Import", |ui| {
+                            roomy(ui);
                             mi(ui, &mut run, "Lines from a DXF drawing", "import_dxf");
                             mi(ui, &mut run, "A drawing or 3D shape (DXF, OBJ, STL)", "import_cad");
                             mi(ui, &mut run, "The lines of a PDF", "import_pdf");
@@ -1037,12 +1269,23 @@ impl App {
                         mi(ui, &mut run, "Print This View or Sheet...", "print");
                         mi(ui, &mut run, "Print Several Sheets...", "batch_print");
                         mi(ui, &mut run, "Options...", "options");
+                        ui.menu_button("Theme", |ui| {
+                            roomy(ui);
+                            for (look, name, id) in Look::ALL {
+                                if ui.selectable_label(self.kit.opts.theme == look, name).clicked() {
+                                    run = Some(id.to_string());
+                                    ui.close_menu();
+                                }
+                            }
+                        });
                         ui.menu_button("Save Parts of the Project", |ui| {
+                            roomy(ui);
                             mi(ui, &mut run, "All types as a library...", "save_library");
                             mi(ui, &mut run, "The selection as a component...", "save_component");
                             mi(ui, &mut run, "All tables for a database...", "save_tables");
                         });
                         ui.menu_button("Not built (need an online service)", |ui| {
+                            roomy(ui);
                             for n in ["Publish", "Open Cloud Model"] {
                                 ui.add_enabled(false, egui::Button::new(n));
                             }
@@ -1056,9 +1299,9 @@ impl App {
                 for (i, t) in TABS.iter().enumerate() {
                     if i == modify_tab && !ctx_name.is_empty() {
                         // like the original: the Modify tab names what it is working on and turns green
-                        let text = RichText::new(format!("Modify | {}", ctx_name)).color(Color32::from_rgb(30, 50, 10));
-                        let fill = if self.tab == i { CTX_TAB } else { CTX_RIBBON };
-                        if ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::new(1.0, CTX_TAB))).clicked() {
+                        let text = RichText::new(format!("Modify | {}", ctx_name)).color(pick(0x1E320A, 0xF2F8EA));
+                        let fill = if self.tab == i { ctx_tab() } else { ctx_ribbon() };
+                        if ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::new(1.0, ctx_tab()))).clicked() {
                             self.tab = i;
                         }
                     } else if ui.selectable_label(self.tab == i, t.name).clicked() {
@@ -1067,18 +1310,20 @@ impl App {
                 }
             });
         });
-        let ribbon_fill = if self.tab == modify_tab && !ctx_name.is_empty() { CTX_RIBBON } else { C1 };
-        egui::TopBottomPanel::top("ribbon").exact_height(84.0).frame(bar(ribbon_fill)).show(ctx, |ui| {
+        let ribbon_fill = if self.tab == modify_tab && !ctx_name.is_empty() { ctx_ribbon() } else { c1() };
+        egui::TopBottomPanel::top("ribbon").exact_height(101.0).frame(bar(ribbon_fill)).show(ctx, |ui| {
             let tab = &TABS[self.tab.min(TABS.len() - 1)];
             let mut not_built: Option<&'static str> = None;
             // a window too narrow for all the buttons: a thin bar over the lower edge slides
             // them, and the ribbon keeps its height
             ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
-            egui::ScrollArea::horizontal().id_salt("ribbon_scroll").max_height(80.0).show(ui, |ui| {
-                ui.set_max_height(80.0);
+            egui::ScrollArea::horizontal().id_salt("ribbon_scroll").max_height(97.0).show(ui, |ui| {
+                ui.set_max_height(97.0);
                 ui.horizontal(|ui| {
-                    ui.set_max_height(80.0);
+                    ui.set_max_height(97.0);
                     ui.spacing_mut().item_spacing.x = 3.0;
+                    // (near the right edge names would break letter by letter; the ribbon slides)
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     for panel in tab.panels {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
@@ -1094,19 +1339,20 @@ impl App {
                                     }
                                 }
                             });
-                            ui.label(RichText::new(panel.name).size(10.5).color(GREY_TEXT));
+                            ui.label(RichText::new(panel.name).size(11.5).color(grey_text()));
                         });
                         ui.separator();
                     }
                     // the rest of the tab's tools, as lists by subject
                     let groups = crate::catalog::TOOLS.iter().find(|t| t.0 == tab.name).map(|t| t.1).unwrap_or(&[]);
-                    for part in groups.chunks(2) {
+                    for part in groups.chunks(3) {
                         ui.vertical(|ui| {
-                            ui.add_space(5.0);
+                            ui.add_space(3.0);
+                            ui.spacing_mut().button_padding = egui::vec2(10.0, 4.0);
                             for (title, tools) in part {
                                 ui.menu_button(format!("{}  ⏷", title), |ui| {
-                                    ui.set_min_width(200.0);
-                                    egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+                                    roomy(ui);
+                                    egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 190.0).clamp(300.0, 720.0)).show(ui, |ui| {
                                         for (name, id) in *tools {
                                             let on = self.tool_cmd == *id;
                                             if ui.selectable_label(on, *name).clicked() {
@@ -1122,10 +1368,12 @@ impl App {
                     if !tab.more.is_empty() {
                         ui.separator();
                         ui.vertical(|ui| {
-                            ui.add_space(18.0);
+                            ui.add_space(24.0);
+                            ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
                             let n = tab.more.split('|').count();
                             ui.menu_button(format!("Not built ({})", n), |ui| {
-                                ui.label(RichText::new("These need an online service of the original's maker, or read a file\nformat that is not published. They are not built:").color(GREY_TEXT));
+                                roomy(ui);
+                                ui.label(RichText::new("These need an online service of the original's maker, or read a file\nformat that is not published. They are not built:").color(grey_text()));
                                 for name in tab.more.split('|') {
                                     if ui.button(name).clicked() {
                                         not_built = Some(name);
@@ -1141,7 +1389,7 @@ impl App {
                 self.status = format!("\"{}\" is in the original but is not built yet in this version.", n);
             }
         });
-        egui::TopBottomPanel::top("options").exact_height(27.0).frame(bar(C1)).show(ctx, |ui| {
+        egui::TopBottomPanel::top("options").exact_height(32.0).frame(bar(c1())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 let u = self.doc.units;
                 match self.tool {
@@ -1228,7 +1476,7 @@ impl App {
                 }
                 if !self.typed.is_empty() {
                     ui.separator();
-                    ui.label(RichText::new(format!("Typed: {}   (Enter to use it)", self.typed)).color(FOCUS));
+                    ui.label(RichText::new(format!("Typed: {}   (Enter to use it)", self.typed)).color(focus()));
                 }
             });
         });
@@ -1238,7 +1486,7 @@ impl App {
     }
 
     pub fn status_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status").exact_height(23.0).frame(bar(C2)).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("status").exact_height(27.0).frame(bar(c2())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("Selected: {}", self.sel.len()));
@@ -1248,12 +1496,12 @@ impl App {
                     ui.label(if self.doc.snaps.on { "Snaps on" } else { "Snaps off" });
                     ui.separator();
                     if !self.keybuf.is_empty() {
-                        ui.label(RichText::new(format!("Keys: {}", self.keybuf)).color(FOCUS));
+                        ui.label(RichText::new(format!("Keys: {}", self.keybuf)).color(focus()));
                         ui.separator();
                     }
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         let text = if self.tool == Tool::Select && !self.hover_text.is_empty() { self.hover_text.clone() } else { self.status.clone() };
-                        ui.add(egui::Label::new(RichText::new(text).size(11.5)).truncate());
+                        ui.add(egui::Label::new(RichText::new(text).size(12.5)).truncate());
                     });
                 });
             });
@@ -1265,7 +1513,7 @@ impl App {
             return;
         }
         // Width read from the original's default layout: 275.
-        egui::SidePanel::left("dock").default_width(275.0).width_range(220.0..=520.0).frame(egui::Frame::none().fill(C1).stroke(Stroke::new(1.0, C3))).show(ctx, |ui| {
+        egui::SidePanel::left("dock").default_width(275.0).width_range(220.0..=520.0).frame(egui::Frame::none().fill(c1()).stroke(Stroke::new(1.0, c3()))).show(ctx, |ui| {
             if self.show_props {
                 if self.show_browser {
                     let h = ui.available_height() * 0.52;
@@ -1327,6 +1575,13 @@ impl App {
                         });
                     }
                 }
+                if e0.kind == Kind::Dim && ids.len() == 1 {
+                    self.dim_edit(ui, e0.id, false);
+                    // (its points may have gone along)
+                    if self.doc.get(e0.id) != Some(&e0) {
+                        return;
+                    }
+                }
                 ui.separator();
                 egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
                     if same {
@@ -1340,6 +1595,12 @@ impl App {
                 });
                 if e != e0 {
                     apply_diff(&mut self.doc, &ids, &e0, &e);
+                }
+                if let Some(at) = self.doc.family_of(&e0).and_then(|(f, _)| self.doc.kit.families.iter().position(|x| x.id == f.id)).filter(|_| same) {
+                    ui.add_space(4.0);
+                    if ui.button("Edit Family...").on_hover_text("Change the named sizes, types and shapes of this component").clicked() {
+                        self.open_families(Some(at));
+                    }
                 }
             } else if let Some(gi) = ids.first().and_then(|i| self.doc.grids.iter().position(|g| g.id == *i)) {
                 ui.label(RichText::new("  Grids (1)").strong());
@@ -1465,6 +1726,14 @@ impl App {
                                 "category" => category_name(v.sched_cat).into(),
                                 of => of.chars().next().map(|c| c.to_uppercase().collect::<String>() + &of[c.len_utf8()..]).unwrap_or_default(),
                             }) });
+                            if !v.takeoff {
+                                ui.label("Columns and rows");
+                                if ui.button("Edit...").clicked() {
+                                    self.sched.setup = Default::default();
+                                    self.dlg = Dlg::Sched;
+                                }
+                                ui.end_row();
+                            }
                         }
                         _ => {}
                     }
@@ -1513,11 +1782,18 @@ impl App {
                                 }
                             }
                             r.context_menu(|ui| {
+                                roomy(ui);
                                 if ui.button("Type Properties...").clicked() {
                                     self.type_kind = *k;
                                     self.type_name = n.clone();
                                     self.dlg = Dlg::TypeProps;
                                     ui.close_menu();
+                                }
+                                if let Some(at) = n.split_once(" : ").and_then(|(f, _)| self.doc.kit.families.iter().position(|x| x.kind == *k && x.name == f)) {
+                                    if ui.button("Edit Family...").clicked() {
+                                        self.open_families(Some(at));
+                                        ui.close_menu();
+                                    }
                                 }
                             });
                         }
@@ -1561,6 +1837,7 @@ impl App {
                     self.open_view(id);
                 }
                 r.context_menu(|ui| {
+                    roomy(ui);
                     if ui.button("Open").clicked() {
                         self.open_view(id);
                         ui.close_menu();
@@ -1597,7 +1874,7 @@ impl App {
     }
 
     pub fn view_tabs(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("view_tabs").exact_height(25.0).frame(bar(C2)).show(ctx, |ui| {
+        egui::TopBottomPanel::top("view_tabs").exact_height(32.0).frame(bar(c2())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 let mut close: Option<Id> = None;
@@ -1606,12 +1883,12 @@ impl App {
                     let Some(v) = self.doc.view(id) else { continue };
                     let name = if v.kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() };
                     let on = id == self.active;
-                    egui::Frame::none().fill(if on { Color32::WHITE } else { C2 }).stroke(Stroke::new(1.0, if on { FOCUS } else { C3 })).inner_margin(egui::Margin::symmetric(5.0, 1.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(if on { pick(0xFFFFFF, 0x4E5A6E) } else { c2() }).stroke(Stroke::new(1.0, if on { focus() } else { c3() })).inner_margin(egui::Margin::symmetric(9.0, 3.0)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        if ui.add(egui::Label::new(RichText::new(name).size(12.0)).sense(egui::Sense::click())).clicked() {
+                        if ui.add(egui::Label::new(RichText::new(name).size(13.0)).sense(egui::Sense::click())).clicked() {
                             go = Some(id);
                         }
-                        if ui.add(egui::Button::new(RichText::new("×").size(12.0)).frame(false)).clicked() {
+                        if ui.add(egui::Button::new(RichText::new("×").size(14.0)).frame(false)).clicked() {
                             close = Some(id);
                         }
                     });
@@ -1631,7 +1908,7 @@ impl App {
     }
 
     pub fn view_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("view_bar").exact_height(25.0).frame(bar(C1)).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("view_bar").exact_height(31.0).frame(bar(c1())).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 let v0 = self.av();
                 let mut v = v0.clone();
@@ -1661,7 +1938,7 @@ impl App {
                 }
                 let temp = !hide.isolate.is_empty() || !hide.temp_hide.is_empty();
                 if temp {
-                    if ui.add(egui::Button::new(RichText::new("Temporary Hide/Isolate: Reset").color(Color32::from_rgb(0, 120, 140)))).clicked() {
+                    if ui.add(egui::Button::new(RichText::new("Temporary Hide/Isolate: Reset").color(pick(0x00788C, 0x7FD3E4)))).clicked() {
                         self.cmd("reset_hide", ctx);
                     }
                 }
@@ -1670,7 +1947,7 @@ impl App {
                 }
                 if v.kind == ViewKind::ThreeD {
                     ui.separator();
-                    ui.label(RichText::new("Right-drag to orbit, middle-drag to pan, wheel to zoom").color(GREY_TEXT));
+                    ui.label(RichText::new("Right-drag to orbit, middle-drag to pan, wheel to zoom").color(grey_text()));
                 }
                 if v != v0 {
                     self.push_undo();
@@ -1703,6 +1980,7 @@ impl App {
             Dlg::Visibility => "Visibility/Graphic Overrides",
             Dlg::TypeProps => "Type Properties",
             Dlg::NewSchedule => "New Schedule",
+            Dlg::Sched => "Schedule Fields, Filters and Sorting",
             Dlg::PlaceView => "Place View on Sheet",
             Dlg::Warnings => "Warnings",
             Dlg::Interference => "Interference Report",
@@ -1713,8 +1991,9 @@ impl App {
             Dlg::Ids => "Element IDs of Selection",
             Dlg::Rename(_) => "Rename View",
             Dlg::EditText(_) => "Edit Text",
+            Dlg::DimValue(_) => "Change What It Measures",
             Dlg::Discard(_) => "Save Changes?",
-            Dlg::Original => "Opened from the original program",
+            Dlg::Original => "Revit File",
             Dlg::More(t) | Dlg::Kit(t) => t,
             Dlg::None => "",
         };
@@ -1729,7 +2008,7 @@ impl App {
                     self.doc.snaps = Snaps { on: old.on, length: old.length, angle: old.angle, endpoints: old.endpoints, midpoints: old.midpoints, nearest: old.nearest, intersections: old.intersections, ..Snaps::for_units(nu) };
                 }
                 ui.add_space(4.0);
-                ui.label(RichText::new("The length snap steps switch with the units. Sizes already drawn stay the same.").color(GREY_TEXT));
+                ui.label(RichText::new("The length snap steps switch with the units. Sizes already drawn stay the same.").color(grey_text()));
             }
             Dlg::Snaps => {
                 let mut s = self.doc.snaps.clone();
@@ -1753,7 +2032,7 @@ impl App {
                         s.ang_steps.sort_by(|a, b| b.partial_cmp(a).unwrap());
                     }
                 }
-                ui.label(RichText::new("Separate steps with ; - the step used depends on how far you are zoomed in.").color(GREY_TEXT));
+                ui.label(RichText::new("Separate steps with ; - the step used depends on how far you are zoomed in.").color(grey_text()));
                 ui.separator();
                 ui.label(RichText::new("Object Snaps").strong());
                 ui.checkbox(&mut s.endpoints, "Endpoints");
@@ -1832,6 +2111,14 @@ impl App {
                     ui.end_row();
                 });
                 let Some(ti) = self.doc.types.iter().position(|t| t.kind == k && t.name == self.type_name) else { return };
+                if let Some(at) = self.type_name.split_once(" : ").and_then(|(f, t)| self.doc.kit.families.iter().position(|x| x.kind == k && x.name == f && x.types.iter().any(|y| y.name == t))) {
+                    ui.add_space(4.0);
+                    ui.label("This type belongs to a family made in this project, which gives it its sizes.");
+                    if ui.button("Edit Family...").clicked() {
+                        self.open_families(Some(at));
+                    }
+                    return;
+                }
                 let t0 = self.doc.types[ti].clone();
                 let mut t = t0.clone();
                 ui.horizontal(|ui| {
@@ -1845,7 +2132,7 @@ impl App {
                         self.doc.types.push(n);
                     }
                     let used = self.doc.elems.iter().filter(|e| e.kind == k && e.ty == t0.name).count();
-                    ui.label(RichText::new(format!("Used by {} element(s)", used)).color(GREY_TEXT));
+                    ui.label(RichText::new(format!("Used by {} element(s)", used)).color(grey_text()));
                 });
                 ui.separator();
                 egui::Grid::new("tp_grid").num_columns(2).striped(true).min_col_width(170.0).show(ui, |ui| {
@@ -1903,27 +2190,44 @@ impl App {
             }
             Dlg::NewSchedule => {
                 ui.label("Category:");
-                egui::ComboBox::from_id_salt("ns_kind").width(220.0).selected_text(self.sched_kind.label()).show_ui(ui, |ui| {
+                use crate::sched_ui::OTHER_LISTS;
+                let other = OTHER_LISTS.iter().find(|o| o.0 == self.sched.other);
+                egui::ComboBox::from_id_salt("ns_kind").width(220.0).selected_text(other.map(|o| o.1).unwrap_or(self.sched_kind.label())).show_ui(ui, |ui| {
                     for k in ALL_KINDS.iter().filter(|k| !k.is_anno()) {
-                        ui.selectable_value(&mut self.sched_kind, *k, k.label());
+                        if ui.selectable_label(other.is_none() && self.sched_kind == *k, k.label()).clicked() {
+                            self.sched_kind = *k;
+                            self.sched.other.clear();
+                        }
+                    }
+                    ui.separator();
+                    for (o, name) in OTHER_LISTS {
+                        if ui.selectable_label(self.sched.other == o, name).clicked() {
+                            self.sched.other = o.into();
+                        }
                     }
                 });
                 ui.add_space(6.0);
                 if ui.button("Create Schedule").clicked() {
                     let k = self.sched_kind;
                     let id = self.doc.new_id();
-                    let base = format!("{} Schedule", k.label().trim_end_matches('s'));
+                    let base = format!("{} Schedule", other.map(|o| o.1).unwrap_or(k.label()).trim_end_matches('s'));
                     let mut name = base.clone();
                     let mut n = 2;
                     while self.doc.views.iter().any(|v| v.name == name) {
                         name = format!("{} {}", base, n);
                         n += 1;
                     }
-                    self.doc.views.push(View { id, kind: ViewKind::Schedule, name, sched_kind: Some(k), ..Default::default() });
+                    let mut v = View { id, kind: ViewKind::Schedule, name: name.clone(), sched_kind: Some(k), ..Default::default() };
+                    self.doc.give_columns(&mut v);
+                    if let Some(o) = other {
+                        v = View { id, ..self.new_list(o.0, name) };
+                    }
+                    self.doc.views.push(v);
                     self.open_view(id);
                     close = true;
                 }
             }
+            Dlg::Sched => self.sched_setup(ui),
             Dlg::PlaceView => {
                 let sheet = self.active;
                 let placed: Vec<Id> = self.doc.view(sheet).map(|v| v.placed.iter().map(|p| p.view).collect()).unwrap_or_default();
@@ -2014,8 +2318,9 @@ impl App {
                 ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
                 ui.label(RichText::new("BIMCraft").heading());
                 ui.label("A building design program made for you with Craft Anything.");
-                ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions,\ntags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
-                ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and\nfamilies can be opened (levels, grids, straight walls, wall and stair types); they cannot be saved.").color(GREY_TEXT));
+                ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions, tags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
+                ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and families can be opened; changed names, numbers, notes, view scales and moved furniture can be saved into a copy of projects and templates.").color(grey_text()));
+                ui.label(RichText::new("Letters: Inter, (c) 2016 The Inter Project Authors, under the SIL Open Font License 1.1.").color(grey_text()));
             }
             Dlg::Original => {
                 ui.label(RichText::new(self.orig_title.clone()).strong());
@@ -2066,7 +2371,7 @@ impl App {
                         }
                     });
                 });
-                ui.label(RichText::new("Change a type's material in Type Properties.").color(GREY_TEXT));
+                ui.label(RichText::new("Change a type's material in Type Properties.").color(grey_text()));
             }
             Dlg::SelectId => {
                 ui.label("IDs (separate several with ; or spaces):");
@@ -2099,6 +2404,11 @@ impl App {
                     if let Some(e) = self.doc.get_mut(id) {
                         e.text = text;
                     }
+                    close = true;
+                }
+            }
+            Dlg::DimValue(id) => {
+                if self.doc.get(id).is_none() || self.dim_edit(ui, id, true) {
                     close = true;
                 }
             }

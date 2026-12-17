@@ -138,6 +138,9 @@ pub struct DocKit {
     pub clouds: Vec<std::sync::Arc<CloudPoints>>,
     pub place: Place,
     pub scripts: Vec<(String, String)>,
+    /// the kinds of data programs store on elements: the fields of each, and what they hold
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub schemas: BTreeMap<String, BTreeMap<String, String>>,
     pub nodes: Vec<Node>,
     /// the shared folder of the team's central project
     pub central: String,
@@ -154,6 +157,9 @@ pub struct DocKit {
     pub guide: f64,
     /// pictures made by Render, newest last
     pub gallery: Vec<Id>,
+    /// components made here, and the shapes they give with the values in use
+    pub families: Vec<crate::family::Family>,
+    pub family_shapes: ShapeStore,
 }
 
 /// What a view keeps beyond the basics.

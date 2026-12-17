@@ -2,7 +2,7 @@
 use crate::geom::*;
 use crate::model::*;
 use crate::units::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug)]
 pub enum Shape {
@@ -276,7 +276,10 @@ const GLASS: [u8; 3] = [185, 215, 235];
 /// What an element looks like from above when it has a true shape: its upward faces, the
 /// lower ones first so the higher ones cover them.
 fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
-    let Some(placed) = c.doc.shape_faces(e) else { return false };
+    let Some(mut placed) = c.doc.shape_faces(e) else { return false };
+    for (f, more) in placed.iter_mut().zip(c.doc.round_edges(e, [0.0, 0.0, -1.0], 0.2)) {
+        f.1.get_or_insert_with(Vec::new).extend(more);
+    }
     let own = c.doc.color_of(e);
     let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>, [u8; 4])> = vec![];
     for (pts, edges, _, paint) in placed {
@@ -293,20 +296,52 @@ fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
         return false;
     }
     tops.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    for (_, pts, edges, fill) in tops {
+    let made = e.shape.as_ref().is_some_and(|s| s.family);
+    let mut waiting: Vec<(P2, P2)> = vec![];
+    for i in 0..tops.len() {
+        let (z, pts, edges, fill) = tops[i].clone();
         match edges {
             None => c.push(e.id, Shape::Poly(pts), 1, BLACK, Some(fill), false),
             Some(lines) => {
                 c.push(e.id, Shape::Poly(pts), 0, BLACK, Some(fill), false);
-                for (a, b) in lines {
-                    if a.dist(b) > 1e-6 {
-                        c.line(e.id, a, b, 1);
+                waiting.extend(lines.into_iter().filter(|(a, b)| a.dist(*b) > 1e-6));
+                // (the pieces of a round edge are at one height; together they are one line,
+                // which stays in sight however small it gets)
+                if made && tops.get(i + 1).is_some_and(|n| (n.0 - z).abs() < 1e-4) {
+                    continue;
+                }
+                for l in if made { chained(std::mem::take(&mut waiting)) } else { waiting.drain(..).map(|(a, b)| vec![a, b]).collect() } {
+                    if l.len() == 2 {
+                        c.line(e.id, l[0], l[1], 1);
+                    } else {
+                        c.push(e.id, Shape::Open(l), 1, BLACK, None, false);
                     }
                 }
             }
         }
     }
     true
+}
+/// Lines that begin where another ends, put together into longer ones.
+fn chained(mut l: Vec<(P2, P2)>) -> Vec<Vec<P2>> {
+    let mut out = vec![];
+    while let Some((a, b)) = l.pop() {
+        let mut p = vec![a, b];
+        loop {
+            let (first, last) = (p[0], p[p.len() - 1]);
+            if let Some(i) = l.iter().position(|(a, b)| a.dist(last) < 1e-5 || b.dist(last) < 1e-5) {
+                let (a, b) = l.swap_remove(i);
+                p.push(if a.dist(last) < 1e-5 { b } else { a });
+            } else if let Some(i) = l.iter().position(|(a, b)| a.dist(first) < 1e-5 || b.dist(first) < 1e-5) {
+                let (a, b) = l.swap_remove(i);
+                p.insert(0, if a.dist(first) < 1e-5 { b } else { a });
+            } else {
+                break;
+            }
+        }
+        out.push(p);
+    }
+    out
 }
 
 fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
@@ -1234,6 +1269,66 @@ pub fn split_quad(pts: &[V3], given: Option<&Vec<(V3, V3)>>) -> Vec<(Vec<V3>, Ve
     out
 }
 
+/// The most pieces that are put in their exact order; more are sorted by their middles.
+pub const EXACT_MOST: usize = 1800;
+/// The order in which flat pieces have to be painted so that nearer ones cover farther ones,
+/// seen along `f` with `r` to the right and `u` up.
+pub fn back_to_front(l: &[&[V3]], r: V3, u: V3, f: V3) -> Vec<usize> {
+    let n = l.len();
+    let deep: Vec<f64> = l.iter().map(|p| p.iter().map(|q| dot3(*q, f)).sum::<f64>() / p.len().max(1) as f64).collect();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| deep[*b].total_cmp(&deep[*a]));
+    if n > EXACT_MOST {
+        return order;
+    }
+    let flat: Vec<Vec<P2>> = l.iter().map(|p| ccw(p.iter().map(|q| p2(dot3(*q, r), dot3(*q, u))).collect())).collect();
+    let boxes: Vec<(P2, P2)> = flat.iter().map(|p| crate::kit::bounds(p)).collect();
+    let plane: Vec<(V3, f64)> = l.iter().map(|p| {
+        let mut m = [0.0; 3];
+        for i in 1..p.len().saturating_sub(1) {
+            let (a, b) = (std::array::from_fn::<f64, 3, _>(|k| p[i][k] - p[0][k]), std::array::from_fn::<f64, 3, _>(|k| p[i + 1][k] - p[0][k]));
+            m = [m[0] + a[1] * b[2] - a[2] * b[1], m[1] + a[2] * b[0] - a[0] * b[2], m[2] + a[0] * b[1] - a[1] * b[0]];
+        }
+        let m = norm3(m);
+        // (looking to the eye)
+        let m = if dot3(m, f) > 0.0 { m.map(|x| -x) } else { m };
+        (m, dot3(m, p[0]))
+    }).collect();
+    let side = |p: &[V3], q: &(V3, f64)| p.iter().fold((0.0f64, 0.0f64), |(lo, hi), x| { let d = dot3(*x, q.0) - q.1; (lo.min(d), hi.max(d)) });
+    // which have to come before which
+    let mut before: Vec<Vec<usize>> = vec![vec![]; n];
+    let mut waits = vec![0usize; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            let (a, b) = (boxes[i], boxes[j]);
+            if a.0.x >= b.1.x - 1e-6 || b.0.x >= a.1.x - 1e-6 || a.0.y >= b.1.y - 1e-6 || b.0.y >= a.1.y - 1e-6 {
+                continue;
+            }
+            let (ij, ji) = (side(l[i], &plane[j]), side(l[j], &plane[i]));
+            // i behind j's plane, or j in front of i's
+            let i_first = ij.1 < 1e-5 || ji.0 > -1e-5;
+            let j_first = ji.1 < 1e-5 || ij.0 > -1e-5;
+            if i_first == j_first || !convex_overlap(&flat[i], &flat[j], 1e-6) {
+                continue;
+            }
+            let (x, y) = if i_first { (i, j) } else { (j, i) };
+            before[x].push(y);
+            waits[y] += 1;
+        }
+    }
+    let mut out = vec![];
+    let mut left = order;
+    while !left.is_empty() {
+        // (pieces that cover one another in a ring: the farthest goes first)
+        let at = left.iter().position(|i| waits[*i] == 0).unwrap_or(0);
+        let i = left.remove(at);
+        for j in &before[i] {
+            waits[*j] = waits[*j].saturating_sub(1);
+        }
+        out.push(i);
+    }
+    out
+}
 fn projected(c: &mut Ctx, hide: &Hide) {
     let doc = c.doc;
     let v = c.v;
@@ -1282,6 +1377,12 @@ fn projected(c: &mut Ctx, hide: &Hide) {
             continue;
         }
         let (mut solids, mut fs) = elem_geometry(doc, e);
+        let round = doc.round_edges(e, f, 1e-6);
+        if round.len() == fs.len() {
+            for (x, more) in fs.iter_mut().zip(round) {
+                x.edges.get_or_insert_with(Vec::new).extend(more);
+            }
+        }
         if let Some((_, d)) = v.kit.displaced.iter().find(|x| x.0 == e.id) {
             let by = p2(d[0], d[1]);
             for s in &mut solids {
@@ -1352,6 +1453,16 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     let to_light = norm3([r[0] * -0.45 + u[0] * 0.75 - f[0] * 0.5, r[1] * -0.45 + u[1] * 0.75 - f[1] * 0.5, r[2] * -0.45 + u[2] * 0.75 - f[2] * 0.5]);
     let mut items: Vec<(f64, Vec<Prim>)> = vec![];
     let proj = |p: &V3| p2(dot3(*p, r), dot3(*p, u));
+    // the pieces of components made here, which hide one another exactly
+    // (a door or window together with the wall around it)
+    let mut made: HashMap<Id, Id> = HashMap::new();
+    for e in doc.elems.iter().filter(|e| e.shape.as_ref().is_some_and(|s| s.family)) {
+        let with = e.host.filter(|_| e.kind.geo() == Geo::Hosted).unwrap_or(e.id);
+        made.insert(with, with);
+        made.insert(e.id, with);
+    }
+    let mut pieces: BTreeMap<Id, Vec<(usize, Vec<V3>)>> = BTreeMap::new();
+    let mut every: Vec<Vec<V3>> = vec![];
     for fc in faces {
         let n = fc.normal();
         if v.style != 0 && fc.alpha == 255 && dot3(n, f) > -1e-6 {
@@ -1380,10 +1491,18 @@ fn projected(c: &mut Ctx, hide: &Hide) {
             None => split_quad(&fc.pts, None),
         };
         if strips.len() == 1 && fc.edges.is_none() {
+            if let Some(with) = made.get(&fc.id) {
+                pieces.entry(*with).or_default().push((items.len(), fc.pts.clone()));
+            }
+            every.push(fc.pts.clone());
             items.push((dot3(fc.centroid(), f), vec![Prim { id: fc.id, shape: Shape::Poly(pts), pen, color: ink, fill, dash }]));
             continue;
         }
         for (sp, edges) in strips {
+            if let Some(with) = made.get(&fc.id) {
+                pieces.entry(*with).or_default().push((items.len(), sp.clone()));
+            }
+            every.push(sp.clone());
             let m = sp.len().max(1) as f64;
             let cen = sp.iter().fold([0.0; 3], |s, p| [s[0] + p[0] / m, s[1] + p[1] / m, s[2] + p[2] / m]);
             let mut prims = vec![Prim { id: fc.id, shape: Shape::Poly(sp.iter().map(proj).collect()), pen: 0, color: ink, fill, dash: false }];
@@ -1403,6 +1522,18 @@ fn projected(c: &mut Ctx, hide: &Hide) {
             for (p, q) in [([a.x, a.y, s.z0], [b.x, b.y, s.z0]), ([a.x, a.y, s.z1], [b.x, b.y, s.z1]), ([a.x, a.y, s.z0], [a.x, a.y, s.z1])] {
                 c.out.push(Prim { id: s.id, shape: Shape::Line(proj(&p), proj(&q)), pen: 1, color: LINKED, fill: None, dash: false });
             }
+        }
+    }
+    if every.len() == items.len() && items.len() <= EXACT_MOST {
+        // a small scene: everything in its exact order
+        pieces = BTreeMap::from([(0, every.into_iter().enumerate().collect())]);
+    }
+    for l in pieces.values() {
+        // their places among everything else stay; only which piece has which place changes
+        let mut far: Vec<f64> = l.iter().map(|x| items[x.0].0).collect();
+        far.sort_by(|a, b| b.total_cmp(a));
+        for (i, d) in back_to_front(&l.iter().map(|x| x.1.as_slice()).collect::<Vec<_>>(), r, u, f).into_iter().zip(far) {
+            items[l[i].0].0 = d;
         }
     }
     items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());

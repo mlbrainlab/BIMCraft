@@ -17,6 +17,14 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rfd = "0.15"
 # unpacks the compressed parts inside the original program's project files
 flate2 = "1"
+# letter shapes for pictures made without a window (the window's own painting uses it too)
+ab_glyph = "0.2"
+# runs JavaScript for assistants, in a helper process (see js.rs)
+boa_engine = { version = "0.21", default-features = false }
+
+# the shadow and round corners of a window that draws its own title bar
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Controls"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"

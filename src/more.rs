@@ -1601,7 +1601,7 @@ mod tests {
     #[test]
     fn every_listed_command_is_known() {
         // each button and each entry of a list names a command the program has
-        let src = [include_str!("app.rs"), include_str!("more.rs"), include_str!("steps.rs"), include_str!("panels.rs"), include_str!("look.rs"), include_str!("reports.rs"), include_str!("links.rs"), include_str!("team.rs"), include_str!("extras.rs")].concat();
+        let src = [include_str!("app.rs"), include_str!("more.rs"), include_str!("steps.rs"), include_str!("panels.rs"), include_str!("look.rs"), include_str!("reports.rs"), include_str!("links.rs"), include_str!("team.rs"), include_str!("extras.rs"), include_str!("family_ui.rs")].concat();
         for id in crate::catalog::TOOLS.iter().flat_map(|t| t.1).flat_map(|g| g.1).map(|e| e.1).chain(crate::catalog::DROPS.iter().flat_map(|d| d.1).map(|e| e.1)) {
             assert!(src.contains(&format!("\"{}\"", id)), "{id} does nothing");
         }

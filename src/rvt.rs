@@ -4,7 +4,7 @@
 //! How such a file is laid out, as far as this reader knows it:
 //! - The file is a compound file (a small file system in a file) holding named streams.
 //! - A stream longer than 64,896 bytes is stored in pages: 64,896 bytes of content, then 353
-//!   bytes that are not content (their purpose is not known). They are left out on reading.
+//!   bytes of check bits that can repair damage (see `rvt_save`). They are left out on reading.
 //! - Most streams hold gzip blocks. Each block's check sum is verified after unpacking.
 //! - "Formats/Latest" is the class list: every kind of object the file can hold, with the
 //!   name and type of each of its fields. Classes are numbered in order of first appearance,
@@ -173,7 +173,7 @@ pub fn read_container(bytes: &[u8]) -> Result<Vec<Stream>, String> {
 }
 
 /// Long streams are stored in pages: 64,896 bytes of content followed by 353 bytes that are
-/// not content (found by test: leaving them out makes every packed block's check sum agree).
+/// check bits (found by test: leaving them out makes every packed block's check sum agree).
 pub const PAGE_DATA: usize = 64_896;
 pub const PAGE_EXTRA: usize = 353;
 
@@ -454,9 +454,32 @@ pub struct Rec<'a> {
     pub o: usize,
     /// the references met so far, in order: (number, class number, name of the field)
     pub refs: Vec<(u32, u16, String)>,
+    /// where the words met so far stand (the place of their count of letters)
+    pub texts: Vec<usize>,
+    /// where each of the element's own references stands: its place, number and field
+    pub spots: Vec<(usize, u32, String)>,
+    /// where each object of the record starts
+    pub starts: Vec<usize>,
+    /// whether to note where every field stands (only for writing: it costs time)
+    pub noting: bool,
+    /// the fields in the order they stand: the object, the field's name, its first byte
+    pub fields: Vec<(usize, String, usize)>,
 }
 
 impl<'a> Rec<'a> {
+    /// Where a field of an object stands; for a part of a value its names one after the other.
+    pub fn field(&self, object: usize, names: &[&str]) -> Option<usize> {
+        let mut of_object = self.fields.iter().filter(|f| f.0 == object);
+        let mut at = None;
+        for n in names {
+            at = Some(of_object.find(|f| f.1 == *n)?.2);
+        }
+        at
+    }
+    /// a record from its start: the class number has been read already
+    pub fn new(d: &'a [u8]) -> Rec<'a> {
+        Rec { d, o: 2, refs: vec![], texts: vec![], spots: vec![], starts: vec![], noting: false, fields: vec![] }
+    }
     pub fn u8(&mut self) -> Option<u8> {
         let v = *self.d.get(self.o)?;
         self.o += 1;
@@ -474,7 +497,11 @@ impl<'a> Rec<'a> {
     }
     /// a reference: zero, or a number followed by the class number of what it points at
     pub fn reference(&mut self, class_limit: u16, field: &str) -> Option<(u32, u16)> {
+        let at = self.o;
         let n = self.u32()?;
+        if self.starts.len() == 1 {
+            self.spots.push((at, n, field.to_string()));
+        }
         if n == 0 {
             return Some((0, 0));
         }
@@ -532,6 +559,9 @@ impl<'a> Layout<'a> {
             if f.kind != 0x0d && f.extra & 0x0002 != 0 {
                 // a working value: not kept in the file
                 continue;
+            }
+            if r.noting {
+                r.fields.push((r.starts.len().saturating_sub(1), f.name.clone(), r.o));
             }
             // sizes of the plain kinds: 1 flag, 2 one byte, 3 two bytes, 4 and 5 four bytes,
             // 6 four bytes (a short number), 7 eight bytes (a number), 0x0b eight bytes
@@ -716,6 +746,7 @@ impl<'a> Layout<'a> {
                     Val::Nums(v)
                 }
                 (0x08, 0x60) => {
+                    r.texts.push(r.o);
                     let n = r.u32()? as usize;
                     if n > 1000 {
                         return None;
@@ -979,8 +1010,26 @@ impl<'a> Layout<'a> {
     /// The same, and also where each numbered object landed in the list: plain links
     /// (kept as numbers) point at objects by these numbers.
     pub fn graph_numbered(&self, rec: &Record) -> (Vec<Obj>, bool, std::collections::HashMap<u32, usize>) {
+        let mut r = Rec::new(rec.data);
+        self.walk(rec, &mut r)
+    }
+    /// The same, and where its words, references and objects stand in the record.
+    pub fn graph_with_places<'d>(&self, rec: &Record<'d>) -> (Vec<Obj>, bool, Rec<'d>) {
+        let mut r = Rec::new(rec.data);
+        r.noting = true;
+        let (objs, whole, _) = self.walk(rec, &mut r);
+        (objs, whole, r)
+    }
+
+    /// Where the words in a record stand: the places of their counts of letters.
+    pub fn text_places(&self, rec: &Record) -> Vec<usize> {
+        let mut r = Rec::new(rec.data);
+        self.walk(rec, &mut r);
+        r.texts
+    }
+
+    fn walk(&self, rec: &Record, r: &mut Rec) -> (Vec<Obj>, bool, std::collections::HashMap<u32, usize>) {
         let mut objs: Vec<Obj> = vec![];
-        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
         let mut queue: std::collections::VecDeque<u16> = Default::default();
         let mut numbered: std::collections::HashMap<u32, usize> = Default::default();
         // objects read or waiting to be read so far
@@ -989,7 +1038,8 @@ impl<'a> Layout<'a> {
         while let Some(index) = next {
             let Some(class) = self.by_index(index) else { return (objs, false, numbered) };
             let mut vals = vec![];
-            let ok = self.read(class, &mut r, &mut vals, 0).is_some();
+            r.starts.push(r.o);
+            let ok = self.read(class, r, &mut vals, 0).is_some();
             let mut links = vec![];
             for (n, c, field) in r.refs.drain(..) {
                 // an object with a number is written once, however often it is pointed at
@@ -1021,7 +1071,7 @@ impl<'a> Layout<'a> {
     /// element's own fields all read; reading stops quietly at the first object that does not.
     pub fn own_and_first(&self, rec: &Record, more: usize) -> Option<Vec<Obj>> {
         let class = self.by_index(rec.class)?;
-        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+        let mut r = Rec::new(rec.data);
         let mut vals = vec![];
         self.read(class, &mut r, &mut vals, 0)?;
         let mut queue: std::collections::VecDeque<u16> = Default::default();
@@ -1049,7 +1099,7 @@ impl<'a> Layout<'a> {
     /// The element's own fields only (not what it points at). None unless all of them read.
     pub fn own_fields(&self, rec: &Record) -> Option<Obj> {
         let class = self.by_index(rec.class)?;
-        let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+        let mut r = Rec::new(rec.data);
         let mut vals = vec![];
         self.read(class, &mut r, &mut vals, 0)?;
         Some(Obj { class: rec.class, vals, links: vec![] })
@@ -1091,7 +1141,7 @@ pub fn record_graph(classes: &[Class], rec: &Record) -> (usize, bool, String, Ve
 pub fn record_fields(classes: &[Class], rec: &Record) -> (Vec<(String, String)>, bool) {
     let layout = Layout::new(classes);
     let Some(class) = layout.by_index(rec.class) else { return (vec![], false) };
-    let mut r = Rec { d: rec.data, o: 2, refs: vec![] };
+    let mut r = Rec::new(rec.data);
     let mut vals = vec![];
     let whole = layout.read(class, &mut r, &mut vals, 0).is_some();
     let out = vals
@@ -1225,6 +1275,8 @@ struct Found {
     unread: usize,
     /// walls that read to their end but have no straight level line or no side faces
     odd_walls: usize,
+    /// walls whose bottom is known only as a height above their level
+    by_level: Vec<(i64, f64)>,
     /// each set of design options and the option that is its main one
     main_options: Vec<(i64, i64)>,
     /// walls that belong to a design option: wall, option
@@ -1304,7 +1356,7 @@ impl Found {
                     }
                     self.view(&objs[0], kind, &sets);
                     // how the view shows surfaces (kept with its display settings)
-                    if matches!(*kind, "3D view" | "plan" | "section or elevation") {
+                    if matches!(*kind, "3D view" | "plan" | "section or elevation" | "drafting view" | "legend") {
                         let (all, _) = layout.graph(rec);
                         let surfaces = all.iter().find_map(|o| if let Some(Val::Int(n)) = o.part("m_model", "m_surfaces") { Some(*n) } else { None });
                         if let (Some(n), Some(v)) = (surfaces, self.views.iter_mut().find(|v| v.0 == rec.id)) {
@@ -1544,7 +1596,7 @@ impl Found {
             };
             self.walls.retain(|x| x.0 != rec.id);
             for i in 0..pieces {
-                let wall = RvtWall { texts: crate::rvt_parts::texts(e, &objs), phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), from: at(i), to: at(i + 1), base_level: String::new(), top_level: String::new(), base: low, height: high - low, type_name: String::new(), flipped: e.flag("m_isFlipped") };
+                let wall = RvtWall { id: rec.id, texts: crate::rvt_parts::texts(e, &objs), phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), from: at(i), to: at(i + 1), base_level: String::new(), top_level: String::new(), base: low, height: high - low, type_name: String::new(), flipped: e.flag("m_isFlipped") };
                 self.walls.push((rec.id, wall, e.int("m_assocLevelId").unwrap_or(-1), e.int("m_upToLevelId").unwrap_or(-1), e.int("m_WallAttributesId").unwrap_or(-1)));
             }
             if !self.curved_ids.contains(&rec.id) {
@@ -1566,6 +1618,8 @@ impl Found {
             self.odd_walls += 1;
             return;
         }
+        let mut ends = [ends[0], ends[1]];
+        self.by_level.retain(|x| x.0 != rec.id);
         // bottom and top: the reach of the wall's side faces, which are upright planes along its line
         let (mut low, mut high) = (f64::MAX, f64::MIN);
         for p in objs.iter().filter(|o| o.class == w.plane).filter_map(flat) {
@@ -1578,10 +1632,35 @@ impl Found {
             }
         }
         if !(high > low) {
-            self.odd_walls += 1;
-            return;
+            // a wall without faces of its own. One kind closes the hole a door or window left
+            // in another wall: the box it fills is kept with it.
+            let fill = e.link("m_miscData").and_then(|i| objs.get(i)).into_iter().chain(objs.iter()).filter_map(|o| o.link("m_infillInfo")).filter_map(|i| objs.get(i)).next();
+            let boxed = fill.filter(|f| f.int("m_hostId").unwrap_or(-1) > 0).and_then(|f| f.nums("m_bbox", 6)).filter(|b| b.iter().all(|v| v.abs() < 1e7) && b[5] > b[2] && b[3] >= b[0] && b[4] >= b[1]);
+            let values = crate::rvt_parts::texts(e, &objs);
+            let value = |n: i64| values.iter().find(|t| t.0 == n).and_then(|t| t.1.strip_prefix("\u{1}n")).and_then(|t| t.parse::<f64>().ok()).filter(|x| x.abs() < 1e5);
+            if let Some(b) = boxed {
+                (low, high) = (b[2], b[5]);
+                // (its stretch of the wall's line: the box around a wall that stands at an
+                // angle is larger than the wall by its thickness)
+                let thick = self.wall_types.iter().find(|t| Some(t.0) == e.int("m_WallAttributesId")).map(|t| t.1.width).unwrap_or(0.0);
+                let k = if d[0].abs() >= d[1].abs() { 0 } else { 1 };
+                let long = ((b[k + 3] - b[k] - thick * d[1 - k].abs()) / d[k].abs()).max(0.0);
+                let mid = ((b[0] + b[3]) * 0.5 - o[0]) * d[0] + ((b[1] + b[4]) * 0.5 - o[1]) * d[1];
+                ends = [mid - long * 0.5, mid + long * 0.5];
+            } else if let (Some(off), Some(tall)) = (value(-1001108), value(-1001101).filter(|h| *h > 1e-3)) {
+                // the other kind is a curtain wall whose panels are all things of their own:
+                // it stands as far off its level, and as high, as its own values say
+                (low, high) = (off, off + tall);
+                self.by_level.push((rec.id, off));
+            }
+            if !(high > low) || !(ends[1] - ends[0] > 1e-6) {
+                self.by_level.retain(|x| x.0 != rec.id);
+                self.odd_walls += 1;
+                return;
+            }
         }
         let wall = RvtWall {
+            id: rec.id,
             texts: crate::rvt_parts::texts(e, &objs),
             phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1),
             from: [o[0] + d[0] * ends[0], o[1] + d[1] * ends[0]],
@@ -1643,6 +1722,8 @@ impl Found {
 /// A straight wall. All lengths are in feet, as the file stores them.
 #[derive(Clone, Debug, Default)]
 pub struct RvtWall {
+    /// its own number in the file (the pieces of a curved wall share it)
+    pub id: i64,
     /// words kept with the wall, each under the number of its kind of value
     pub texts: Vec<(i64, String)>,
     /// the phase of work the wall was taken down in (the phase's own number in the file), -1 when it stands
@@ -1769,6 +1850,8 @@ pub struct RvtFile {
     pub level_ids: Vec<i64>,
     /// name and the two ends of the grid line in feet (x1, y1, x2, y2)
     pub grids: Vec<(String, [f64; 4])>,
+    /// the grids' own numbers in the file, in the same order as `grids`
+    pub grid_ids: Vec<i64>,
     /// what each level and each grid says about itself in words (type, scope box ...), in the
     /// same order as `levels` and `grids`, each under the number of its kind of value
     pub level_words: Vec<Vec<(i64, String)>>,
@@ -2058,12 +2141,20 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
         .walls
         .iter()
         .filter(|x| !side(&x.0))
-        .map(|(_, w, base, top, kind)| RvtWall { base_level: level_name(*base), top_level: level_name(*top), type_name: type_name(*kind), ..w.clone() })
+        .map(|(id, w, base, top, kind)| RvtWall { id: *id, base_level: level_name(*base), top_level: level_name(*top), type_name: type_name(*kind), ..w.clone() })
         .collect();
+    for (id, _) in &found.by_level {
+        let Some(level) = f.walls.iter().position(|w| w.id == *id) else { continue };
+        let name = &f.walls[level].base_level;
+        if let Some(l) = found.levels.iter().find(|l| l.1 == *name) {
+            f.walls[level].base += l.2;
+        }
+    }
     found.levels.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
     f.levels = found.levels.iter().map(|l| (l.1.clone(), l.2)).collect();
     f.level_ids = found.levels.iter().map(|l| l.0).collect();
     f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
+    f.grid_ids = found.grids.iter().map(|g| g.0).collect();
     let about = |id: i64, what: &str| -> Vec<(i64, String)> {
         let Some((_, [kind, scope, above, structural, story])) = found.datums.iter().find(|x| x.0 == id) else { return vec![] };
         let mut words = vec![];
@@ -2132,7 +2223,7 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
         f.notes.push(format!("{} curved grids were left out: only straight grids are read.", found.curved_grids));
     }
     if found.odd_walls > 0 {
-        f.notes.push(format!("{} walls were left out because no straight line or no side faces were found for them (curtain walls and sloped walls among them).", found.odd_walls));
+        f.notes.push(format!("{} walls were left out because their outline could not be read (leaning walls, mostly).", found.odd_walls));
     }
     if found.unread > 0 {
         f.notes.push(format!("{} levels, grids, walls, types or views were left out because their records did not read cleanly.", found.unread));
