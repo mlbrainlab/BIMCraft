@@ -9,6 +9,8 @@ mod dgn;
 mod dwf;
 mod pattern;
 mod rails;
+mod chat;
+mod cloud;
 mod lean;
 #[cfg(test)]
 mod study;
@@ -128,6 +130,8 @@ fn main() -> eframe::Result<()> {
             Some((x.parse().ok()?, y.parse().ok()?, c.ends_with('r')))
         })
         .collect();
+    // optional, for pictures only: `--wheel -300` turns the mouse wheel that far where the last click was
+    let wheel: f32 = after("--wheel").and_then(|w| w.parse().ok()).unwrap_or(0.0);
     // optional: `--theme system|light|dark` for this one time; the kept choice stays
     let theme = after("--theme").and_then(|t| ui::Look::ALL.iter().find(|l| l.2.strip_prefix("theme_") == Some(t.as_str())).map(|l| l.0));
 
@@ -159,6 +163,7 @@ fn main() -> eframe::Result<()> {
             let mut a = app::App::new(cc, shot, None, start_tab);
             a.first = first;
             a.clicks = clicks;
+            a.wheel = wheel;
             if let Some(t) = theme {
                 a.kit.opts.theme = t;
             }

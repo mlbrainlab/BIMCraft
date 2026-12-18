@@ -74,7 +74,8 @@ impl FileDialog {
 // ---------- which buttons there are ----------
 
 /// Buttons that work with files, the whole program, or the person's own steps back.
-const THEIRS: [&str; 34] = [
+const THEIRS: [&str; 39] = [
+    "cloud_models", "cloud_share", "publish", "publish_settings", "assistant",
     "export_dgn", "export_dgn3d", "export_dwfx", "export_dwfx_sheets", "export_dwg", "export_dwg3d", "export_sat", "export_fbx", "export_dae", "export_glb",
     "exit", "new", "new_imperial", "open", "open_sample", "save", "save_as", "save_original", "undo", "redo", "import_dxf", "import_cad", "import_pdf", "import_image", "export_dxf", "export_svg", "export_obj", "export_pdf", "export_sheets",
     "export_stl", "export_ifc", "export_csv", "export_png", "modify",

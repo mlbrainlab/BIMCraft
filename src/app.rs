@@ -96,6 +96,8 @@ pub struct App {
     /// the drawing of the view last shown, kept until the project, the view or what is hidden changes
     pub start_zoom: Option<f64>,
     pub clicks: Vec<(f32, f32, bool)>,
+    /// for pictures only: how far the mouse wheel turns after the clicks
+    pub wheel: f32,
     pub prim_cache: Option<(Doc, View, crate::render::Hide, std::rc::Rc<Vec<crate::render::Prim>>)>,
     /// Textures of the pictures drawn so far (none for a picture that could not be read).
     pub pic_tex: std::cell::RefCell<HashMap<Id, Option<egui::TextureHandle>>>,
@@ -249,6 +251,7 @@ impl App {
             prim_cache: None,
             start_zoom: None,
             clicks: vec![],
+            wheel: 0.0,
             pic_tex: Default::default(),
             prim_stamp: 0,
             fast_paint: Default::default(),
@@ -1787,6 +1790,9 @@ impl eframe::App for App {
             let button = if right { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
             raw.events.push(egui::Event::PointerButton { pos, button, pressed: part == 4, modifiers: Default::default() });
         }
+        if self.wheel != 0.0 && n == self.clicks.len() && part < 5 {
+            raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, self.wheel / 5.0), modifiers: Default::default() });
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -1818,6 +1824,7 @@ impl eframe::App for App {
         }
         self.look_tick(ctx);
         self.assist_tick(ctx);
+        self.chat_window(ctx);
         self.team_tick(ctx.input(|i| i.time));
         self.shots(ctx);
         self.keys(ctx);

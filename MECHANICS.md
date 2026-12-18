@@ -93,6 +93,8 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | Architecture tab panels | Select, Build, Circulation, Model, Room & Area, Opening, Datum, Work Plane (every tab starts with Select) | found: read from the original's open window |
 | Quick bar | small pictures only: open, save, undo, redo, measure, aligned dimension, tag by category, text, default 3D view, section, thin lines, close inactive views | found: read from the original's open window (its sync, print and switch-windows buttons are not built) |
 | Modify tab while working | the ribbon jumps to a green tab named "Modify \| what is selected or being placed" and goes back afterwards | found: a picture of the original's window supplied by the person; the greens are judged from that picture |
+| Ribbon wider than the window | keeps its height; the mouse wheel over it, or the thin bar on its lower edge, slides the buttons left and right | estimated: own choice, the wheel asked for by the person |
+| Assistant window | a window of its own, 480 by 640 at first and at least 430 by 380, first shown at the right of BIMCraft's window; in front of other windows unless switched off | estimated: own choice, asked for by the person |
 | Scale text in a feet-and-inches project | inches to the foot, such as 1/8" = 1'-0" | found: read from the original's open window |
 | A plan view opens with | detail level Coarse, visual style Hidden Line | found: read from the original's open window |
 | What sits on the Concrete and Steel tabs | reinforcement and steel connection commands | estimated: only the Architecture tab's contents could be read |
@@ -932,6 +934,27 @@ its points.
   in customary ones); version 8 is turned down with a plain message. DWFx files are written
   as packages of pages and read back as lines and words; the older DWF kind is turned down.
 
+- Cloud and shared folders (in place of the original's online service, which is not used):
+  the folders of cloud drives are looked for where their programs put them (OneDrive: the
+  places Windows names, or the folders under Library/CloudStorage on a Mac; Google Drive: a
+  drive with a folder "My Drive"; Dropbox: the folder its own settings file names; iCloud
+  Drive, Box, Nextcloud: their usual folders at home). Projects are kept in a folder
+  "BIMCraft" inside, read one folder deep. A copy written there never replaces a file: the
+  same name gets a number. Putting away moves a project to "Put Away"; nothing is deleted. A
+  shared project keeps its name. Publishing writes into "Published / project / date and
+  time". Files are written beside their place first and then renamed, so the drive's program
+  never carries half a file.
+- A shared project is only synchronized when the project in the folder and the team's list
+  beside it name the same revision; otherwise the drive's program is still carrying files.
+  Copies the drive's program makes when two computers write at once are known by their
+  names: "conflict" in the name, a number in brackets, or a computer's name in capitals after
+  a dash.
+- The Assistant window: the model may use tools 40 times in a row before it has to answer;
+  an answer of a tool longer than 60,000 letters is cut; the model's own answer may be 8,192
+  tokens long; the service gets 20 seconds to connect and 15 minutes to answer. A key is
+  only sent to an address that begins with https, or to this computer itself. The models
+  suggested to begin with were in the services' public lists on 2026-12-18.
+
 ## From the original's files, found by looking at sample files
 
 - Fill patterns: a list of rows, each with an angle, a starting point, the shift along and
@@ -962,6 +985,9 @@ its points.
 
 ## Where this rebuild differs
 
+- Cloud projects, publishing and the assistant do not use the original maker's online
+  service. They work through a cloud-drive or shared folder, and through an AI service the
+  person has a key of their own for.
 - Projects are saved in this program's own file format. The original's projects and
   templates can be opened in part (see above). Changed names, numbers, marks, comments,
   notes, room values, view scales and project details, and things that were moved and stand

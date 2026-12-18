@@ -149,12 +149,11 @@ jobs:
 
           New in this version:
 
-          - Roofs whose sides have slopes of their own, curved and spiral stairs, leaning walls and curved grid lines.
-          - Railings follow rules for their rails and balusters; materials show their line patterns.
-          - Scripts in Python, beside JavaScript and TypeScript.
-          - DWG, DGN (version 7), DWFx, SAT, FBX, COLLADA and glTF files can be brought in and written.
-          - From Revit files: material patterns, baluster rules, leaning walls, and the shapes of family files.
-          - Things standing on a level floor can be moved in a copy of a Revit file, as long as they stay on it. Please check the result. Everything else is listed as not written.
+          - Cloud and shared folders: projects are opened from, kept in, shared and published to the folder of OneDrive, Google Drive, Dropbox, iCloud Drive, Box or Nextcloud, or any folder you add.
+          - Cloud Models, Collaborate in Cloud, Publish and Publish Settings work through such a folder. BIMCraft signs in nowhere; the drive's own program carries the files. Tried with folders on one computer so far, not yet with a real drive between two computers.
+          - An Assistant window (Add-Ins tab) that works in the project with an AI model, using a key of your own (Anthropic, OpenAI, Google, OpenRouter) or a model on your computer. It is a window of its own that can stand anywhere on the screen. The key goes to the chosen service only. On Linux it needs the program curl.
+          - The mouse wheel slides a ribbon that is wider than the window.
+          - Building no longer fails while BIMCraft is open.
 
           The README lists what is still missing.
           EOF

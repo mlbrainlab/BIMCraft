@@ -33,6 +33,8 @@ pub struct AssistState {
     pub desk: Arc<Mutex<Desk>>,
     pub door: Option<Door>,
     pub wants: Option<Receiver<Want>>,
+    /// the line of the assistant inside the window (see chat.rs)
+    pub inner: Option<(Sender<Want>, Receiver<Want>)>,
     /// changes waiting for the person's yes
     pub asks: VecDeque<Change>,
     /// the project as the assistant's last change left it
@@ -100,11 +102,25 @@ impl App {
             (self.kit.assist.door, self.kit.assist.wants) = (None, None);
             self.kit.assist.asks.clear();
         }
-        let wants: Vec<Want> = self.kit.assist.wants.iter().flat_map(|w| w.try_iter()).collect();
+        let wants: Vec<Want> = self.kit.assist.wants.iter().chain(self.kit.assist.inner.iter().map(|i| &i.1)).flat_map(|w| w.try_iter()).collect();
         for w in wants {
             self.answer(w);
         }
         self.ask_window(ctx);
+    }
+    /// The line the assistant inside the window works through: the same rules, questions and
+    /// record as for those from outside, whether or not those are let in. `record`: what it
+    /// does is also written to the record's file.
+    pub fn inner_line(&mut self, ctx: &egui::Context, record: bool) -> Box<dyn Host + Send> {
+        let a = &mut self.kit.assist;
+        if let Ok(mut d) = a.desk.lock() {
+            (d.allow, d.ask) = (self.kit.opts.assist_may, self.kit.opts.assist_ask);
+            if record && d.file.is_none() {
+                d.file = crate::mcp::record();
+            }
+        }
+        let to = a.inner.get_or_insert_with(channel).0.clone();
+        Box::new(Line { to, ctx: ctx.clone(), desk: a.desk.clone() })
     }
     /// (for pictures only: a question as an assistant's request brings it up)
     pub fn show_question(&mut self) {
@@ -204,13 +220,17 @@ impl App {
             self.sel = ids.into_iter().filter(|i| self.exists(*i)).collect();
             self.status = if self.sel.is_empty() { "It only adds new things, so there is nothing to show yet.".into() } else { format!("{} thing(s) it wants to change are selected.", self.sel.len()) };
         } else if yes || no {
-            let c = self.kit.assist.asks.pop_front().unwrap();
-            if yes {
-                self.take_change(c);
-            } else {
-                let _ = c.reply.send(Err("The person refused this change".into()));
-                self.status = "Refused. Nothing was changed.".into();
-            }
+            self.ask_answer(yes);
+        }
+    }
+    /// The person's answer to the change that waits first.
+    pub fn ask_answer(&mut self, yes: bool) {
+        let Some(c) = self.kit.assist.asks.pop_front() else { return };
+        if yes {
+            self.take_change(c);
+        } else {
+            let _ = c.reply.send(Err("The person refused this change".into()));
+            self.status = "Refused. Nothing was changed.".into();
         }
     }
     /// The window with the switch, the rules and the record.
@@ -219,7 +239,13 @@ impl App {
         ui.set_max_width(640.0);
         let before = self.kit.opts.clone();
         let o = &mut self.kit.opts;
-        ui.label("AI assistants that speak MCP can look at the project in this window and work on it with you.");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("An assistant can work on the project with you: one inside BIMCraft that uses a key of your own,");
+            if ui.link("the Assistant window").clicked() {
+                self.kit.chat.open = true;
+            }
+            ui.label(", or assistant programs on this computer that speak MCP. These rules hold for both.");
+        });
         ui.checkbox(&mut o.assist, "Let assistants on this computer use this window");
         ui.add_space(4.0);
         ui.strong("What it may do");

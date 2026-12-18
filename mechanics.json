@@ -2599,6 +2599,76 @@
          "name" : "things on a floor may move in a copy when they stay on it and it is level",
          "unit" : "",
          "value" : "yes"
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "times in a row the model may use tools before it has to answer",
+         "unit" : "",
+         "value" : 40
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "longest answer of a tool passed on to the model",
+         "unit" : "letters",
+         "value" : 60000
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "longest answer asked of the model",
+         "unit" : "tokens",
+         "value" : 8192
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "time a service gets to connect",
+         "unit" : "s",
+         "value" : 20
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "time a service gets to answer",
+         "unit" : "s",
+         "value" : 900
+      },
+      {
+         "estimated" : true,
+         "group" : "assistant",
+         "name" : "a key is only sent to addresses that begin with https, or to this computer",
+         "unit" : "",
+         "value" : "yes"
+      },
+      {
+         "estimated" : true,
+         "group" : "cloud folders",
+         "name" : "folder inside a cloud drive that projects are kept in",
+         "unit" : "",
+         "value" : "BIMCraft"
+      },
+      {
+         "estimated" : true,
+         "group" : "cloud folders",
+         "name" : "folders below it that are read for projects",
+         "unit" : "",
+         "value" : 1
+      },
+      {
+         "estimated" : true,
+         "group" : "cloud folders",
+         "name" : "a shared project is synchronized only when project and team list name the same revision",
+         "unit" : "",
+         "value" : "yes"
+      },
+      {
+         "estimated" : true,
+         "group" : "window",
+         "name" : "the mouse wheel slides a ribbon wider than the window",
+         "unit" : "",
+         "value" : "yes"
       }
    ],
    "version" : 1

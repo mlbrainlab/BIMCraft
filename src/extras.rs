@@ -1175,7 +1175,7 @@ impl App {
     }
 }
 /// Opens a file with the program this computer uses for its kind.
-fn open_with_system(p: &Path) -> std::io::Result<()> {
+pub(crate) fn open_with_system(p: &Path) -> std::io::Result<()> {
     if crate::buttons::quiet() {
         return Ok(());
     }

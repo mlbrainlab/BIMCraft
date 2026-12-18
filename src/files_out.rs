@@ -333,7 +333,10 @@ fn lasting_id(project: &str, what: &str, id: Id) -> String {
 
 /// Today's date and time (world time) as "2026-01-31T12:00:00".
 pub fn now_text() -> String {
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    time_text(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64)
+}
+/// Seconds since 1970 (world time) as "2026-01-31T12:00:00".
+pub fn time_text(t: i64) -> String {
     let (days, secs) = (t / 86400, t % 86400);
     // days since 1970 to a date, by whole 400-year rounds
     let z = days + 719_468;

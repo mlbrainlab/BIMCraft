@@ -1338,11 +1338,12 @@ impl App {
                             mi(ui, &mut run, "The selection as a component...", "save_component");
                             mi(ui, &mut run, "All tables for a database...", "save_tables");
                         });
-                        ui.menu_button("Not built (need an online service)", |ui| {
+                        ui.menu_button("Cloud and Shared Folders", |ui| {
                             roomy(ui);
-                            for n in ["Publish", "Open Cloud Model"] {
-                                ui.add_enabled(false, egui::Button::new(n));
-                            }
+                            mi(ui, &mut run, "Open Cloud Model...", "cloud_models");
+                            mi(ui, &mut run, "Collaborate in Cloud...", "cloud_share");
+                            mi(ui, &mut run, "Publish...", "publish");
+                            mi(ui, &mut run, "Publish Settings...", "publish_settings");
                         });
                         ui.separator();
                         mi(ui, &mut run, "Keyboard Shortcuts", "shortcuts");
@@ -1371,6 +1372,8 @@ impl App {
             // a window too narrow for all the buttons: a thin bar over the lower edge slides
             // them, and the ribbon keeps its height
             ui.style_mut().spacing.scroll = egui::style::ScrollStyle::floating();
+            // the plain mouse wheel slides them too, without holding Shift
+            ui.style_mut().always_scroll_the_only_direction = true;
             egui::ScrollArea::horizontal().id_salt("ribbon_scroll").max_height(97.0).show(ui, |ui| {
                 ui.set_max_height(97.0);
                 ui.horizontal(|ui| {

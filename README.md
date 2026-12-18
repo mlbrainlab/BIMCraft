@@ -46,11 +46,18 @@ without Revit, with the limits listed below.
 - **Working together:** several people share one project through a folder they can all reach,
   with history, requests and restoring of earlier states. Levels, grids and walls can be
   copied from another project and watched for changes.
+- **Cloud and shared folders:** the folders of OneDrive, Google Drive, Dropbox, iCloud Drive,
+  Box and Nextcloud on the computer are found by themselves, and any other folder (a network
+  drive, for example) can be added. Projects are opened from there, kept there, shared with a
+  team there, and drawings and the 3D model are published there. See below.
 - **Scripts:** a small language, JavaScript, TypeScript or Python, boxes joined by wires, and studies that try many
   inputs. A script can also run by itself whenever something is added, changed or deleted.
-- **AI assistants:** an assistant that speaks MCP can look at the open project, measure it,
-  make pictures of it and change it, also with the program's own buttons. You choose how far it may go and when you are asked;
-  every change can be undone and is written down. (Manage, Macros and Scripts, AI Assistant.)
+- **AI assistants:** an assistant can look at the open project, measure it, make pictures of
+  it and change it, also with the program's own buttons. You choose how far it may go and when
+  you are asked; every change can be undone and is written down. There are two ways: the
+  **Assistant** window inside BIMCraft, which uses a key of your own (Add-Ins tab; see below),
+  and assistant programs on the computer that speak MCP (Manage, Macros and Scripts, AI
+  Assistant).
 - **Link and import:** other BIMCraft or Revit projects, Revit family files (their types and
   their shape), IFC, DWG, DXF, DGN (version 7), SAT, FBX, COLLADA, glTF, DWFx, PDF line work,
   OBJ, STL, point clouds, ground points, gbXML and pictures.
@@ -59,6 +66,70 @@ without Revit, with the limits listed below.
 
 Projects can be in millimetres or in feet and inches, and are saved as `.bimcraft` files.
 The window follows the computer's light or dark theme, or stays in the one you choose.
+
+## Cloud and shared folders
+
+Revit's cloud projects live on Autodesk's own online service, which BIMCraft cannot use. In
+their place BIMCraft works with a folder that reaches the other computers by itself: the
+folder of a cloud drive, or a shared network folder. BIMCraft signs in nowhere and sends
+nothing itself; it reads and writes files in that folder (in a folder `BIMCraft` inside it),
+and the drive's own program carries them.
+
+| In the original | Here (File menu, and the Collaborate tab under Cloud and Shared Folders) |
+| --- | --- |
+| Open Cloud Model, Manage Cloud Models | **Cloud Models**: the projects in the folder, with size, date and team; open, join, save a copy, rename, copy, put away (moved to a folder `Put Away`, never deleted) |
+| Collaborate in Cloud | **Collaborate in Cloud**: shares the open project into the folder; everyone works in a copy of their own and **Synchronize** brings the changes together |
+| Publish, Publish Settings | **Publish**: writes the chosen sheets and views as one PDF, the 3D model as a web page, and if wanted an IFC file and the project, into a new dated folder under `Published`, with a page that lists them |
+
+Good to know with cloud drives:
+
+- Wait until the drive's program shows the folder as up to date before and after you
+  synchronize. BIMCraft refuses to synchronize while only part of a shared project has arrived.
+- When two people synchronize in the same minute, the drive's program may keep two copies
+  ("conflicted copy", or the name with a computer's name or a number added). BIMCraft finds
+  such copies and tells you; Restore Backup has the earlier states.
+- Sharing the folder with other people is done in the drive's own program or website.
+
+Tried with folders on this computer standing in for a cloud drive; not yet tried with two real
+computers and a real drive between them.
+
+## The Assistant window (your own key)
+
+**Add-Ins, Assistant** opens a conversation with an AI model that works in the open project:
+it answers questions about it, checks it and changes it, with the same tools, rules and record
+as assistants from outside. It is a window of its own: it can stand anywhere on the screen,
+beside BIMCraft or on a second screen, and stays in front unless you untick "Stay in front".
+A change that waits for your yes can be allowed or refused there too. You bring the key (the
+service bills you, not BIMCraft):
+
+| Service | Where the key comes from |
+| --- | --- |
+| Anthropic (Claude) | console.anthropic.com |
+| OpenAI | platform.openai.com |
+| Google (Gemini) | aistudio.google.com |
+| OpenRouter (many makers with one key) | openrouter.ai |
+| On this computer (Ollama) | no key: nothing leaves the computer |
+| Another service that speaks OpenAI's way | its address and, if it wants one, its key |
+
+- No model is made for building design alone. The ones suggested are general models that
+  are good at careful work with tools; what makes them useful here is that they can read and
+  change the project itself. The names of models change every few months: **Refresh** asks
+  the service which ones your key offers.
+- The key goes to the chosen service only. It is never written into a project, the record
+  or a message. By default it is forgotten when BIMCraft closes; if you tick "Keep it for next
+  time" it is kept in BIMCraft's settings folder, on Windows locked to your account by
+  Windows, on macOS and Linux in a file only your account can read. A key in the computer's
+  settings (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`) is
+  used too.
+- What you write, and what the assistant looks up in the project to answer (names, sizes,
+  values, and pictures of views unless you switch those off), goes to that service. The
+  window says so before the first message.
+- It needs the program `curl`, which Windows 10 and 11 and macOS bring along; on Linux
+  install the package `curl`.
+
+Checked with a stand-in service on this computer and by asking the real services without a
+key. A real conversation has been held with Anthropic's service; the other services have not
+been tried with a key yet.
 
 ## Opening Revit files
 
@@ -112,8 +183,9 @@ Known gaps when opening Revit files:
   with itself. Keep such changes in the BIMCraft project, or pass them on as IFC.
 - NWC, SKP, DGN version 8 and the older DWF files: their formats are not published. Save
   those as DWG, DXF, IFC, DGN version 7 or DWFx first.
-- Everything that needs Autodesk's online services: cloud projects and rendering, the online
-  component library, the parameters service and the assistant.
+- What needs Autodesk's own online services: rendering in the cloud, the online component
+  library and the parameters service. Cloud projects and the assistant are replaced by the
+  two sections above, not connected to Autodesk's.
 - TypeScript runs, but its types are not checked. Python runs the usual language without
   its add-on libraries.
 - The rules of a family file that reshape it for each of its sizes: every type shows the one

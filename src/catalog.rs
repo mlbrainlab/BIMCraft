@@ -129,7 +129,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Insert",
         panels: &[SELECT, Panel { name: "Import", btns: &[b("import_dxf", "Import DWG Lines", "Bring the lines of a DWG or DXF drawing into the current view"), b("import_image", "Import Image", "Bring a picture into the current view")] }],
-        more: "Import DWG, DGN, SAT, SKP|Load from Online Library",
+        more: "Import SKP and DGN Version 8|Load from Online Library",
     },
     Tab {
         name: "Annotate",
@@ -175,7 +175,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Collaborate",
         panels: &[SELECT, Panel { name: "Coordinate", btns: &[b("interference", "Interference Check", "Find elements that run into each other"), b("warnings", "Review Warnings", "List problems in the model")] }],
-        more: "Collaborate in Cloud|Publish Settings|Manage Cloud Models",
+        more: "",
     },
     Tab {
         name: "View",
@@ -227,8 +227,8 @@ pub const TABS: &[Tab] = &[
     // Extra tools that come with the original as separate add-ins (seen in its install folder).
     Tab {
         name: "Add-Ins",
-        panels: &[SELECT],
-        more: "Assistant (AI helper)",
+        panels: &[SELECT, Panel { name: "Assistant", btns: &[b("assistant", "Assistant", "Talk with an AI assistant that works in the project with you, using a key of your own")] }],
+        more: "",
     },
     Tab {
         name: "Modify",
@@ -336,6 +336,7 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
         ("Central Project", &[("Show History", "history"), ("Restore Backup", "restore_backup"), ("Repair Central Model", "repair_central"), ("Editing Requests", "edit_requests"), ("Worksharing Monitor", "ws_monitor")]),
         ("Other Projects", &[("Copy/Monitor", "copy_monitor"), ("Coordination Review", "coord_review"), ("Coordination Settings", "coord_settings"), ("Reconcile Hosting", "reconcile")]),
         ("Share", &[("Shared Views", "shared_views"), ("Issues", "issues")]),
+        ("Cloud and Shared Folders", &[("Collaborate in Cloud", "cloud_share"), ("Manage Cloud Models", "cloud_models"), ("Publish", "publish"), ("Publish Settings", "publish_settings")]),
     ]),
     ("View", &[
         ("Graphics", &[("Filters", "filters"), ("Show Hidden Lines", "show_hidden"), ("Remove Hidden Lines", "unshow_hidden"), ("Cut Profile", "cut_profile"), ("Displace Elements", "displace"), ("Extras of This View", "view_extras")]),

@@ -17,7 +17,7 @@ const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-
 /// have to be asked).
 const LINE_MOST: u64 = 4 << 20;
 const WAIT: Duration = Duration::from_secs(15 * 60);
-const GUIDE: &str = "BIMCraft is a building design program. Begin with project_summary. All lengths are millimetres with x to the east and y to the north. Look before you change: check_space shows what is in the way, dry_run shows what a change would do, try_start opens a copy for longer work, render_view shows the result as a picture. Whatever has no tool of its own is done with list_buttons and press_button. A change may have to be allowed by the person, so group what belongs together into one request.";
+pub const GUIDE: &str = "BIMCraft is a building design program. Begin with project_summary. All lengths are millimetres with x to the east and y to the north. Look before you change: check_space shows what is in the way, dry_run shows what a change would do, try_start opens a copy for longer work, render_view shows the result as a picture. Whatever has no tool of its own is done with list_buttons and press_button. A change may have to be allowed by the person, so group what belongs together into one request.";
 
 /// Answers one message; nothing for those that want no answer.
 pub fn reply(m: &Value, ask: &mut dyn FnMut(&str, &Value) -> Result<Answer, String>) -> Option<Value> {

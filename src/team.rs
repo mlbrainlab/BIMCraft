@@ -264,7 +264,7 @@ pub fn merge_docs(base: &Doc, mine: &Doc, theirs: &Doc) -> Result<(Doc, Merged),
 
 // ---------- the shared folder ----------
 
-fn folder(central: &Path) -> PathBuf {
+pub(crate) fn folder(central: &Path) -> PathBuf {
     central.with_file_name(format!("{} team", central.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()))
 }
 fn version(central: &Path, rev: usize) -> PathBuf {
@@ -357,6 +357,11 @@ impl Doc {
         let _l = lock(&central)?;
         let mut t = team_of(&central)?;
         let theirs = read_project(&central).map_err(|e| format!("The central project cannot be read ({}). Repair Central Model can mend it.", e))?;
+        // a cloud drive carries the files one by one: the project may be here before the
+        // team's list is, or the other way round
+        if theirs.kit.rev != t.rev {
+            return Err("The shared folder is not up to date yet: your drive's program is still carrying files. Try again in a moment.".into());
+        }
         let base = if self.kit.rev == t.rev { theirs.clone() } else { read_project(&version(&central, self.kit.rev)).map_err(|_| "The state this copy started from is no longer kept. Join the shared project again and copy your work over.".to_string())? };
         let (mut d, r) = merge_docs(&base, self, &theirs)?;
         d.kit.central = self.kit.central.clone();
@@ -796,7 +801,8 @@ impl App {
                     r.mine.iter().filter_map(|i| self.doc.get(*i)).filter_map(|e| of(e.prop("Workset"))).collect()
                 };
                 self.status = format!("{}: {} element(s) of yours{}, {} from others.", if write { "Synchronized" } else { "Loaded the latest" }, r.mine.len(), if write { "" } else { " kept" }, r.theirs.len());
-                if !r.clashes.is_empty() || !foreign.is_empty() {
+                let odd = crate::cloud::conflict_copies(Path::new(&self.doc.kit.central));
+                if !r.clashes.is_empty() || !foreign.is_empty() || !odd.is_empty() {
                     let mut rep = Report::new("Synchronize: Please Check", &["Finding"]);
                     rep.note(self.status.clone());
                     rep.note(format!("The state before is kept in the history (revision {}).", before));
@@ -805,6 +811,9 @@ impl App {
                     }
                     for f in foreign {
                         rep.row(&[format!("You changed elements of somebody else's workset: {}", f)]);
+                    }
+                    for f in odd {
+                        rep.row(&[format!("The drive's program kept a second copy because two computers wrote at the same moment: {}", f.display())]);
                     }
                     self.show_report(rep);
                 }
@@ -864,7 +873,7 @@ impl App {
             }
         }
     }
-    fn join_team(&mut self, p: &Path) {
+    pub(crate) fn join_team(&mut self, p: &Path) {
         match Doc::join(p, &self.kit.opts.user.clone()) {
             Ok(d) => {
                 self.load_doc(d, None);

@@ -177,10 +177,15 @@ pub struct Opts {
     pub assist: bool,
     pub assist_may: crate::agent::Allow,
     pub assist_ask: crate::agent::Ask,
+    /// shared and cloud-drive folders the person added, and the one in use
+    pub places: Vec<String>,
+    pub place: String,
+    /// the assistant inside the window: its service and model (never a key)
+    pub chat: crate::chat::ChatOpts,
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { user: "User".into(), theme: Default::default(), paper: Default::default(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true, assist: false, assist_may: crate::agent::Allow::All, assist_ask: crate::agent::Ask::Always }
+        Opts { user: "User".into(), theme: Default::default(), paper: Default::default(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true, assist: false, assist_may: crate::agent::Allow::All, assist_ask: crate::agent::Ask::Always, places: vec![], place: String::new(), chat: Default::default() }
     }
 }
 /// The folder the program keeps its own files in.
@@ -241,6 +246,8 @@ pub struct KitState {
     pub dim: crate::follow::DimEdit,
     pub family: crate::family_ui::FamilyState,
     pub assist: crate::assist::AssistState,
+    pub cloud: crate::cloud::CloudState,
+    pub chat: crate::chat::ChatState,
     /// the person has said what to do with the changes: the window may close
     pub leave: bool,
 }
@@ -284,7 +291,7 @@ impl App {
             self.open_families(None);
             return true;
         }
-        self.look_cmd(id, ctx) || self.links_cmd(id) || self.team_cmd(id) || self.extra_cmd(id) || self.act_cmd(id)
+        self.look_cmd(id, ctx) || self.links_cmd(id) || self.team_cmd(id) || self.cloud_cmd(id) || self.chat_cmd(id) || self.extra_cmd(id) || self.act_cmd(id)
     }
     pub fn show_report(&mut self, r: Report) {
         self.status = r.notes.first().cloned().unwrap_or_else(|| r.title.clone());
@@ -1010,7 +1017,7 @@ impl App {
                 }
             }
             _ => {
-                if !(self.look_dialog(ui, which, close) || self.links_dialog(ui, which, close) || self.team_dialog(ui, which, close) || self.extra_dialog(ui, which, close)) {
+                if !(self.look_dialog(ui, which, close) || self.links_dialog(ui, which, close) || self.team_dialog(ui, which, close) || self.cloud_dialog(ui, which, close) || self.extra_dialog(ui, which, close)) {
                     *close = true;
                 }
             }
