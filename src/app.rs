@@ -1649,7 +1649,7 @@ impl App {
     }
 
     // ---------- keyboard ----------
-    fn keys(&mut self, ctx: &egui::Context) {
+    pub(crate) fn keys(&mut self, ctx: &egui::Context) {
         if ctx.wants_keyboard_input() || self.dlg != Dlg::None {
             return;
         }
@@ -1777,6 +1777,7 @@ impl eframe::App for App {
     /// an r for the right button; the pointer then rests where it clicked last.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.take_edges(ctx, raw);
+        self.sys_take(raw);
         if self.shot.is_none() || self.clicks.is_empty() {
             return;
         }
@@ -1828,6 +1829,7 @@ impl eframe::App for App {
         self.team_tick(ctx.input(|i| i.time));
         self.shots(ctx);
         self.keys(ctx);
+        self.sys_run(ctx);
         self.top_bars(ctx);
         self.status_bar(ctx);
         self.left_dock(ctx);
@@ -1844,8 +1846,10 @@ impl eframe::App for App {
         self.dims_follow(ctx);
         self.fix_views();
         self.show_edges(ctx);
+        self.sys_end();
         let v = self.av();
-        let title = format!("BIMCraft - {}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
+        // (a Mac names the program in its menu bar, and the project in the window's title)
+        let title = format!("{}{}{} - {}: {}", if cfg!(target_os = "macos") { "" } else { "BIMCraft - " }, self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;

@@ -985,6 +985,10 @@ its points.
 
 ## Where this rebuild differs
 
+- The original has no version for macOS. On a Mac this program puts its menus in the system's
+  menu bar and uses the system's title bar, the way programs there do; none of that follows
+  the original. Undo, Redo, Cut, Copy, Paste and Select All from that menu bar are passed on
+  as the keys they stand for, to the text box or drawing that has the keyboard.
 - Cloud projects, publishing and the assistant do not use the original maker's online
   service. They work through a cloud-drive or shared folder, and through an AI service the
   person has a key of their own for.

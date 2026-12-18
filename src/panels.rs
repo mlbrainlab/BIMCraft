@@ -248,6 +248,7 @@ pub struct KitState {
     pub assist: crate::assist::AssistState,
     pub cloud: crate::cloud::CloudState,
     pub chat: crate::chat::ChatState,
+    pub sys: crate::sysmenu::SysMenu,
     /// the person has said what to do with the changes: the window may close
     pub leave: bool,
 }

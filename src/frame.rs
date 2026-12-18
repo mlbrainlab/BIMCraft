@@ -1,6 +1,9 @@
 //! The window's own top bar: the quick buttons, the title and the window buttons on one line.
 //! The system draws no title bar; dragging the bar, its double click and the window's edges
 //! do what they do on any other window.
+//!
+//! On macOS the system's own title bar is used, with its title and its three buttons; the
+//! quick buttons are a row under it.
 
 use crate::app::App;
 use crate::ui::{focus, hover, icon, pick, selected, halo};
@@ -12,14 +15,13 @@ const WIDE: f32 = 46.0;
 /// How near the edge the window is taken to resize it, and how far from a corner both sides go.
 const EDGE: f32 = 5.0;
 const CORNER: f32 = 14.0;
-/// macOS keeps its own three buttons, at the left.
+/// macOS keeps its own title bar.
 const MAC: bool = cfg!(target_os = "macos");
-const LEFT: f32 = if MAC { 74.0 } else { 0.0 };
 
-/// The window without the system's title bar.
+/// The window without the system's title bar (macOS: with it).
 pub fn plain(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     if MAC {
-        v.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
+        v
     } else {
         v.with_decorations(false)
     }
@@ -109,15 +111,18 @@ impl App {
         let bar = Rect::from_min_size(ctx.screen_rect().min, egui::vec2(ctx.screen_rect().width(), ui.max_rect().bottom() + 1.0));
         let full = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         // first the bar itself, so that the buttons on it come before it
-        let back = ui.interact(bar, egui::Id::new("title bar"), Sense::click_and_drag());
-        if back.double_clicked() {
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(!full));
-        } else if back.drag_started_by(egui::PointerButton::Primary) {
-            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        // (on macOS the system's title bar above moves the window)
+        if !MAC {
+            let back = ui.interact(bar, egui::Id::new("title bar"), Sense::click_and_drag());
+            if back.double_clicked() {
+                ctx.send_viewport_cmd(ViewportCommand::Maximized(!full));
+            } else if back.drag_started_by(egui::PointerButton::Primary) {
+                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            }
         }
         ui.spacing_mut().item_spacing.x = 2.0;
         if MAC {
-            ui.add_space(LEFT - 6.0);
+            ui.add_space(4.0);
         } else {
             let key = egui::Id::new("bar icon");
             let kept: Option<egui::TextureHandle> = ctx.data(|m| m.get_temp(key));
@@ -149,9 +154,13 @@ impl App {
                 run = Some(id.to_string());
             }
         }
+        if MAC {
+            // (the system's title bar shows the title and the window buttons)
+            return run;
+        }
         // the title: in the middle of the window, or of the room that is left
         let left = ui.min_rect().right() + 14.0;
-        let right = if MAC { bar.right() - 12.0 } else { bar.right() - 3.0 * WIDE - 14.0 };
+        let right = bar.right() - 3.0 * WIDE - 14.0;
         let v = self.av();
         let title = format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
         let ink = pick(0x282828, 0xD9D9D9);
@@ -160,9 +169,7 @@ impl App {
         let g = ui.fonts(|f| f.layout_job(job));
         let x = (bar.center().x - g.size().x * 0.5).min(right - g.size().x).max(left);
         ui.painter().galley(egui::pos2(x, bar.center().y - g.size().y * 0.5), g, ink);
-        if !MAC {
-            self.window_buttons(ui, bar, full);
-        }
+        self.window_buttons(ui, bar, full);
         run
     }
     fn window_buttons(&self, ui: &egui::Ui, bar: Rect, full: bool) {

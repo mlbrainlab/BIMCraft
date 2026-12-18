@@ -68,15 +68,33 @@ jobs:
           xcode-select -p
           xcrun --show-sdk-version
           rustc -V
-      - name: Build the app
-        run: sh build-macos.sh --universal
-      - name: Pack it (keeps the app's signature and permissions)
-        run: ditto -c -k --keepParent dist/BIMCraft.app BIMCraft-macOS.zip
+      - name: Build the app and its disk image
+        run: sh build-macos.sh --universal --dmg
+      - name: Check the disk image (it opens, and the app in it is whole)
+        run: |
+          hdiutil verify dist/BIMCraft-macOS.dmg
+          mkdir -p "$RUNNER_TEMP/image"
+          hdiutil attach dist/BIMCraft-macOS.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict "$RUNNER_TEMP/image/BIMCraft.app"
+          test -x "$RUNNER_TEMP/image/BIMCraft.app/Contents/MacOS/bimcraft"
+          test -L "$RUNNER_TEMP/image/Applications"
+          hdiutil detach "$RUNNER_TEMP/image"
+          cp dist/BIMCraft-macOS.dmg BIMCraft-macOS.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: BIMCraft-macOS
-          path: BIMCraft-macOS.zip
+          path: BIMCraft-macOS.dmg
           if-no-files-found: error
+      # Starts the app on this Mac and asks whether the menu bar at the top of the screen could
+      # be set up. It does not hold up the release: the next step tells how it went.
+      - name: Try the menu bar on this Mac
+        id: menu
+        continue-on-error: true
+        timeout-minutes: 3
+        run: dist/BIMCraft.app/Contents/MacOS/bimcraft --menu-check
+      - name: The menu bar was set up on this Mac
+        if: ${{ steps.menu.outcome == 'success' }}
+        run: echo "yes"
 
   linux:
     name: Linux (64-bit Intel and AMD)
@@ -141,23 +159,22 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'EOF'
-          Choose the file for your computer below and unpack it; nothing has to be installed.
+          Choose the file for your computer below; nothing has to be installed.
 
-          - **Windows (64-bit):** `BIMCraft-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
-          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.zip`, then start BIMCraft. It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy & Security.
-          - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** `BIMCraft-Linux-x86_64.tar.gz`, then start `bimcraft`.
+          - **Windows (64-bit):** unpack `BIMCraft-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
+          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy & Security.
+          - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** unpack `BIMCraft-Linux-x86_64.tar.gz`, then start `bimcraft`.
 
           New in this version:
 
-          - Cloud and shared folders: projects are opened from, kept in, shared and published to the folder of OneDrive, Google Drive, Dropbox, iCloud Drive, Box or Nextcloud, or any folder you add.
-          - Cloud Models, Collaborate in Cloud, Publish and Publish Settings work through such a folder. BIMCraft signs in nowhere; the drive's own program carries the files. Tried with folders on one computer so far, not yet with a real drive between two computers.
-          - An Assistant window (Add-Ins tab) that works in the project with an AI model, using a key of your own (Anthropic, OpenAI, Google, OpenRouter) or a model on your computer. It is a window of its own that can stand anywhere on the screen. The key goes to the chosen service only. On Linux it needs the program curl.
-          - The mouse wheel slides a ribbon that is wider than the window.
-          - Building no longer fails while BIMCraft is open.
+          - On a Mac, the menus are in the system's menu bar at the top of the screen: BIMCraft, File, Edit, View, Tools, Window and Help, with the usual Command keys. Every button of the ribbon is in the Tools menu, so the search box of Help finds it.
+          - On a Mac, the window has the system's own title bar.
+          - The Mac version comes as a disk image (DMG): open it and drag BIMCraft onto Applications.
+          - The Mac changes were built and checked by machine only; nobody has used them on a real Mac yet.
 
           The README lists what is still missing.
           EOF
-          gh release create "$version" BIMCraft-Windows.zip BIMCraft-macOS.zip BIMCraft-Linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
+          gh release create "$version" BIMCraft-Windows.zip BIMCraft-macOS.dmg BIMCraft-Linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
 
   # Writes how each part went to the branch "build-report", with the end of the log of what failed.
   report:

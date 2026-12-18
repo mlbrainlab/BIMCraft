@@ -1,9 +1,21 @@
 #!/bin/sh
 # Builds BIMCraft on a Mac and wraps it as BIMCraft.app (double-click to start).
 # Run from this folder:  sh build-macos.sh
+#   --universal   one program for both kinds of Mac (Apple silicon and Intel)
+#   --dmg         also a disk image, dist/BIMCraft-macOS.dmg: open it, drag BIMCraft onto Applications
 # Needs Apple's command line tools (xcode-select --install) and Rust (https://rustup.rs).
 set -e
 cd "$(dirname "$0")"
+
+UNIVERSAL=no
+DMG=no
+for option in "$@"; do
+    case "$option" in
+        --universal) UNIVERSAL=yes ;;
+        --dmg) DMG=yes ;;
+        *) echo "Unknown option: $option (there are --universal and --dmg)"; exit 1 ;;
+    esac
+done
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "Rust is not installed. Install it from https://rustup.rs and run this again."
@@ -14,7 +26,7 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
-if [ "$1" = "--universal" ]; then
+if [ "$UNIVERSAL" = yes ]; then
     # one program for both kinds of Mac (Apple silicon and Intel)
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
     cargo build --release --locked --target aarch64-apple-darwin
@@ -55,3 +67,26 @@ EOF
 # a signature without a name: Apple silicon does not start a program that has none at all
 codesign --force --sign - "$APP"
 echo "Done: $(pwd)/$APP"
+
+if [ "$DMG" = yes ]; then
+    # A disk image with the app and a way to the Applications folder beside it.
+    IMAGE="dist/BIMCraft-macOS.dmg"
+    STAGE="dist/dmg"
+    rm -rf "$STAGE" "$IMAGE"
+    mkdir -p "$STAGE"
+    # (ditto keeps the app's signature and permissions)
+    ditto "$APP" "$STAGE/BIMCraft.app"
+    ln -s /Applications "$STAGE/Applications"
+    # the system's disk tool sometimes answers "resource busy" at first
+    tries=0
+    until hdiutil create -volname "BIMCraft" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$IMAGE"; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 5 ]; then
+            echo "The disk image could not be made."
+            exit 1
+        fi
+        sleep 5
+    done
+    rm -rf "$STAGE"
+    echo "Done: $(pwd)/$IMAGE"
+fi

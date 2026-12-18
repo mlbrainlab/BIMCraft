@@ -540,7 +540,7 @@ pub struct ChatState {
     at: Option<egui::Pos2>,
     icon: Option<Arc<egui::IconData>>,
     /// it is a window of its own (not drawn inside BIMCraft's)
-    own: bool,
+    pub(crate) own: bool,
 }
 impl App {
     pub fn chat_cmd(&mut self, id: &str) -> bool {
@@ -682,6 +682,11 @@ impl App {
                     return;
                 }
                 self.kit.chat.own = true;
+                // Undo, Copy, Paste ... chosen in the system's menu bar while this window has the keyboard
+                if !self.kit.sys.wait.is_empty() && ctx.input(|i| i.viewport().focused) == Some(true) {
+                    let typed = std::mem::take(&mut self.kit.sys.wait);
+                    ctx.input_mut(|i| i.events.extend(typed));
+                }
                 egui::CentralPanel::default().show(ctx, |ui| self.chat_body(ui));
                 if ctx.input(|i| i.viewport().close_requested()) {
                     open = false;

@@ -41,6 +41,7 @@ mod sched;
 mod sched_ui;
 mod script;
 mod steps;
+mod sysmenu;
 mod team;
 mod views;
 mod app;
@@ -132,6 +133,8 @@ fn main() -> eframe::Result<()> {
         .collect();
     // optional, for pictures only: `--wheel -300` turns the mouse wheel that far where the last click was
     let wheel: f32 = after("--wheel").and_then(|w| w.parse().ok()).unwrap_or(0.0);
+    // `--menu-check`: start, say whether the system's menu bar could be set up (macOS), and leave
+    let menu_check = args.iter().any(|a| a == "--menu-check");
     // optional: `--theme system|light|dark` for this one time; the kept choice stays
     let theme = after("--theme").and_then(|t| ui::Look::ALL.iter().find(|l| l.2.strip_prefix("theme_") == Some(t.as_str())).map(|l| l.0));
 
@@ -175,6 +178,11 @@ fn main() -> eframe::Result<()> {
             }
             a.start_zoom = zoom;
             a.kit.assist.now = assist;
+            // the menu bar at the top of the screen, where the system has one (not for pictures)
+            if a.shot.is_none() {
+                a.kit.sys.start(&cc.egui_ctx);
+            }
+            a.kit.sys.check = menu_check;
             if let Some(v) = start_view {
                 a.show_view_named(&v);
             }

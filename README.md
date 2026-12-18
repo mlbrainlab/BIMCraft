@@ -202,7 +202,7 @@ You need [Rust](https://rustup.rs).
 | System | Command | Result |
 | --- | --- | --- |
 | Windows | `cargo build --release` | `target/release/bimcraft.exe` |
-| macOS | `sh build-macos.sh` | `dist/BIMCraft.app` |
+| macOS | `sh build-macos.sh` (with `--dmg` also a disk image) | `dist/BIMCraft.app`, `dist/BIMCraft-macOS.dmg` |
 | Ubuntu | `sh build-ubuntu.sh` | `target/release/bimcraft` |
 
 GitHub builds all three versions: open **Actions**, then **Build for Windows, macOS and
@@ -212,9 +212,15 @@ publishes them together under **Releases**, once for each version number in `Car
 (up to 0.3.0 only the Windows version), and writes how the build went to the branch
 `build-report`.
 
-- The macOS app works on Apple silicon and Intel Macs. It is not signed by a registered
-  developer, so macOS blocks it the first time; allow it in System Settings, Privacy &
-  Security.
+- The macOS app works on Apple silicon and Intel Macs. It comes as a disk image
+  (`BIMCraft-macOS.dmg`): open it and drag BIMCraft onto Applications. It is not signed by
+  a registered developer, so macOS blocks it the first time; allow it in System Settings,
+  Privacy & Security.
+- On a Mac the menus are in the system's menu bar at the top of the screen (BIMCraft, File,
+  Edit, View, Tools, Window, Help) with the usual Command keys, and the window has the
+  system's own title bar. The Tools menu holds every button of the ribbon, so the search box
+  of the Help menu finds them. The File button inside the window is left out there. This
+  was built and checked by machine only and has not been used on a real Mac yet.
 - The Windows program is not signed either, so Windows may warn the first time.
 - The Linux program is built on Ubuntu 22.04 and needs that version or a newer one.
 

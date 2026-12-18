@@ -1265,7 +1265,8 @@ impl App {
                     w.hovered.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
                     w.active.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
                     w.open.weak_bg_fill = pick(0x1F75CC, 0x4A8BAD);
-                    ui.menu_button(RichText::new("File").color(Color32::WHITE).strong(), |ui| {
+                    // (where the system shows the menus in its own bar, File is there)
+                    if !self.kit.sys.on { ui.menu_button(RichText::new("File").color(Color32::WHITE).strong(), |ui| {
                         roomy(ui);
                         mi(ui, &mut run, "New (millimetres)", "new");
                         mi(ui, &mut run, "New (feet and inches)", "new_imperial");
@@ -1349,7 +1350,7 @@ impl App {
                         mi(ui, &mut run, "Keyboard Shortcuts", "shortcuts");
                         mi(ui, &mut run, "About", "about");
                         mi(ui, &mut run, "Exit", "exit");
-                    });
+                    }); }
                 });
                 for (i, t) in TABS.iter().enumerate() {
                     if i == modify_tab && !ctx_name.is_empty() {
