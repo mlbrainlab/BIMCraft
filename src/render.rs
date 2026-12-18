@@ -59,6 +59,8 @@ pub struct Face {
     pub pts: Vec<V3>,
     pub color: [u8; 3],
     pub alpha: u8,
+    /// the short number of its own material's name (`pattern::key`; 0: that of the element)
+    pub mat: u32,
     /// The outline segments to draw; `None` means every side of the face.
     pub edges: Option<Vec<(V3, V3)>>,
 }
@@ -100,7 +102,7 @@ pub fn solid_faces(s: &Solid, out: &mut Vec<Face>) {
     if m < 3 || s.z1 - s.z0 < 1e-9 {
         return;
     }
-    let f = |pts: Vec<V3>| Face { id: s.id, pts, color: s.color, alpha: s.alpha, edges: None };
+    let f = |pts: Vec<V3>| Face { mat: 0, id: s.id, pts, color: s.color, alpha: s.alpha, edges: None };
     out.push(f(p.iter().map(|q| [q.x, q.y, s.z1]).collect()));
     out.push(f(p.iter().rev().map(|q| [q.x, q.y, s.z0]).collect()));
     for i in 0..m {
@@ -129,7 +131,7 @@ fn wall_box_faces(id: Id, color: [u8; 3], a: P2, d: P2, n: P2, hw: f64, b: &Wall
     let clip = |r: Option<(f64, f64)>| r.map(|(lo, hi)| (lo.max(b.za), hi.min(b.zb))).filter(|(lo, hi)| hi - lo > 1e-6);
     let (lv, rv) = (clip(b.left), clip(b.right));
     let mut push = |pts: Vec<V3>, edges: Vec<(V3, V3)>| {
-        let mut f = Face { id, pts, color, alpha: 255, edges: Some(edges) };
+        let mut f = Face { mat: 0, id, pts, color, alpha: 255, edges: Some(edges) };
         if dot3(f.normal(), sub3(f.centroid(), centre)) < 0.0 {
             f.pts.reverse();
         }
@@ -181,7 +183,7 @@ pub fn hexa(id: Id, color: [u8; 3], top: [V3; 4], bot: [V3; 4], out: &mut Vec<Fa
         quads.push(vec![bot[i], bot[j], top[j], top[i]]);
     }
     for q in quads {
-        let mut f = Face { id, pts: q, color, alpha: 255, edges: None };
+        let mut f = Face { mat: 0, id, pts: q, color, alpha: 255, edges: None };
         if dot3(f.normal(), sub3(f.centroid(), c)) < 0.0 {
             f.pts.reverse();
         }
@@ -195,6 +197,15 @@ pub fn elem_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
 }
 /// The same before anything is cut out of it or painted.
 pub fn shape_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
+    let (solids, faces) = upright_geometry(doc, e);
+    // a leaning wall, and what it carries, tips over (a true shape from a file leans already)
+    match doc.lean(e).filter(|_| e.shape.is_none()) {
+        Some((by, base)) => (vec![], crate::lean::tipped(by, base, &solids, faces)),
+        None => (solids, faces),
+    }
+}
+/// The same standing upright, whatever its wall's lean.
+pub fn upright_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     if doc.in_parts(e) {
         return (vec![], vec![]);
     }
@@ -203,6 +214,9 @@ pub fn shape_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
         solids.iter().for_each(|s| solid_faces(s, &mut faces));
         (solids, faces)
     };
+    if let Some(shape) = crate::rails::shape(doc, e) {
+        return shape;
+    }
     if let Some(solids) = crate::steps::curtain_shape(doc, e) {
         return faced(solids);
     }
@@ -230,7 +244,7 @@ pub fn shape_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     match placed {
         Some(placed) => {
             let col = if e.kind == Kind::Window { [236, 234, 228] } else { doc.color_of(e) };
-            let shaped = placed.into_iter().map(|(pts, edges, glass, paint)| Face { id: e.id, pts, color: if glass { GLASS } else { paint.unwrap_or(col) }, alpha: if glass { 110 } else { 255 }, edges }).collect();
+            let shaped = placed.into_iter().map(|(pts, edges, glass, paint, mat)| Face { mat, id: e.id, pts, color: if glass { GLASS } else { paint.unwrap_or(col) }, alpha: if glass { 110 } else { 255 }, edges }).collect();
             (solids, shaped)
         }
         _ => (solids, faces),
@@ -266,10 +280,10 @@ fn shape_above(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
     }
     let own = c.doc.color_of(e);
     let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>, [u8; 4])> = vec![];
-    for (pts, edges, _, paint) in placed {
+    for (pts, edges, _, paint, _) in placed {
         let col = paint.unwrap_or(own);
         let fill = if shaded { [col[0], col[1], col[2], 255] } else { [255, 255, 255, 255] };
-        let f = Face { id: e.id, pts, color: col, alpha: 255, edges: None };
+        let f = Face { mat: 0, id: e.id, pts, color: col, alpha: 255, edges: None };
         if f.normal()[2] < 0.2 {
             continue;
         }
@@ -412,14 +426,14 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
                 add(e.pts.clone(), z0, z1, col, 255);
             } else {
                 let base = ccw(e.pts.clone());
-                faces.push(Face { id: e.id, pts: base.iter().rev().map(|q| [q.x, q.y, z0]).collect(), color: col, alpha: 255, edges: None });
+                faces.push(Face { mat: 0, id: e.id, pts: base.iter().rev().map(|q| [q.x, q.y, z0]).collect(), color: col, alpha: 255, edges: None });
                 let m = base.len();
                 for i in 0..m {
                     let (a, b) = (base[i], base[(i + 1) % m]);
-                    faces.push(Face { id: e.id, pts: vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], color: col, alpha: 255, edges: None });
+                    faces.push(Face { mat: 0, id: e.id, pts: vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], color: col, alpha: 255, edges: None });
                 }
                 for part in parts {
-                    faces.push(Face { id: e.id, pts: part.pts.iter().map(|(q, h)| [q.x, q.y, z1 + h]).collect(), color: col, alpha: 255, edges: None });
+                    faces.push(Face { mat: 0, id: e.id, pts: part.pts.iter().map(|(q, h)| [q.x, q.y, z1 + h]).collect(), color: col, alpha: 255, edges: None });
                 }
             }
         }
@@ -440,10 +454,14 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
             let c = doc.stair_calc(e);
             // (a straight stair is solid down to the floor; one that turns can be walked under)
             let turns = e.pts.len() > 2;
-            for t in doc.stair_plan(e).treads {
+            let plan = doc.stair_plan(e);
+            for t in plan.treads {
                 let top = z0 + t.step as f64 * c.riser;
                 let low = if turns { (top - c.riser - mm(crate::stairs::UNDER)).max(z0) } else { z0 };
                 add(t.poly, low, top, col, 255);
+            }
+            if let Some((p, r)) = plan.post {
+                add(crate::kit::round_pts(p, r, 16), z0, z1 + mm(1000.0), col, 255);
             }
         }
         Ramp | Brace if e.pts.len() >= 2 => {
@@ -785,6 +803,8 @@ fn wall_rect(a: P2, b: P2, hw: f64, ea: f64, eb: f64) -> Vec<P2> {
 
 /// Top of a plan's view range above its level: 7 ft 6 in (estimated: the usual default).
 const PLAN_TOP: f64 = 7.5;
+/// How high above its level a plan cuts what leans (mm): the original's usual cut plane.
+const PLAN_CUT: f64 = 1200.0;
 
 fn plan(c: &mut Ctx, hide: &Hide) {
     use Kind::*;
@@ -820,10 +840,26 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         }
     }
     let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.faint() && on_level(e) && visible(v, hide, e) && !doc.in_parts(e)).collect();
+    // a leaning wall shows where the plan's cut meets it
+    let cut = doc.elev(v.level) + mm(PLAN_CUT);
+    let tipped: Vec<Element> = es
+        .iter()
+        .filter(|e| matches!(e.kind, Wall | CurtainWall) && e.shape.is_none())
+        .filter_map(|e| {
+            let by = doc.lean_at(e, cut);
+            (by.len() > 1e-9).then(|| {
+                let mut t = (*e).clone();
+                t.pts.iter_mut().for_each(|p| *p = *p + by);
+                t
+            })
+        })
+        .collect();
+    let es: Vec<&Element> = if tipped.is_empty() { es } else { es.into_iter().map(|e| tipped.iter().find(|t| t.id == e.id).unwrap_or(e)).collect() };
     let tint = |k: Kind, a: u8| -> Option<[u8; 4]> {
         let col = k.color();
         Some([col[0], col[1], col[2], a])
     };
+    let mut looks = crate::pattern::Looks::new(doc, v.scale);
     // ground and slabs first
     for e in es.iter().filter(|e| matches!(e.kind, Topo | Floor) && e.pts.len() >= 3 && !ceiling) {
         if crate::views::plan_ground(c, e, shaded) {
@@ -831,6 +867,9 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         }
         let fill = if shaded { tint(e.kind, 255) } else { None };
         c.push(e.id, Shape::Poly(e.pts.clone()), 1, if e.kind == Topo { [90, 130, 70] } else { BLACK }, fill, e.kind == Topo);
+        if e.kind == Floor && !wire {
+            looks.from_above(e, &e.pts, &mut c.out);
+        }
     }
     for e in es.iter().filter(|e| e.kind == Ceiling && e.pts.len() >= 3 && ceiling) {
         c.poly(e.id, e.pts.clone(), 2, if shaded { tint(Ceiling, 255) } else { None });
@@ -893,6 +932,9 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     c.out.extend(fills);
     if v.detail >= 1 {
+        for w in walls.iter().filter(|w| !wire && v.kit.profiles.iter().all(|p| p.0 != w.id)) {
+            looks.cut(w, &bar(w.pts[0], w.pts[1], w.w), &mut c.out);
+        }
         for w in &walls {
             if w.w > mm(140.0) {
                 let (a, b) = (w.pts[0], w.pts[1]);
@@ -922,6 +964,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     // doors and windows cut the wall
     for e in es.iter().filter(|e| matches!(e.kind, Door | Window)) {
         let Some((cp, d, n, hw)) = doc.hosted_frame(e) else { continue };
+        let cp = cp + doc.lean_at(e, cut);
         let half = e.w * 0.5;
         let g = hw + delta * 2.0;
         c.push(e.id, Shape::Poly(vec![cp - d * half - n * g, cp + d * half - n * g, cp + d * half + n * g, cp - d * half + n * g]), 0, BLACK, Some([255, 255, 255, 255]), false);
@@ -996,6 +1039,9 @@ fn plan(c: &mut Ctx, hide: &Hide) {
                     let plan = doc.stair_plan(e);
                     for t in &plan.treads {
                         c.poly(id, t.poly.clone(), 2, if shaded { tint(Stair, 255) } else { None });
+                    }
+                    if let Some((p, r)) = plan.post {
+                        c.push(id, Shape::Circle(p, r), 3, BLACK, Some([255, 255, 255, 255]), false);
                     }
                     plan.path
                 } else {
@@ -1096,9 +1142,14 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         if v.hidden_elems.contains(&g.id) && !hide.reveal {
             continue;
         }
-        let d = (g.b - g.a).norm();
+        let path = g.path();
+        let d = (path[path.len() - 1] - path[path.len() - 2]).norm();
         let r = 4.0 * pm;
-        c.cline(g.id, g.a, g.b, 1, [70, 70, 80], true);
+        if path.len() > 2 {
+            c.push(g.id, Shape::Open(path), 1, [70, 70, 80], None, true);
+        } else {
+            c.cline(g.id, g.a, g.b, 1, [70, 70, 80], true);
+        }
         let cen = g.b + d * r;
         c.push(g.id, Shape::Circle(cen, r), 1, [70, 70, 80], Some([255, 255, 255, 255]), false);
         c.text(g.id, cen, &g.name, 3.0, true, 0.0);
@@ -1369,6 +1420,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     }
     let mut faces: Vec<Face> = vec![];
     let mut cuts: Vec<Prim> = vec![];
+    let mut cut_looks = crate::pattern::Looks::new(doc, v.scale);
     let mut dashed: HashSet<Id> = HashSet::new();
     // ducts and pipes that say what they carry keep that colour for their outlines
     let mut tinted: HashSet<Id> = HashSet::new();
@@ -1426,21 +1478,34 @@ fn projected(c: &mut Ctx, hide: &Hide) {
                 dep > -1e-6 && dep < far && q.dot(rd) > ua - 1e-6 && q.dot(rd) < ub + 1e-6
             };
             faces.extend(fs.into_iter().filter(|fc| fc.pts.iter().any(keep)));
-            for s in &solids {
-                let m = s.poly.len();
-                let mut us = vec![];
-                for i in 0..m {
-                    let (p, q) = (s.poly[i], s.poly[(i + 1) % m]);
-                    let (dp, dq) = ((p - a).dot(fd), (q - a).dot(fd));
-                    if (dp > 0.0) != (dq > 0.0) {
-                        us.push(p.lerp(q, dp / (dp - dq)).dot(rd));
+            // (a leaning wall is cut as its upright pieces, each tipped over: its bottom
+            // edge and its top edge are cut where they stand)
+            let lean = doc.lean(e).filter(|_| solids.is_empty() && e.shape.is_none());
+            let upright = if lean.is_some() { crate::kit::finish(doc, e, upright_geometry(doc, e)).0 } else { vec![] };
+            for s in solids.iter().chain(&upright) {
+                let tip = |z: f64| lean.map(|(k, base)| k * (z - base)).unwrap_or(p2(0.0, 0.0));
+                let cross = |by: P2| -> Option<(f64, f64)> {
+                    let m = s.poly.len();
+                    let mut us = vec![];
+                    for i in 0..m {
+                        let (p, q) = (s.poly[i] + by, s.poly[(i + 1) % m] + by);
+                        let (dp, dq) = ((p - a).dot(fd), (q - a).dot(fd));
+                        if (dp > 0.0) != (dq > 0.0) {
+                            us.push(p.lerp(q, dp / (dp - dq)).dot(rd));
+                        }
                     }
-                }
-                if us.len() >= 2 {
+                    if us.len() < 2 {
+                        return None;
+                    }
                     let lo = us.iter().cloned().fold(f64::MAX, f64::min).max(ua);
                     let hi = us.iter().cloned().fold(f64::MIN, f64::max).min(ub);
-                    if hi - lo > 1e-6 {
-                        cuts.push(Prim { id: s.id, shape: Shape::Poly(vec![p2(lo, s.z0), p2(hi, s.z0), p2(hi, s.z1), p2(lo, s.z1)]), pen: 5, color: BLACK, fill: Some([205, 205, 205, s.alpha]), dash: false });
+                    (hi - lo > 1e-6).then_some((lo, hi))
+                };
+                if let (Some((l0, h0)), Some((l1, h1))) = (cross(tip(s.z0)), cross(tip(s.z1))) {
+                    let area = vec![p2(l0, s.z0), p2(h0, s.z0), p2(h1, s.z1), p2(l1, s.z1)];
+                    cuts.push(Prim { id: s.id, shape: Shape::Poly(area.clone()), pen: 5, color: BLACK, fill: Some([205, 205, 205, s.alpha]), dash: false });
+                    if s.alpha > 250 && v.detail > 0 {
+                        cut_looks.cut(e, &area, &mut cuts);
                     }
                 }
             }
@@ -1454,7 +1519,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         let (lo, hi) = model_bbox(doc);
         let l = if doc.kit.plane.0 == 0 { doc.levels.first().map(|l| l.id).unwrap_or(0) } else { doc.kit.plane.0 };
         let z = doc.elev(l) + doc.kit.plane.1;
-        faces.push(Face { id: 0, pts: vec![[lo.x - 3.0, lo.y - 3.0, z], [hi.x + 3.0, lo.y - 3.0, z], [hi.x + 3.0, hi.y + 3.0, z], [lo.x - 3.0, hi.y + 3.0, z]], color: [120, 190, 255], alpha: 90, edges: None });
+        faces.push(Face { mat: 0, id: 0, pts: vec![[lo.x - 3.0, lo.y - 3.0, z], [hi.x + 3.0, lo.y - 3.0, z], [hi.x + 3.0, hi.y + 3.0, z], [lo.x - 3.0, hi.y + 3.0, z]], color: [120, 190, 255], alpha: 90, edges: None });
     }
     let to_light = norm3([r[0] * -0.45 + u[0] * 0.75 - f[0] * 0.5, r[1] * -0.45 + u[1] * 0.75 - f[1] * 0.5, r[2] * -0.45 + u[2] * 0.75 - f[2] * 0.5]);
     let mut items: Vec<(f64, Vec<Prim>)> = vec![];
@@ -1469,6 +1534,8 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     }
     let mut pieces: BTreeMap<Id, Vec<(usize, Vec<V3>)>> = BTreeMap::new();
     let mut every: Vec<Vec<V3>> = vec![];
+    let mut looks = crate::pattern::Looks::new(doc, v.scale);
+    let at: HashMap<Id, &Element> = doc.elems.iter().map(|e| (e.id, e)).collect();
     for fc in faces {
         let n = fc.normal();
         if v.style != 0 && fc.alpha == 255 && dot3(n, f) > -1e-6 {
@@ -1490,6 +1557,11 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         let pen = if three_d { 1 } else { 2 };
         let dash = dashed.contains(&fc.id);
         let ink = if tinted.contains(&fc.id) { fc.color } else { [40, 40, 40] };
+        let mut lined = |piece: &[V3], prims: &mut Vec<Prim>| {
+            let Some(e) = at.get(&fc.id).filter(|_| v.style != 0) else { return };
+            let (lines, ink, mark) = looks.on_face(e, &fc, piece);
+            prims.extend(lines.iter().map(|(a, b)| Prim { id: fc.id, shape: Shape::Line(proj(a), proj(b)), pen: 1, color: ink, fill: mark, dash: false }));
+        };
         // Long faces are cut into shorter strips so that sorting back-to-front works; each
         // strip carries the outline segments that belong to it.
         let strips: Vec<(Vec<V3>, Vec<(V3, V3)>)> = match &fc.edges {
@@ -1501,7 +1573,9 @@ fn projected(c: &mut Ctx, hide: &Hide) {
                 pieces.entry(*with).or_default().push((items.len(), fc.pts.clone()));
             }
             every.push(fc.pts.clone());
-            items.push((dot3(fc.centroid(), f), vec![Prim { id: fc.id, shape: Shape::Poly(pts), pen, color: ink, fill, dash }]));
+            let mut prims = vec![Prim { id: fc.id, shape: Shape::Poly(pts), pen, color: ink, fill, dash }];
+            lined(&fc.pts, &mut prims);
+            items.push((dot3(fc.centroid(), f), prims));
             continue;
         }
         for (sp, edges) in strips {
@@ -1512,6 +1586,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
             let m = sp.len().max(1) as f64;
             let cen = sp.iter().fold([0.0; 3], |s, p| [s[0] + p[0] / m, s[1] + p[1] / m, s[2] + p[2] / m]);
             let mut prims = vec![Prim { id: fc.id, shape: Shape::Poly(sp.iter().map(proj).collect()), pen: 0, color: ink, fill, dash: false }];
+            lined(&sp, &mut prims);
             for (a, b) in edges {
                 let (a, b) = (proj(&a), proj(&b));
                 if a.dist(b) > 1e-7 {
@@ -1585,7 +1660,8 @@ fn projected(c: &mut Ctx, hide: &Hide) {
     let top = doc.levels.iter().map(|l| l.elev).fold(0.0, f64::max) + 10.0;
     let bottom = doc.levels.iter().map(|l| l.elev).fold(0.0, f64::min) - 4.0;
     for g in &doc.grids {
-        if ((g.b - g.a).norm().dot(fd)).abs() > 0.99 {
+        // (a curved grid line has no one place in a drawing seen from the side)
+        if g.mid.is_none() && ((g.b - g.a).norm().dot(fd)).abs() > 0.99 {
             let x = g.a.dot(rd);
             let rr = 4.0 * pm;
             c.cline(g.id, p2(x, bottom), p2(x, top), 1, [70, 70, 80], true);

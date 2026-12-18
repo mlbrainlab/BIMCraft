@@ -161,8 +161,30 @@ pub enum Place {
     Fineness(i32),
     /// the display style of a drawing, by the original's number
     Style(i32),
-    /// a placed thing moved and turned about the upright: x, y and direction before and after
-    Moved([f64; 3], [f64; 3]),
+    /// a placed thing moved and turned about the upright: x, y and direction before and
+    /// after, and the number of the floor it stands on and stays on (-1: it stands by itself)
+    Moved([f64; 3], [f64; 3], i64),
+}
+
+/// Things that stand on a floor can move in the copy as long as they stay on that floor: a
+/// level one, with the thing's new place inside its outline and outside its openings. The
+/// floor's number is written into their change; without it the move is turned down.
+pub fn on_floors(changes: &mut [Change], file: &Doc, parts: &crate::rvt_parts::Parts) {
+    let hosts: HashMap<i64, i64> = parts.instance_ids.iter().copied().zip(parts.instances.iter().map(|i| i.host_id)).filter(|x| x.1 > 0).collect();
+    for c in changes.iter_mut() {
+        let Some(host) = hosts.get(&c.id).copied() else { continue };
+        let Some(Place::Moved(_, to, on)) = c.places.first_mut() else { continue };
+        let at = crate::geom::p2(to[0], to[1]);
+        let level = |e: &Element| {
+            // (a floor with a true shape: every face that looks up is level)
+            let tops_level = file.shape_faces(e).is_none_or(|faces| faces.iter().map(|f| crate::render::Face { mat: 0, id: 0, pts: f.0.clone(), color: [0; 3], alpha: 255, edges: None }.normal()).all(|n| n[2] < 0.5 || n[2] > 0.999_999));
+            e.slope.abs() < 1e-9 && e.p3.is_empty() && tops_level
+        };
+        let stays = file.elems.iter().any(|e| e.file_id == host && e.kind == Kind::Floor && !e.linked && e.pts.len() >= 3 && level(e) && crate::geom::pt_in_poly(at, &e.pts) && !file.cuts_of(e).iter().any(|cut| crate::geom::pt_in_poly(at, &cut.0)));
+        if stays {
+            *on = host;
+        }
+    }
 }
 
 /// One change of words: the element's number in the file, where they stand, what they were
@@ -225,7 +247,7 @@ fn change_record(layout: &Layout, class: u16, data: &[u8], c: &Change) -> Result
         Some(Place::Scale(s)) => return rvt_place::view_scale(layout, &record, *s),
         Some(Place::Fineness(n)) => return rvt_place::view_fineness(layout, &record, *n),
         Some(Place::Style(n)) => return rvt_place::view_style(layout, &record, *n),
-        Some(Place::Moved(from, to)) => return rvt_place::thing_moved(layout, &record, *from, *to),
+        Some(Place::Moved(from, to, on)) => return rvt_place::thing_moved(layout, &record, *from, *to, *on),
         _ => {}
     }
     if !writable(&c.to) {
@@ -419,7 +441,7 @@ pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Ch
         match now.grids.iter().find(|b| b.file_id == a.file_id && a.file_id != 0) {
             Some(b) => {
                 add(a.file_id, vec![Place::Own("m_text")], &a.name, &b.name, format!("grid \"{}\"", b.name));
-                lose("grids moved", (spot(a.a) != spot(b.a) || spot(a.b) != spot(b.b)) as usize);
+                lose("grids moved", (spot(a.a) != spot(b.a) || spot(a.b) != spot(b.b) || a.mid.map(spot) != b.mid.map(spot)) as usize);
             }
             None => lose("grids taken away", 1),
         }
@@ -538,7 +560,7 @@ pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Ch
                     other.push(put(*id, Place::NoteBy(q.x - p.x, q.y - p.y), "", "", format!("note \"{words}\" moved")));
                 } else {
                     let mark = if y.mark.is_empty() { String::new() } else { format!(" {}", y.mark) };
-                    other.push(put(*id, Place::Moved([p.x, p.y, x.rot], [q.x, q.y, y.rot]), "", "", format!("{}{mark} moved ({})", x.kind.label().to_lowercase(), y.ty)));
+                    other.push(put(*id, Place::Moved([p.x, p.y, x.rot], [q.x, q.y, y.rot], -1), "", "", format!("{}{mark} moved ({})", x.kind.label().to_lowercase(), y.ty)));
                 }
             }
         } else {
@@ -644,6 +666,7 @@ pub fn save_copy(source: &std::path::Path, now: &Doc, to: &std::path::Path) -> R
     if changes.len() < before {
         lost.push(format!("moved things that carry other things: {}", before - changes.len()));
     }
+    on_floors(&mut changes, &file, &extras.parts);
     for c in changes.iter_mut().filter(|c| c.id == PROJECT) {
         c.id = extras.sheets.project_id;
     }
@@ -1691,8 +1714,10 @@ mod tests {
                     moved += 1;
                 }
             }
-            let (all, lost) = find_changes(&same, &d, &extras.sheets.project);
-            println!("{file}: {words} notes with other words, {moved_notes} moved, {views} drawings, {moved} things; {} changes, {lost:?}", all.len());
+            let (mut all, lost) = find_changes(&same, &d, &extras.sheets.project);
+            on_floors(&mut all, &same, &extras.parts);
+            let on_floor = all.iter().filter(|c| matches!(c.places[0], Place::Moved(_, _, on) if on > 0)).count();
+            println!("{file}: {words} notes with other words, {moved_notes} moved, {views} drawings, {moved} things ({on_floor} staying on their floor); {} changes, {lost:?}", all.len());
             let bytes = std::fs::read(&source).unwrap();
             let (copy, done) = changed_copy(&bytes, &all).unwrap();
             check_copy(&bytes, &copy, &all).unwrap();
@@ -1738,6 +1763,11 @@ mod tests {
             assert!(good("Note") * 10 >= words * 9, "{why:?}");
             assert!(good("Scale") > 0 && good("Fineness") > 0 && good("Style") > 0);
             assert!(!things || good("Moved") > 100);
+            // things that stand on a floor and stay on it are written too; those that would
+            // leave it are turned down
+            let floor_ok = all.iter().zip(&done).filter(|(c, r)| r.is_ok() && matches!(c.places[0], Place::Moved(_, _, on) if on > 0)).count();
+            assert!(!things || on_floor == 0 || floor_ok > 0, "{on_floor} {floor_ok}");
+            println!("   on a floor: {on_floor} allowed, {floor_ok} written");
         }
     }
 

@@ -32,7 +32,7 @@ fn unit(a: V3) -> V3 {
 }
 pub fn to_shape(f: &Face) -> ShapeFace {
     let g = |p: &V3| [p[0] as f32, p[1] as f32, p[2] as f32];
-    ShapeFace { pts: f.pts.iter().map(g).collect(), lines: f.edges.as_ref().map(|l| l.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: f.alpha < 200, paint: Some(f.color), soft: vec![] }
+    ShapeFace { mat: 0, pts: f.pts.iter().map(g).collect(), lines: f.edges.as_ref().map(|l| l.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: f.alpha < 200, paint: Some(f.color), soft: vec![] }
 }
 /// The smallest convex outline round some points.
 pub fn hull(pts: &[P2]) -> Vec<P2> {
@@ -194,11 +194,11 @@ fn step_text(s: &str) -> String {
     out + rest
 }
 #[derive(Clone, Copy)]
-struct Frame {
-    x: V3,
-    y: V3,
-    z: V3,
-    o: V3,
+pub struct Frame {
+    pub x: V3,
+    pub y: V3,
+    pub z: V3,
+    pub o: V3,
 }
 impl Frame {
     const ONE: Frame = Frame { x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0], z: [0.0, 0.0, 1.0], o: [0.0; 3] };
@@ -400,7 +400,7 @@ impl Ifc {
         let look = self.style.get(&i).copied().unwrap_or(look);
         let (color, alpha) = (look.0, if look.1 { 110 } else { 255 });
         let (t, v) = self.ent(i);
-        let face = |pts: Vec<V3>, edges| Face { id: 0, pts, color, alpha, edges };
+        let face = |pts: Vec<V3>, edges| Face { mat: 0, id: 0, pts, color, alpha, edges };
         let w = |p: V3| {
             let q = at.at(p);
             [q[0] * self.k, q[1] * self.k, q[2] * self.k]
@@ -620,7 +620,7 @@ pub fn slice(faces: &[Face], o: V3, n: V3) -> Vec<Face> {
             ring.push(at);
         }
         if ring.len() > 2 {
-            let mut f = Face { id: 0, pts: ring, color: faces[0].color, alpha: faces[0].alpha, edges: None };
+            let mut f = Face { mat: 0, id: 0, pts: ring, color: faces[0].color, alpha: faces[0].alpha, edges: None };
             if dot(f.normal(), n) > 0.0 {
                 f.pts.reverse();
             }
@@ -865,6 +865,8 @@ pub fn dxf(text: &str, k: f64) -> Drawing {
                     b.1.push(e);
                 }
             }
+            // (what is drawn on the sheets of a drawing is not part of it)
+            _ if section == "ENTITIES" && get(67) == Some("1") => {}
             _ if section == "ENTITIES" => main.push(e),
             _ => {}
         }
@@ -957,6 +959,13 @@ fn draw(list: &[Pairs], blocks: &HashMap<String, (V3, Vec<Pairs>)>, at: &Frame, 
                     out.words.push((q, h, turn, t));
                 }
             }
+            // a dimension brings its lines and number along as a block
+            "DIMENSION" if deep < 8 => {
+                let name = e.iter().find(|p| p.0 == 2).map(|p| p.1.trim()).unwrap_or("");
+                if let Some((_, body)) = blocks.get(name) {
+                    draw(body, blocks, at, out, deep + 1);
+                }
+            }
             "INSERT" if deep < 8 => {
                 let name = e.iter().find(|p| p.0 == 2).map(|p| p.1.trim()).unwrap_or("");
                 let Some((base, body)) = blocks.get(name) else { continue };
@@ -997,7 +1006,7 @@ fn bulges(v: &[(V3, f64)], shut: bool) -> Vec<V3> {
     }
     out
 }
-fn spline(p: &[P2], knots: &[f64], deg: usize) -> Vec<P2> {
+pub fn spline(p: &[P2], knots: &[f64], deg: usize) -> Vec<P2> {
     let n = p.len();
     if n < 3 || knots.len() != n + deg + 1 || deg < 1 {
         return p.to_vec();
@@ -1083,9 +1092,9 @@ pub fn obj(text: &str, k: f64) -> Vec<Body> {
 pub fn mesh(name: String, f: Vec<Vec<V3>>) -> Body {
     let g = |p: &V3| [p[0] as f32, p[1] as f32, p[2] as f32];
     let faces = if f.iter().all(|t| t.len() == 3) {
-        with_creases(&f).into_iter().map(|(p, e)| ShapeFace { pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None, soft: vec![] }).collect()
+        with_creases(&f).into_iter().map(|(p, e)| ShapeFace { mat: 0, pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None, soft: vec![] }).collect()
     } else {
-        f.iter().map(|p| ShapeFace { pts: p.iter().map(g).collect(), lines: None, glass: false, paint: None, soft: vec![] }).collect()
+        f.iter().map(|p| ShapeFace { mat: 0, pts: p.iter().map(g).collect(), lines: None, glass: false, paint: None, soft: vec![] }).collect()
     };
     Body { class: "Mesh".into(), name, faces }
 }

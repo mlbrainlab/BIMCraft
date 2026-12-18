@@ -498,7 +498,7 @@ impl Doc {
                     while self.grids.iter().any(|m| m.name == name) {
                         name = next_name(&name);
                     }
-                    self.grids.push(Grid { id, name, file_id: 0, a: g.a + by, b: g.b + by, words: vec![] });
+                    self.grids.push(Grid { id, name, file_id: 0, a: g.a + by, b: g.b + by, mid: g.mid.map(|m| m + by), words: vec![] });
                     id
                 });
                 pairs.push((1, id, g.id));

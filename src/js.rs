@@ -82,6 +82,20 @@ pub fn work(inp: Box<dyn BufRead>, out: Box<dyn Write>) {
     use boa_engine::{js_string, property::Attribute, Context, JsArgs, JsError, JsNativeError, JsResult, JsString, JsValue, NativeFunction, Source};
     PIPES.set(Some((inp, out)));
     let Some(job) = hear() else { return };
+    if crate::py::is_py(job["code"].as_str().unwrap_or("")) {
+        let mut ask = |n: &str, a: Value| {
+            tell(&json!({"call": n, "args": a}))?;
+            hear()
+        };
+        let mut say = |t: String| drop(tell(&json!({"say": t})));
+        let end = crate::py::run(job["code"].as_str().unwrap_or(""), job["names"].as_str().unwrap_or(""), &job["given"], &mut ask, &mut say);
+        tell(&match end {
+            Ok(v) => json!({"done": v}),
+            Err(e) => json!({"fail": e}),
+        });
+        PIPES.set(None);
+        return;
+    }
     let code = match crate::ts::plain(job["code"].as_str().unwrap_or("")) {
         Ok(p) => p,
         Err(e) => {
@@ -126,6 +140,7 @@ pub fn work(inp: Box<dyn BufRead>, out: Box<dyn Write>) {
     });
     match end {
         Ok(v) => tell(&json!({"done": v})),
+        Err(e) if e.to_string().contains("iteration loops") => tell(&json!({"fail": "The code was stopped, because it runs on and on"})),
         Err(e) => tell(&json!({"fail": code.say(&e.to_string()).lines().filter(|l| !l.contains("unknown at :?")).take(6).collect::<Vec<_>>().join("\n")})),
     };
     PIPES.set(None);
@@ -186,9 +201,9 @@ pub struct Said {
     pub said: Vec<String>,
     pub value: Value,
 }
-/// Is this script written in JavaScript, or TypeScript? (Its first line says so.)
+/// Is this script written in JavaScript, TypeScript or Python? (Its first line says so.)
 pub fn is_js(text: &str) -> bool {
-    text.trim_start().to_lowercase().starts_with("// javascript") || crate::ts::is_ts(text)
+    text.trim_start().to_lowercase().starts_with("// javascript") || crate::ts::is_ts(text) || crate::py::is_py(text)
 }
 /// Runs code on the project of a snapshot. A mistake gives its message; what was done until
 /// then stays in the snapshot, so the caller throws that away.
@@ -206,7 +221,7 @@ pub fn run(s: &mut Snap, code: &str, given: &BTreeMap<String, f64>) -> Result<Sa
         let _ = send.send(None);
     });
     // what is about the sitting, not the project, stays outside
-    let names: Vec<&str> = crate::agent::tools().iter().filter(|t| !matches!(t.group, "Try out" | "Project") && !matches!(t.name, "run_javascript" | "render_view" | "press_button")).map(|t| t.name).collect();
+    let names: Vec<&str> = crate::agent::tools().iter().filter(|t| !matches!(t.group, "Try out" | "Project") && !matches!(t.name, "run_javascript" | "run_python" | "render_view" | "press_button")).map(|t| t.name).collect();
     let mut tell = |v: Value| writeln!(w.to, "{v}").and_then(|_| w.to.flush()).map_err(|_| "The helper for JavaScript ended early".to_string());
     tell(json!({"code": code, "names": names.join(" "), "given": given}))?;
     let (begun, mut out) = (Instant::now(), Said::default());
@@ -276,7 +291,8 @@ mod tests {
     fn code_gone_wrong_is_stopped() {
         let mut s = Snap::of(Doc::sample());
         let mut e = |c: &str| run(&mut s, c, &BTreeMap::new()).unwrap_err();
-        assert!(e("while (true) {}").contains("loop iteration"));
+        let w = e("while (true) {}");
+        assert!(w.contains("runs on and on"), "{w}");
         assert!(e("let x = ;").contains("Syntax"));
         assert!(e("const f = () => f(); f()").contains("recursi"));
         assert!(e("bim.run_javascript({code: '1'})").contains("not a callable"));

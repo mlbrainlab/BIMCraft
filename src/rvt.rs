@@ -1267,6 +1267,8 @@ struct Found {
     views: Vec<(i64, RvtView)>,
     sheets: Vec<(i64, RvtSheet)>,
     curved_grids: usize,
+    /// grids that are arcs: a point each passes through between its ends
+    grid_mids: Vec<(i64, [f64; 2])>,
     /// true when the file itself is a family: then everything in it is part of that family
     in_family: bool,
     /// curved walls brought in as runs of straight pieces
@@ -1274,7 +1276,7 @@ struct Found {
     /// records of a wanted class that did not read to their exact end
     unread: usize,
     /// walls that read to their end but have no straight level line or no side faces
-    odd_walls: usize,
+    odd_walls: Vec<i64>,
     /// walls whose bottom is known only as a height above their level
     by_level: Vec<(i64, f64)>,
     /// each set of design options and the option that is its main one
@@ -1315,7 +1317,7 @@ fn short_name(v: Option<&Val>) -> String {
 }
 
 /// The whole number (or the number of another element) a set of values holds under one number.
-fn whole_value(o: &Obj, n: i64) -> Option<i64> {
+pub fn whole_value(o: &Obj, n: i64) -> Option<i64> {
     let Some(Val::Rows(rows)) = o.get("m_paramSet") else { return None };
     rows.iter().find_map(|row| {
         let int = |k: &str| row.iter().find(|(x, _)| x == k).and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
@@ -1548,12 +1550,20 @@ impl Found {
                     };
                     (to > from).then_some([p.origin[0] + h[0] * from, p.origin[1] + h[1] * from, p.origin[0] + h[0] * to, p.origin[1] + h[1] * to])
                 });
-                match line {
-                    Some(l) => {
+                // a curved grid's surface is an upright round one: the part of the circle
+                // between its two angles. (No file at hand holds one: this follows the
+                // round sides of curved walls, which are kept the same way.)
+                let bend = surface.filter(|o| o.class == w.cyl).and_then(|s| round_line(s.nums("m_Envelope", 4)?, s.nums("m_center", 3)?, s.nums("m_xVec", 3)?, s.nums("m_yVec", 3)?, s.nums("m_zVec", 3)?, s.num("m_radius")?));
+                match line.map(|l| (l, None)).or(bend.map(|(l, m)| (l, Some(m)))) {
+                    Some((l, m)) => {
                         let (id, name) = (rec.id, name.to_string());
                         match self.grids.iter_mut().find(|x| x.0 == id) {
                             Some(x) => *x = (id, name, l),
                             None => self.grids.push((id, name, l)),
+                        }
+                        self.grid_mids.retain(|x| x.0 != id);
+                        if let Some(m) = m {
+                            self.grid_mids.push((id, m));
                         }
                     }
                     None => self.curved_grids += 1,
@@ -1567,12 +1577,12 @@ impl Found {
             let arc = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)).filter(|o| o.class == w.arc);
             let read = arc.and_then(|a| Some((a.nums("m_endParams", 2)?, a.nums("m_center", 3)?, a.nums("m_xVec", 3)?, a.nums("m_yVec", 3)?, a.num("m_radius")?)));
             let Some((ends, centre, x, y, radius)) = read else {
-                self.odd_walls += 1;
+                self.odd_walls.push(rec.id);
                 return;
             };
             let span = ends[1] - ends[0];
             if x[2].abs() > 1e-9 || y[2].abs() > 1e-9 || !(radius > 1e-6) || !(span > 1e-6) || span > std::f64::consts::TAU + 1e-6 || centre.iter().chain([radius].iter()).any(|v| v.abs() > 1e7) {
-                self.odd_walls += 1;
+                self.odd_walls.push(rec.id);
                 return;
             }
             let (mut low, mut high) = (f64::MAX, f64::MIN);
@@ -1586,7 +1596,7 @@ impl Found {
                 }
             }
             if !(high > low) {
-                self.odd_walls += 1;
+                self.odd_walls.push(rec.id);
                 return;
             }
             let pieces = ((span / CURVED_WALL_STEP).ceil() as usize).clamp(1, 48);
@@ -1596,7 +1606,7 @@ impl Found {
             };
             self.walls.retain(|x| x.0 != rec.id);
             for i in 0..pieces {
-                let wall = RvtWall { id: rec.id, texts: crate::rvt_parts::texts(e, &objs), phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), from: at(i), to: at(i + 1), base_level: String::new(), top_level: String::new(), base: low, height: high - low, type_name: String::new(), flipped: e.flag("m_isFlipped") };
+                let wall = RvtWall { id: rec.id, texts: crate::rvt_parts::texts(e, &objs), phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1), lean: [0.0; 2], from: at(i), to: at(i + 1), base_level: String::new(), top_level: String::new(), base: low, height: high - low, type_name: String::new(), flipped: e.flag("m_isFlipped") };
                 self.walls.push((rec.id, wall, e.int("m_assocLevelId").unwrap_or(-1), e.int("m_upToLevelId").unwrap_or(-1), e.int("m_WallAttributesId").unwrap_or(-1)));
             }
             if !self.curved_ids.contains(&rec.id) {
@@ -1607,15 +1617,15 @@ impl Found {
         // a straight wall: its line is the curve its driver points at
         let curve = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i));
         let Some(curve) = curve.filter(|o| o.class == w.line) else {
-            self.odd_walls += 1;
+            self.odd_walls.push(rec.id);
             return;
         };
         let (Some(ends), Some(o), Some(d)) = (curve.nums("m_endParams", 2), curve.nums("m_origin", 3), curve.nums("m_dirVec", 3)) else {
-            self.odd_walls += 1;
+            self.odd_walls.push(rec.id);
             return;
         };
         if (dot(d, d) - 1.0).abs() > 1e-9 || d[2].abs() > 1e-9 || !(ends[1] - ends[0] > 1e-6) || o.iter().chain(ends.iter()).any(|v| v.abs() > 1e7) {
-            self.odd_walls += 1;
+            self.odd_walls.push(rec.id);
             return;
         }
         let mut ends = [ends[0], ends[1]];
@@ -1631,11 +1641,36 @@ impl Found {
                 }
             }
         }
+        // a leaning wall: its side faces run along its line too, but rise at a slant. How far
+        // they move sideways for each unit of height is the wall's lean; its line is given at
+        // a height of its own, and is brought down the slant to the wall's bottom.
+        let (mut lean, mut at) = ([0.0; 2], [o[0], o[1]]);
+        if !(high > low) {
+            for p in objs.iter().filter(|o| o.class == w.plane).filter_map(flat) {
+                if p.y[2].abs() > LEAN_LEAST && p.y[2].abs() < 1.0 - 1e-9 && dot(&p.x, d).abs() > 1.0 - 1e-9 {
+                    for v in [p.extent[1], p.extent[3]] {
+                        let z = p.origin[2] + p.y[2] * v;
+                        low = low.min(z);
+                        high = high.max(z);
+                    }
+                    lean = [p.y[0] / p.y[2], p.y[1] / p.y[2]];
+                }
+            }
+            if high > low {
+                let by = low - o[2];
+                at = [o[0] + lean[0] * by, o[1] + lean[1] * by];
+            }
+        }
         if !(high > low) {
             // a wall without faces of its own. One kind closes the hole a door or window left
             // in another wall: the box it fills is kept with it.
             let fill = e.link("m_miscData").and_then(|i| objs.get(i)).into_iter().chain(objs.iter()).filter_map(|o| o.link("m_infillInfo")).filter_map(|i| objs.get(i)).next();
             let boxed = fill.filter(|f| f.int("m_hostId").unwrap_or(-1) > 0).and_then(|f| f.nums("m_bbox", 6)).filter(|b| b.iter().all(|v| v.abs() < 1e7) && b[5] > b[2] && b[3] >= b[0] && b[4] >= b[1]);
+            // (a filling whose box is empty fills nothing: there is no wall to bring in)
+            if fill.filter(|f| f.int("m_hostId").unwrap_or(-1) > 0).and_then(|f| f.nums("m_bbox", 6)).is_some_and(|b| b[0] > b[3] && b[1] > b[4] && b[2] > b[5]) {
+                self.walls.retain(|x| x.0 != rec.id);
+                return;
+            }
             let values = crate::rvt_parts::texts(e, &objs);
             let value = |n: i64| values.iter().find(|t| t.0 == n).and_then(|t| t.1.strip_prefix("\u{1}n")).and_then(|t| t.parse::<f64>().ok()).filter(|x| x.abs() < 1e5);
             if let Some(b) = boxed {
@@ -1655,7 +1690,7 @@ impl Found {
             }
             if !(high > low) || !(ends[1] - ends[0] > 1e-6) {
                 self.by_level.retain(|x| x.0 != rec.id);
-                self.odd_walls += 1;
+                self.odd_walls.push(rec.id);
                 return;
             }
         }
@@ -1663,8 +1698,9 @@ impl Found {
             id: rec.id,
             texts: crate::rvt_parts::texts(e, &objs),
             phase_id: e.int("m_createdPhaseId").unwrap_or(-1), gone_id: e.int("m_demolishedPhaseId").unwrap_or(-1),
-            from: [o[0] + d[0] * ends[0], o[1] + d[1] * ends[0]],
-            to: [o[0] + d[0] * ends[1], o[1] + d[1] * ends[1]],
+            lean,
+            from: [at[0] + d[0] * ends[0], at[1] + d[1] * ends[0]],
+            to: [at[0] + d[0] * ends[1], at[1] + d[1] * ends[1]],
             base_level: String::new(),
             top_level: String::new(),
             base: low,
@@ -1678,6 +1714,22 @@ impl Found {
             None => self.walls.push(item),
         }
     }
+}
+
+/// The least a leaning wall's side rises for each unit along its slant (the cosine of 80
+/// degrees: BIMCraft's own limit, the steepest lean its walls take).
+const LEAN_LEAST: f64 = 0.17364817766693033;
+
+/// The ends of a curved grid line, and a point between them, from its upright round surface:
+/// the angles its reach runs between, its centre, its three directions and its radius.
+pub fn round_line(env: &[f64], c: &[f64], x: &[f64], y: &[f64], z: &[f64], r: f64) -> Option<([f64; 4], [f64; 2])> {
+    let span = env[2] - env[0];
+    if z[2].abs() < 1.0 - 1e-9 || x[2].abs() > 1e-9 || y[2].abs() > 1e-9 || !(r > 1e-6) || !(span > 1e-6) || span > std::f64::consts::TAU - 1e-6 || c.iter().chain([r].iter()).any(|v| v.abs() > 1e7) {
+        return None;
+    }
+    let at = |t: f64| [c[0] + r * (x[0] * t.cos() + y[0] * t.sin()), c[1] + r * (x[1] * t.cos() + y[1] * t.sin())];
+    let (a, b) = (at(env[0]), at(env[2]));
+    Some(([a[0], a[1], b[0], b[1]], at(env[0] + span * 0.5)))
 }
 
 /// A curved wall comes in as straight pieces of at most this much of a turn each
@@ -1730,7 +1782,9 @@ pub struct RvtWall {
     pub gone_id: i64,
     /// the phase of work the wall was made in (the phase's own number in the file), -1 for none
     pub phase_id: i64,
-    /// the two ends of the wall's line on plan (x, y)
+    /// how far the wall moves sideways (x, y) for each unit of height: 0, 0 stands upright
+    pub lean: [f64; 2],
+    /// the two ends of the wall's line on plan (x, y): of its bottom when it leans
     pub from: [f64; 2],
     pub to: [f64; 2],
     /// name of the level the wall stands on ("" when that level was not read)
@@ -1850,6 +1904,8 @@ pub struct RvtFile {
     pub level_ids: Vec<i64>,
     /// name and the two ends of the grid line in feet (x1, y1, x2, y2)
     pub grids: Vec<(String, [f64; 4])>,
+    /// for each grid, a point its line passes through when it is an arc (none: straight)
+    pub grid_mids: Vec<Option<[f64; 2]>>,
     /// the grids' own numbers in the file, in the same order as `grids`
     pub grid_ids: Vec<i64>,
     /// what each level and each grid says about itself in words (type, scope box ...), in the
@@ -2155,6 +2211,7 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     f.level_ids = found.levels.iter().map(|l| l.0).collect();
     f.grids = found.grids.iter().map(|g| (g.1.clone(), g.2)).collect();
     f.grid_ids = found.grids.iter().map(|g| g.0).collect();
+    f.grid_mids = found.grids.iter().map(|g| found.grid_mids.iter().find(|m| m.0 == g.0).map(|m| m.1)).collect();
     let about = |id: i64, what: &str| -> Vec<(i64, String)> {
         let Some((_, [kind, scope, above, structural, story])) = found.datums.iter().find(|x| x.0 == id) else { return vec![] };
         let mut words = vec![];
@@ -2220,10 +2277,12 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
         f.notes.push(format!("{} curved walls came in as runs of short straight pieces.", found.curved_ids.len()));
     }
     if found.curved_grids > 0 {
-        f.notes.push(format!("{} curved grids were left out: only straight grids are read.", found.curved_grids));
+        f.notes.push(format!("{} grids were left out: their line could not be read.", found.curved_grids));
     }
-    if found.odd_walls > 0 {
-        f.notes.push(format!("{} walls were left out because their outline could not be read (leaning walls, mostly).", found.odd_walls));
+    if !found.odd_walls.is_empty() {
+        #[cfg(test)]
+        println!("   walls left out: {:?}", found.odd_walls);
+        f.notes.push(format!("{} walls were left out because their outline could not be read.", found.odd_walls.len()));
     }
     if found.unread > 0 {
         f.notes.push(format!("{} levels, grids, walls, types or views were left out because their records did not read cleanly.", found.unread));

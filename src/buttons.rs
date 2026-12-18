@@ -74,7 +74,8 @@ impl FileDialog {
 // ---------- which buttons there are ----------
 
 /// Buttons that work with files, the whole program, or the person's own steps back.
-const THEIRS: [&str; 24] = [
+const THEIRS: [&str; 34] = [
+    "export_dgn", "export_dgn3d", "export_dwfx", "export_dwfx_sheets", "export_dwg", "export_dwg3d", "export_sat", "export_fbx", "export_dae", "export_glb",
     "exit", "new", "new_imperial", "open", "open_sample", "save", "save_as", "save_original", "undo", "redo", "import_dxf", "import_cad", "import_pdf", "import_image", "export_dxf", "export_svg", "export_obj", "export_pdf", "export_sheets",
     "export_stl", "export_ifc", "export_csv", "export_png", "modify",
 ];
@@ -437,7 +438,9 @@ impl Unseen {
                     Opt::Len(l, _) | Opt::Num(l, _) | Opt::Text(l, _) | Opt::Pick(l, _) => l,
                     Opt::Type(_) => "type",
                 };
-                let o = s.opts.iter().find(|o| label(o).eq_ignore_ascii_case(k)).ok_or_else(|| format!("This button has no option \"{k}\"; it has: {}", s.opts.iter().map(label).collect::<Vec<_>>().join(", ")))?;
+                // ("Slope (°)" is found as "slope" too)
+                let short = |l: &str| l.split(" (").next().unwrap_or(l).to_lowercase();
+                let o = s.opts.iter().find(|o| label(o).eq_ignore_ascii_case(k)).or_else(|| s.opts.iter().find(|o| short(label(o)) == k.to_lowercase())).ok_or_else(|| format!("This button has no option \"{k}\"; it has: {}", s.opts.iter().map(label).collect::<Vec<_>>().join(", ")))?;
                 let x = match *o {
                     Opt::Len(..) => Val::Num(mm(num()?)),
                     Opt::Num(..) => Val::Num(num()?),
@@ -703,6 +706,26 @@ mod tests {
         s.doc.families_follow();
         println!("{}", go(&mut s, json!({"button": "dim_radial", "do": [at(27000.0, -7900.0), at(28000.0, -7500.0)]}))["said"]);
         println!("{}", go(&mut s, json!({"button": "dim_aligned", "do": [at(0.0, 0.0), at(12000.0, 0.0), at(6000.0, -1500.0)]}))["said"]);
+        std::fs::write(to, serde_json::to_string(&s.doc).unwrap()).unwrap();
+    }
+
+    /// (for pictures: sides with slopes of their own, stairs round a centre)
+    #[test]
+    fn a_second_demonstration() {
+        let Ok(to) = std::env::var("BIMCRAFT_DEMO2") else { return };
+        let mut s = Snap::of(Doc::new(UnitSys::Metric));
+        let at = |x: f64, y: f64| json!({"click": [x, y]});
+        let path = |l: &[(f64, f64)]| l.iter().map(|p| at(p.0, p.1)).collect::<Vec<_>>();
+        go(&mut s, json!({"button": "roof", "do": path(&[(0.0, 0.0), (12000.0, 0.0), (12000.0, 5000.0), (6000.0, 5000.0), (6000.0, 11000.0), (0.0, 11000.0)])}));
+        println!("{}", go(&mut s, json!({"button": "roof_side", "options": {"slope": 55}, "do": [at(6000.0, 0.0)]}))["said"]);
+        println!("{}", go(&mut s, json!({"button": "roof_side", "options": {"slope": 20}, "do": [at(0.0, 5000.0)]}))["said"]);
+        println!("{}", go(&mut s, json!({"button": "roof_gable", "do": [at(12000.0, 2500.0)]}))["said"]);
+        for (c, p, turn) in [((18000.0, 2000.0), (18000.0, 1100.0), "Left"), ((25000.0, 3000.0), (25000.0, 0.0), "Right"), ((34000.0, 0.0), (28000.0, 0.0), "Right")] {
+            println!("{}", go(&mut s, json!({"button": "stair_spiral", "options": {"turns to the": turn}, "do": path(&[c, p])}))["said"]);
+        }
+        for e in s.doc.elems.iter().filter(|e| e.kind == Kind::Stair).map(|e| e.id).collect::<Vec<_>>() {
+            println!("{}", go(&mut s, json!({"button": "stair_rails", "do": [{"click_on": e}]}))["said"]);
+        }
         std::fs::write(to, serde_json::to_string(&s.doc).unwrap()).unwrap();
     }
 

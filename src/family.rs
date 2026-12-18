@@ -900,7 +900,7 @@ impl Family {
             let small = |q: &V3| q.map(|x| x as f32);
             for (p, (l, soft)) in s.iter().zip(real_edges(&s)) {
                 let soft = soft.iter().map(|([a, b], n)| ([small(a), small(b)], small(n))).collect();
-                out.push(ShapeFace { pts: p.iter().map(small).collect(), lines: Some(l.iter().map(|[a, b]| [small(a), small(b)]).collect()), glass, paint, soft });
+                out.push(ShapeFace { mat: 0, pts: p.iter().map(small).collect(), lines: Some(l.iter().map(|[a, b]| [small(a), small(b)]).collect()), glass, paint, soft });
             }
         }
         if out.is_empty() { Err("Nothing is left to see: add a solid shape.".into()) } else { Ok(out) }

@@ -29,14 +29,15 @@ pub struct Ask {
 pub const ASKS: &[Ask] = &[
     Ask { id: "link_model", title: "Link Building Model", what: "Building Model", link: true, exts: &["bimcraft", "atrium", "rvt", "rte"], unit: false, note: "Shows another project in this one. It cannot be changed here and is not counted in schedules." },
     Ask { id: "link_ifc", title: "Link IFC", what: "IFC", link: true, exts: &["ifc"], unit: false, note: "Walls, slabs, doors and everything else with a shape, where the file puts it." },
-    Ask { id: "link_cad", title: "Link CAD", what: "CAD", link: true, exts: &["dxf"], unit: true, note: "The drawing's lines, arcs and words in the current view. 3D faces become shapes. Save a DWG as DXF first." },
-    Ask { id: "import_cad", title: "Import Drawing or 3D Shape", what: "CAD", link: false, exts: &["dxf", "obj", "stl"], unit: true, note: "Lines come into the current view; 3D shapes into the model. Save DWG, DGN, SAT or SKP files as DXF, OBJ or STL first." },
-    Ask { id: "link_topo", title: "Link Topography", what: "Topography", link: true, exts: &["csv", "txt", "xyz", "dxf"], unit: true, note: "Points with heights: one on each line (x, y, height), or the points and lines of a DXF." },
-    Ask { id: "ground_import", title: "Ground from Import", what: "Topography", link: false, exts: &["csv", "txt", "xyz", "dxf"], unit: true, note: "Makes ground from points with heights: one on each line (x, y, height), or the points and lines of a DXF." },
+    Ask { id: "link_cad", title: "Link CAD", what: "CAD", link: true, exts: &["dwg", "dxf", "dgn"], unit: true, note: "The drawing's lines, arcs and words in the current view. 3D faces and flat-sided solids become shapes." },
+    Ask { id: "import_cad", title: "Import Drawing or 3D Shape", what: "CAD", link: false, exts: &["dwg", "dxf", "dgn", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "Lines come into the current view; 3D shapes into the model. Of solids in DWG and SAT files the flat and simply rounded faces come in. DGN files must be of version 7. Save SKP files as one of these first." },
+    Ask { id: "link_dwf", title: "Link DWF", what: "DWF", link: true, exts: &["dwfx", "xps", "oxps"], unit: false, note: "The lines and words of one page in the current view, as large as the page at this view's scale. Save older DWF files as DWFx first." },
+    Ask { id: "link_topo", title: "Link Topography", what: "Topography", link: true, exts: &["csv", "txt", "xyz", "dxf", "dwg", "dgn"], unit: true, note: "Points with heights: one on each line (x, y, height), or the points and lines of a DWG or DXF." },
+    Ask { id: "ground_import", title: "Ground from Import", what: "Topography", link: false, exts: &["csv", "txt", "xyz", "dxf", "dwg", "dgn"], unit: true, note: "Makes ground from points with heights: one on each line (x, y, height), or the points and lines of a DWG or DXF." },
     Ask { id: "link_pdf", title: "Link PDF", what: "PDF", link: true, exts: &["pdf"], unit: false, note: "The lines of one page in the current view, as large as the page at this view's scale. Scanned pages hold no lines." },
     Ask { id: "import_pdf", title: "Import PDF", what: "PDF", link: false, exts: &["pdf"], unit: false, note: "The lines of one page in the current view, as large as the page at this view's scale. Scanned pages hold no lines." },
     Ask { id: "link_image", title: "Link Image", what: "Image", link: true, exts: &["png", "jpg", "jpeg", "bmp", "tif", "tiff"], unit: false, note: "A picture in the current view. Load it again when the file changes." },
-    Ask { id: "coord_model", title: "Coordination Model", what: "Coordination Model", link: true, exts: &["ifc", "obj", "stl", "dxf"], unit: true, note: "A model of someone else's to check against, drawn in one pale colour." },
+    Ask { id: "coord_model", title: "Coordination Model", what: "Coordination Model", link: true, exts: &["ifc", "dwg", "dxf", "dgn", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "A model of someone else's to check against, drawn in one pale colour." },
     Ask { id: "point_cloud", title: "Point Cloud", what: "Point Cloud", link: true, exts: &["xyz", "pts", "ply", "txt", "csv"], unit: true, note: "Scanned points with or without colours. Very large clouds are thinned out evenly." },
     Ask { id: "import_gbxml", title: "Import gbXML", what: "gbXML", link: false, exts: &["xml", "gbxml"], unit: false, note: "The spaces of an energy model: name, outline and height." },
     Ask { id: "load_component", title: "Load Component File", what: "Component", link: false, exts: &["rfa", "rft", "obj", "stl", "bimcraft"], unit: true, note: "A family file adds its types; a 3D shape becomes a component in the middle of the view; a project adds the types it has and this one lacks." },
@@ -180,6 +181,7 @@ impl Doc {
         for (k, c) in &o.paints {
             self.paints.entry(k.clone()).or_insert(*c);
         }
+        self.take_patterns(o);
         out
     }
     /// Things with shapes of their own become generic elements where they stand.
@@ -305,6 +307,20 @@ impl Doc {
                 let lines: Vec<(P2, P2)> = lines.iter().map(|(a, b)| (*a * s, *b * s)).collect();
                 (self.add_lines(&v, &lines, &[]), format!("{} lines of page {} of {}", lines.len().min(LINES_MOST), l.page + 1, pages))
             }
+            "DWF" => {
+                if !flat {
+                    return Err("Open a plan, elevation, drafting view or sheet first.".into());
+                }
+                let (lines, texts, pages) = crate::dwf::read(&bytes()?, l.page)?;
+                if lines.is_empty() && texts.is_empty() {
+                    return Err(format!("Page {} holds no lines.", l.page + 1));
+                }
+                let s = v.scale.max(1.0);
+                let lines: Vec<(P2, P2)> = lines.iter().map(|(a, b)| (*a * s, *b * s)).collect();
+                let texts: Vec<_> = texts.into_iter().map(|(p, h, r, t)| (p * s, h * s, r, t)).collect();
+                let words = format!("{} lines and {} words of page {} of {}", lines.len().min(LINES_MOST), texts.len(), l.page + 1, pages);
+                (self.add_lines(&v, &lines, &texts), words)
+            }
             "Image" => {
                 if !flat {
                     return Err("Open a plan, elevation, drafting view or sheet first.".into());
@@ -322,8 +338,8 @@ impl Doc {
                 (vec![id], "one picture".into())
             }
             "Topography" => {
-                let mut pts = if ext == "dxf" {
-                    let d = read::dxf(&text()?, k);
+                let mut pts = if ext == "dxf" || ext == "dwg" || ext == "dgn" {
+                    let d = crate::cad::read_drawing(bytes()?, &ext, k)?.0;
                     d.points.into_iter().chain(d.lines.iter().flat_map(|l| [l.0, l.1])).chain(d.faces.into_iter().flatten()).collect()
                 } else {
                     read::points(&text()?, k)
@@ -406,8 +422,24 @@ impl Doc {
                     let n = b.len();
                     (self.add_bodies(b, l.what == "Coordination Model"), format!("{} shape(s)", n))
                 }
+                "sat" => {
+                    let (b, curved) = crate::cad::read_sat(&text()?, k)?;
+                    if b.is_empty() {
+                        return Err("No solid with flat faces was found in it.".into());
+                    }
+                    let n = b.len();
+                    (self.add_bodies(b, l.what == "Coordination Model"), format!("{} solid(s){}", n, if curved > 0 { format!(" without {curved} curved face(s)") } else { String::new() }))
+                }
+                "fbx" | "dae" | "glb" | "gltf" => {
+                    let b = crate::cad::read_scene(std::path::Path::new(&path), k)?;
+                    if b.is_empty() {
+                        return Err("No shape was found in it.".into());
+                    }
+                    let n = b.len();
+                    (self.add_bodies(b, l.what == "Coordination Model"), format!("{} shape(s)", n))
+                }
                 _ => {
-                    let d = read::dxf(&text()?, k);
+                    let (d, curved) = crate::cad::read_drawing(bytes()?, &ext, k)?;
                     let mut ids = if d.faces.is_empty() { vec![] } else { self.add_bodies(vec![read::mesh(l.name.clone(), d.faces.clone())], l.what == "Coordination Model") };
                     let lines: Vec<(P2, P2)> = d.lines.iter().map(|(a, b)| (p2(a[0], a[1]), p2(b[0], b[1]))).collect();
                     if !lines.is_empty() || !d.words.is_empty() {
@@ -421,7 +453,8 @@ impl Doc {
                         return Err("No lines or shapes were found in it.".into());
                     }
                     let cut = if lines.len() > LINES_MOST { format!(" (the first {})", LINES_MOST) } else { String::new() };
-                    (ids, format!("{} lines{}, {} words, {} faces", lines.len(), cut, d.words.len(), d.faces.len()))
+                    let left = if curved > 0 { format!(" ({curved} curved ones left out)") } else { String::new() };
+                    (ids, format!("{} lines{}, {} words, {} faces{left}", lines.len(), cut, d.words.len(), d.faces.len()))
                 }
             },
         };
@@ -610,7 +643,7 @@ pub fn inner_point(p: &[P2]) -> P2 {
 impl App {
     pub fn links_cmd(&mut self, id: &str) -> bool {
         if let Some(a) = ASKS.iter().find(|a| a.id == id) {
-            self.kit.links.centre = matches!(a.what, "PDF" | "Image" | "Component");
+            self.kit.links.centre = matches!(a.what, "PDF" | "DWF" | "Image" | "Component");
             self.kit.links.unit = if self.doc.units == UnitSys::Metric { 0 } else { 3 };
             if a.what == "Topography" || a.what == "Point Cloud" {
                 self.kit.links.unit = if self.doc.units == UnitSys::Metric { 2 } else { 4 };
@@ -771,7 +804,7 @@ impl App {
                     });
                 });
             }
-            if a.what == "PDF" {
+            if matches!(a.what, "PDF" | "DWF") {
                 ui.horizontal(|ui| {
                     ui.label("Page:");
                     let mut p = s.page + 1;
@@ -1030,6 +1063,7 @@ impl Doc {
                     for (m, c) in &o.paints {
                         k += self.paints.insert(m.clone(), *c).is_none() as usize;
                     }
+                    self.take_patterns(o);
                     k.max(1)
                 }
                 "Filters" => {
@@ -1142,6 +1176,9 @@ mod tests {
             ("import_cad", file("m.stl", crate::files_out::stl(&d))),
             ("link_cad", file("p.dxf", crate::export::dxf(&crate::render::view_prims(&d, &plan, &Default::default()), UnitSys::Metric).into_bytes())),
             ("link_pdf", file("p.pdf", crate::files_out::pdf(&d, &[plan.clone()], &Default::default()))),
+            ("link_dwf", file("p.dwfx", crate::dwf::write(&d, &[plan.clone()], &Default::default()))),
+            ("link_cad", file("p.dgn", crate::dgn::flat(&d, &crate::render::view_prims(&d, &plan, &Default::default())))),
+            ("import_cad", file("m.dgn", crate::dgn::model(&d))),
             ("link_topo", file("g.csv", b"x,y,z\n0,0,0\n30,0,1\n30,30,4\n0,30,2\n15,15,3\n".to_vec())),
             ("point_cloud", file("c.xyz", b"0 0 0 255 0 0\n1 0 0 0 255 0\n1 1 2 0 0 255\n".to_vec())),
             ("import_gbxml", file("g.xml", d.gbxml().into_bytes())),

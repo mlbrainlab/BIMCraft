@@ -350,8 +350,10 @@ const PLAIN: [&str; 14] = [
 const DRAWN: [&str; 4] = ["GElement", "GGroup", "GInstance", "InstanceInfo"];
 
 /// A placed thing's record (or the one that says how it is drawn) after the thing was moved
-/// and turned: `from` and `to` are the x, y and direction of one of its points.
-pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3]) -> Changed {
+/// and turned: `from` and `to` are the x, y and direction of one of its points. `on` is the
+/// number of the level floor it stands on and stays on (-1 for none): a thing attached to
+/// anything else is turned down.
+pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3], on: i64) -> Changed {
     let kind = name(layout, r.class);
     if kind == "SerializedDummy" {
         return Ok(r.data.to_vec());
@@ -376,8 +378,12 @@ pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3]) ->
         if objs.iter().any(|o| name(layout, o.class) == "ElementGroupMembership") {
             return Err("it is part of a group");
         }
-        if e.int("m_hostId") != Some(-1) || e.int("m_ownerDBViewId") != Some(-1) {
-            return Err("it is attached to something else");
+        let host = e.int("m_hostId");
+        // (on its floor it has to stand upright: then moving it along the floor keeps it there)
+        let upright = e.nums("m_zAxis", 3).is_some_and(|z| z[2] > 0.999_999);
+        let on_its_floor = on > 0 && host == Some(on) && upright;
+        if !(host == Some(-1) || on_its_floor) || e.int("m_ownerDBViewId") != Some(-1) {
+            return Err(if on > 0 || host == Some(-1) { "it is attached to something else" } else { "it is attached to something else, or would leave the floor it stands on" });
         }
         if ["m_explicitHostIds", "m_extraHostIds"].iter().any(|f| matches!(e.get(f), Some(Val::Rows(v)) if !v.is_empty())) {
             return Err("it is attached to something else");

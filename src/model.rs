@@ -443,9 +443,31 @@ pub struct Grid {
     pub file_id: i64,
     pub a: P2,
     pub b: P2,
+    /// A point the line passes through between its ends when it is an arc (none: straight).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mid: Option<P2>,
     /// Words that came with it from a file, as for a level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<(i64, String)>,
+}
+/// A curved grid line is drawn as straight pieces of at most this much of a turn each
+/// (BIMCraft's own choice: 3 degrees looks round on paper at any usual scale).
+pub const GRID_STEP: f64 = std::f64::consts::PI / 60.0;
+impl Grid {
+    /// The line as points: its two ends, or the points along its arc.
+    pub fn path(&self) -> Vec<P2> {
+        match self.mid {
+            Some(m) => arc_through(self.a, m, self.b, GRID_STEP),
+            None => vec![self.a, self.b],
+        }
+    }
+    pub fn length(&self) -> f64 {
+        self.path().windows(2).map(|w| w[0].dist(w[1])).sum()
+    }
+    /// The radius of a curved grid line.
+    pub fn radius(&self) -> Option<f64> {
+        circle_centre(self.a, self.mid?, self.b).map(|o| o.dist(self.a))
+    }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum ViewKind {
@@ -616,6 +638,9 @@ fn is_zero_id(n: &Id) -> bool {
     *n == 0
 }
 fn is_zero_i64(n: &i64) -> bool {
+    *n == 0
+}
+fn is_zero_u32(n: &u32) -> bool {
     *n == 0
 }
 fn is_zero_u8(n: &u8) -> bool {
@@ -996,12 +1021,25 @@ pub struct Doc {
     /// The colours of the materials that came with a file, by name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub paints: BTreeMap<String, [u8; 3]>,
+    /// The fill patterns that came with a file, and which of them each material has.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub patterns: BTreeMap<String, crate::pattern::Pattern>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mat_looks: BTreeMap<String, crate::pattern::MatLook>,
     /// settings kept as tables, filters, findings, links ... (see `kit.rs`)
     #[serde(default)]
     pub kit: crate::kit::DocKit,
     /// True shapes brought in from original files, by number; elements point at them.
     #[serde(default)]
     pub shapes: ShapeStore,
+    /// The true shape that goes with a type (under `type_key`): what is placed with that
+    /// type shows it. From family files, and from the placed families of project files.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub type_shapes: BTreeMap<String, ShapeUse>,
+}
+/// The name a type's shape is kept under.
+pub fn type_key(kind: Kind, name: &str) -> String {
+    format!("{kind:?}|{name}")
 }
 
 /// One face of a true shape: its corners in order (anticlockwise seen from outside) and the
@@ -1017,6 +1055,9 @@ pub struct ShapeFace {
     /// the colour of its own material
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<[u8; 3]>,
+    /// the short number of that material's name (`pattern::key`; 0: none)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub mat: u32,
     /// sides where a rounded surface goes on, with the way the next piece looks: drawn only
     /// where the surface turns away from the eye
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1076,7 +1117,7 @@ impl<'de> Deserialize<'de> for ShapeStore {
 
 /// A face of a true shape placed in the model: corners, outline segments, see-through, and the
 /// colour of its own material.
-pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>);
+pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>, u32);
 
 impl Doc {
     /// The plan symbol of an element's family where the element stands, and whether the shape
@@ -1167,7 +1208,7 @@ impl Doc {
                     if det < 0.0 {
                         pts.reverse();
                     }
-                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass, f.paint)
+                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass, f.paint, f.mat)
                 })
                 .collect(),
         )
@@ -1353,12 +1394,13 @@ impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
             kit: Default::default(),
-            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], paints: BTreeMap::new(), layers: vec![],
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], paints: BTreeMap::new(), patterns: BTreeMap::new(), mat_looks: BTreeMap::new(), layers: vec![],
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             from_file: Default::default(),
             snaps: Snaps::for_units(units),
             pictures: vec![],
             shapes: ShapeStore::default(),
+            type_shapes: Default::default(),
             sel_sets: vec![],
             templates: vec![],
             start_view: 0,
@@ -1504,6 +1546,9 @@ impl Doc {
             e.w = t.w;
             e.h = t.h;
             e.d = t.d;
+            if !self.type_shapes.is_empty() && kind.geo() == Geo::Point {
+                e.shape = self.type_shapes.get(&type_key(kind, &e.ty)).cloned();
+            }
         }
         match kind {
             Kind::Wall | Kind::CurtainWall => {
@@ -1562,7 +1607,12 @@ impl Doc {
     pub fn set_type(&mut self, id: Id, name: &str) {
         let Some(e) = self.get(id) else { return };
         let Some(t) = self.find_type(e.kind, name).cloned() else { return };
+        // the shape that goes with the type changes with it (a shape of the element's own stays)
+        let (was, now) = (self.type_shapes.get(&type_key(e.kind, &e.ty)).cloned(), self.type_shapes.get(&type_key(e.kind, &t.name)).cloned());
         let e = self.get_mut(id).unwrap();
+        if e.kind.geo() == Geo::Point && (now.is_some() || (was.is_some() && e.shape == was)) && !e.shape.as_ref().is_some_and(|s| s.family) {
+            e.shape = now;
+        }
         e.ty = t.name;
         match e.kind {
             Kind::Wall | Kind::CurtainWall => e.w = t.w,
@@ -1719,7 +1769,11 @@ impl Doc {
             Floor | Ceiling => (poly_area(&e.pts).abs() - self.cut_area(e)).max(0.0),
             Topo | Region | Mask | Shaft => poly_area(&e.pts).abs(),
             Mass | InPlace | RebarArea | AreaLoad | AnaPanel | Opening | GlassRoof | Part => poly_area(&e.pts).abs(),
-            Roof => (poly_area(&e.pts).abs() - self.cut_area(e)).max(0.0) / e.slope.cos().max(0.2),
+            Roof => {
+                let flat = poly_area(&e.pts).abs();
+                let open = (1.0 - self.cut_area(e) / flat.max(1e-9)).max(0.0);
+                open * crate::roof::sloped_area(e).unwrap_or(flat / e.slope.cos().max(0.2))
+            }
             Room | Space | Area => self.room_size(e).map(|s| s.0).unwrap_or(0.0),
             _ if e.cat == PANELS => ((e.w - e.frame[0]) * (e.h - e.frame[1])).max(0.0),
             _ => 0.0,
@@ -2391,7 +2445,7 @@ impl Doc {
         }
         for (name, a, b) in [("1", m(0.0, -3000.0), m(0.0, 10500.0)), ("2", m(7000.0, -3000.0), m(7000.0, 10500.0)), ("3", m(12000.0, -3000.0), m(12000.0, 10500.0)), ("A", m(-2500.0, 0.0), m(14500.0, 0.0)), ("B", m(-2500.0, 8000.0), m(14500.0, 8000.0))] {
             let id = d.new_id();
-            d.grids.push(Grid { id, name: name.into(), file_id: 0, a, b, words: vec![] });
+            d.grids.push(Grid { id, name: name.into(), file_id: 0, a, b, mid: None, words: vec![] });
         }
         for (a, b) in [(m(0.0, 0.0), m(7000.0, 0.0)), (m(7000.0, 0.0), m(12000.0, 0.0))] {
             let mut e = d.make(Kind::Dim, l1, None);

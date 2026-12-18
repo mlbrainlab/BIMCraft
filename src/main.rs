@@ -4,6 +4,14 @@
 
 mod frame;
 mod buttons;
+mod cad;
+mod dgn;
+mod dwf;
+mod pattern;
+mod rails;
+mod lean;
+#[cfg(test)]
+mod study;
 mod tie;
 mod ts;
 mod roof;
@@ -20,6 +28,7 @@ mod links;
 mod look;
 mod panels;
 mod read;
+mod py;
 mod reports;
 mod extras;
 mod family;
@@ -48,6 +57,7 @@ mod rvt_save;
 mod rvt_mep;
 mod rvt_parts;
 mod rvt_shapes;
+mod rvt_family;
 mod rvt_sheets;
 #[cfg(test)]
 mod tests;

@@ -32,6 +32,27 @@ pub struct RvtSymbol {
     pub master_id: i64,
 }
 
+/// One baluster or post of a railing type: its distance from the one before it, its own type,
+/// and the rails (-1: the floor, -2: the top rail) its ends stand from, and how far.
+#[derive(Clone, Debug, Default)]
+pub struct RvtBaluster {
+    pub space: f64,
+    pub type_id: i64,
+    pub low: f64,
+    pub high: f64,
+    pub base_rail: i64,
+    pub top_rail: i64,
+}
+#[derive(Clone, Debug, Default)]
+pub struct RvtRailRule {
+    pub balusters: Vec<RvtBaluster>,
+    pub end: f64,
+    /// what happens with the space that is left: 0 beginning, 1 end, 2 centre, 3 spread
+    pub left: i64,
+    pub posts: Vec<RvtBaluster>,
+    /// the rails below the top one by their number, with their heights
+    pub rails: Vec<(i64, f64)>,
+}
 /// A type of curtain wall panel or mullion: its family and its name, and how thick a panel is.
 #[derive(Clone, Debug, Default)]
 pub struct RvtSysType {
@@ -196,6 +217,8 @@ pub struct Parts {
     pub stair_supports: BTreeMap<i64, i64>,
     /// types of railings: name, height of the top rail, heights of the rails below it
     pub rail_types: BTreeMap<i64, (String, f64, Vec<f64>)>,
+    /// the rules those types place balusters by
+    pub rail_rules: BTreeMap<i64, RvtRailRule>,
     /// the type each railing is of
     pub rails: BTreeMap<i64, i64>,
     stair_classes: [u16; 3],
@@ -227,6 +250,10 @@ pub struct Parts {
     pub materials: BTreeMap<i64, String>,
     /// the colour of each material, and how see-through it is (0 to 1)
     pub paints: BTreeMap<i64, ([u8; 3], f64)>,
+    /// fill patterns, and for each material its surface pattern, cut pattern and their colours
+    pub patterns: BTreeMap<i64, (String, crate::pattern::Pattern)>,
+    pub looks: BTreeMap<i64, (i64, i64, [u8; 3], [u8; 3])>,
+    pattern_class: u16,
     /// the material a category (or part of one) is shown in, by the number of its style
     pub style_mats: BTreeMap<i64, i64>,
     slab_classes: Vec<u16>,
@@ -429,6 +456,7 @@ impl Parts {
             self.def_classes = ["ParamElemProject", "ParamElemExternal", "ParamElemGlobal"].iter().map(|n| layout.number(n)).collect();
             self.slab_classes = ["FloorAttributes", "CeilingAttributes", "CompoundCeilingType", "CeilingType", "RoofAttributes"].iter().map(|n| layout.number(n)).filter(|n| *n != 0).collect();
             self.material_class = layout.number("MaterialElem");
+            self.pattern_class = layout.number("FillPatternElem");
             self.scheme_class = layout.number("AreaMeasureElem");
             self.use_class = layout.number("AreaTypeElem");
             self.group_classes = ["ElementGroup", "ElementGroupType", "Pattern", "GroupAssocMembership", "BaseArrayMembership"].map(|n| layout.number(n));
@@ -476,6 +504,27 @@ impl Parts {
             }
             return;
         }
+        if rec.class != 0 && !rec.header && rec.class == self.pattern_class {
+            let (objs, _) = layout.graph(rec);
+            let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) else { return };
+            let Some(p) = e.link("m_pFillPattern").and_then(|i| objs.get(i)) else { return };
+            let scale = p.num("m_scale").filter(|s| s.is_finite() && *s > 1e-6).unwrap_or(1.0);
+            let rows = p.links.iter().filter(|(k, _)| k == "m_gridsArr").filter_map(|(_, i)| objs.get(*i)).filter_map(|g| {
+                let (at, step) = (g.nums("m_origin", 2)?, g.nums("m_deltas", 2)?);
+                // (what is drawn and what is left out take turns)
+                let dashes: Vec<f64> = match g.get("m_segs") {
+                    Some(Val::Nums(v)) => v.iter().enumerate().map(|(i, x)| x.abs() * scale * if i % 2 == 0 { 1.0 } else { -1.0 }).collect(),
+                    _ => vec![],
+                };
+                let row = crate::pattern::Row { way: g.num("m_angle").unwrap_or(0.0), at: [at[0] * scale, at[1] * scale], step: [step[0] * scale, step[1] * scale], dashes };
+                (row.way.is_finite() && row.at.iter().chain(&row.step).chain(&row.dashes).all(|x| x.is_finite() && x.abs() < 1e4)).then_some(row)
+            });
+            let found = crate::pattern::Pattern { real: p.int("m_fpTarget") == Some(1), rows: rows.collect() };
+            if let Some(name) = p.text("m_name").filter(|n| !n.is_empty()) {
+                self.patterns.insert(rec.id, (name.to_string(), found));
+            }
+            return;
+        }
         if rec.class != 0 && !rec.header && (rec.class == self.material_class || self.slab_classes.contains(&rec.class)) {
             let (objs, _) = layout.graph(rec);
             let Some(e) = objs.first().filter(|e| e.int("m_id") == Some(rec.id) && e.int("m_famId").unwrap_or(-1) == -1) else { return };
@@ -484,6 +533,9 @@ impl Parts {
                     if let Some(name) = m.text("m_name").filter(|n| !n.is_empty()) {
                         self.materials.insert(rec.id, name.to_string());
                     }
+                    let rgb = |n: &str| m.int(n).map(|c| [(c & 255) as u8, (c >> 8 & 255) as u8, (c >> 16 & 255) as u8]).unwrap_or([0; 3]);
+                    let which = |n: &str| m.int(n).unwrap_or(-1);
+                    self.looks.insert(rec.id, (which("m_surfacePatternId"), which("m_cutPatternId"), rgb("m_surfacePatternColor"), rgb("m_cutPatternColor")));
                     // (the lowest byte is red, the next green, the next blue)
                     if let Some(c) = m.int("m_color") {
                         let clear = m.num("m_transparency").filter(|t| t.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
@@ -535,7 +587,41 @@ impl Parts {
                     let rail = layout.number("NonContinuousRailInfo");
                     let mut below: Vec<f64> = objs.iter().filter(|o| o.class == rail && rail != 0).filter_map(|o| o.num("m_height")).filter(|h| h.is_finite() && h.abs() < 100.0).collect();
                     below.sort_by(|a, b| b.total_cmp(a));
-                    self.rail_types.insert(rec.id, (name(), num("m_topRailHeight"), below));
+                    let mut top = num("m_topRailHeight");
+                    if e.int("m_topRailTypeId").unwrap_or(-1) <= 0 {
+                        // (no rail of the special kind at its top: the highest of the others is the top)
+                        if let Some(h) = below.first().copied().filter(|h| *h > 0.1) {
+                            top = h;
+                            below.retain(|x| *x < h - 1e-6);
+                        }
+                    }
+                    self.rail_types.insert(rec.id, (name(), top, below));
+                    let one = |o: &Obj| RvtBaluster {
+                        space: match o.get("m_spaces") {
+                            Some(Val::Nums(v)) => v.first().copied().unwrap_or(0.0),
+                            _ => 0.0,
+                        },
+                        type_id: o.int("m_balusterTypeId").unwrap_or(-1),
+                        low: o.num("m_botOffset").unwrap_or(0.0),
+                        high: o.num("m_topOffset").unwrap_or(0.0),
+                        base_rail: o.int("m_baseReferenceId").unwrap_or(-1),
+                        top_rail: o.int("m_topReferenceId").unwrap_or(-2),
+                    };
+                    let place = e.link("m_oBalusterPlacement").and_then(|i| objs.get(i));
+                    let pattern = place.and_then(|p| p.link("m_oBalusterPattern")).and_then(|i| objs.get(i));
+                    let posts = place.and_then(|p| p.link("m_oPostPattern")).and_then(|i| objs.get(i));
+                    if let Some(p) = pattern {
+                        self.rail_rules.insert(
+                            rec.id,
+                            RvtRailRule {
+                                balusters: p.links.iter().filter(|l| l.0 == "m_balusters").filter_map(|l| objs.get(l.1)).map(one).collect(),
+                                end: p.num("m_endSpace").unwrap_or(0.0),
+                                left: p.int("m_leftOverJustify").unwrap_or(0),
+                                posts: ["m_oStartPost", "m_oEndPost", "m_oCornerPost"].iter().filter_map(|n| posts.and_then(|p| p.link(n))).filter_map(|i| objs.get(i)).map(one).collect(),
+                                rails: objs.iter().filter(|o| o.class == rail && rail != 0).map(|o| (o.int("m_railId").unwrap_or(0), o.num("m_height").unwrap_or(0.0))).collect(),
+                            },
+                        );
+                    }
                 }
                 return;
             }

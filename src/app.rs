@@ -692,6 +692,9 @@ impl App {
             } else if let Some(g) = self.doc.grids.iter_mut().find(|g| g.id == *id) {
                 g.a = f(g.a);
                 g.b = f(g.b);
+                if let Some(m) = g.mid {
+                    g.mid = Some(f(m));
+                }
             } else if let Some(l) = self.doc.levels.iter_mut().find(|l| l.id == *id) {
                 if let Xf::Move(d) = xf {
                     if matches!(v.kind, ViewKind::Elevation | ViewKind::Section) {
@@ -966,6 +969,16 @@ impl App {
             "save_as" => self.save(true),
             "save_original" => self.save_original(),
             "export_dxf" => self.export("dxf", ctx),
+            "export_dwg" => self.export("dwg", ctx),
+            "export_dwg3d" => self.export("dwg3d", ctx),
+            "export_dgn" => self.export("dgn", ctx),
+            "export_dgn3d" => self.export("dgn3d", ctx),
+            "export_dwfx" => self.export("dwfx", ctx),
+            "export_dwfx_sheets" => self.export("dwfx sheets", ctx),
+            "export_sat" => self.export("sat", ctx),
+            "export_fbx" => self.export("fbx", ctx),
+            "export_dae" => self.export("dae", ctx),
+            "export_glb" => self.export("glb", ctx),
             "export_svg" => self.export("svg", ctx),
             "export_obj" => self.export("obj", ctx),
             "export_pdf" => self.export("pdf", ctx),
@@ -1362,7 +1375,8 @@ impl App {
             match (&f.family, f.kind.starts_with("family")) {
                 (Some(fam), true) => {
                     self.push_undo();
-                    let (n, kind) = crate::orig::add_family(&mut self.doc, fam);
+                    let made = crate::rvt_family::family_shape(&path).unwrap_or_default();
+                    let (n, kind) = crate::orig::add_family_with(&mut self.doc, fam, made.shape.as_ref());
                     self.dirty |= n > 0;
                     lines.push(format!("Family \"{}\", category {}.", fam.name, if fam.category.is_empty() { "unknown" } else { &fam.category }));
                     lines.push(format!("Added {} types to this project as {} types, with the sizes the file lists:", n, kind.label()));
@@ -1370,7 +1384,15 @@ impl App {
                         let sizes: Vec<String> = params.iter().filter(|(k, _)| ["Width", "Height", "Depth", "Length"].contains(&k.as_str())).map(|(k, v)| format!("{} {}", k, v)).collect();
                         lines.push(format!("   {}   {}", t, sizes.join(", ")));
                     }
-                    lines.push("Not brought in: the family's shape. Its types are drawn with BIMCraft's own symbol for that kind.".into());
+                    match &made.shape {
+                        Some(s) if kind.geo() == Geo::Point => {
+                            let size = [0, 1, 2].map(|k| fmt_len(s.hi[k] - s.lo[k], self.doc.units)).join(" x ");
+                            lines.push(format!("Its shape came in too: {} faces from {} pieces, {size}. Whatever is placed with these types shows it.", s.faces.len(), made.pieces));
+                            lines.push("Every type shows the shape the file was saved with: a family file keeps the shape of one size only, and the rules that reshape it for the other sizes are not followed.".into());
+                        }
+                        Some(_) => lines.push("Its shape was read, but doors and windows are drawn with BIMCraft's own symbols, which fit their wall.".into()),
+                        None => lines.push("The file keeps no solid shape of its own (a family made only of lines, hollows or other families' rules): its types are drawn with BIMCraft's own symbol for that kind.".into()),
+                    }
                     self.status = format!("Added {} types from {}", n, file_name);
                 }
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
@@ -1383,7 +1405,7 @@ impl App {
                     self.orig_path = Some(path.clone());
                     self.dirty = true;
                     lines.extend(more);
-                    lines.push("Save keeps everything in a BIMCraft project file. File > Save a Revit Copy writes changed names, numbers, marks, comments, text notes, view scales and moved furniture into a copy of this file; new, deleted and resized things cannot be written into it yet.".into());
+                    lines.push("Save keeps everything in a BIMCraft project file. File > Save a Revit Copy writes changed names, numbers, marks, comments, text notes, view scales and moved furniture (standing by itself or staying on its level floor) into a copy of this file; new, deleted and resized things, level heights and things attached to walls cannot be written into it.".into());
                     self.status = format!("Opened {}", file_name);
                 }
             }
@@ -1507,14 +1529,14 @@ impl App {
             self.status = "Open a schedule first, then export it as a table.".into();
             return;
         }
-        let sheets: Vec<View> = if what == "sheets" {
+        let sheets: Vec<View> = if what.ends_with("sheets") {
             let mut s: Vec<View> = self.doc.views.iter().filter(|x| x.kind == ViewKind::Sheet).cloned().collect();
             s.sort_by(|a, b| natural_cmp(&a.sheet_no, &b.sheet_no));
             s
         } else {
             vec![]
         };
-        if what == "sheets" && sheets.is_empty() {
+        if what.ends_with("sheets") && sheets.is_empty() {
             self.status = "This project has no sheets yet. Add one with Sheet on the View tab.".into();
             return;
         }
@@ -1524,6 +1546,16 @@ impl App {
             "stl" => ("stl", "STL 3D model", self.doc.info.name.clone()),
             "ifc" => ("ifc", "IFC building model", self.doc.info.name.clone()),
             "dxf" => ("dxf", "DXF drawing", v.name.clone()),
+            "dwg" => ("dwg", "DWG drawing", v.name.clone()),
+            "dwg3d" => ("dwg", "DWG drawing", self.doc.info.name.clone()),
+            "dgn" => ("dgn", "DGN drawing (version 7)", v.name.clone()),
+            "dgn3d" => ("dgn", "DGN drawing (version 7)", self.doc.info.name.clone()),
+            "dwfx" => ("dwfx", "DWFx document", v.name.clone()),
+            "dwfx sheets" => ("dwfx", "DWFx document", format!("{} sheets", self.doc.info.name)),
+            "sat" => ("sat", "SAT solids", self.doc.info.name.clone()),
+            "fbx" => ("fbx", "FBX 3D scene", self.doc.info.name.clone()),
+            "dae" => ("dae", "COLLADA 3D scene", self.doc.info.name.clone()),
+            "glb" => ("glb", "glTF 3D scene", self.doc.info.name.clone()),
             "svg" => ("svg", "SVG drawing", v.name.clone()),
             "obj" => ("obj", "OBJ 3D model", self.doc.info.name.clone()),
             "csv" => ("csv", "Table (CSV)", v.name.clone()),
@@ -1531,12 +1563,34 @@ impl App {
         };
         let Some(path) = crate::buttons::FileDialog::new().add_filter(label, &[ext]).set_file_name(format!("{}.{}", clean_file_name(&base), ext)).save_file() else { return };
         let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
+        use crate::cad;
+        if matches!(what, "dwg" | "dxf" | "dwg3d" | "sat" | "fbx" | "dae" | "glb") {
+            let write = |b: Vec<u8>| std::fs::write(&path, b).map_err(|e| format!("Could not export: {e}"));
+            let done = match what {
+                "dwg" | "dxf" => {
+                    let d = cad::flat(&self.doc, &view_prims(&self.doc, &v, &hide));
+                    let d = if what == "dwg" { cad::dwg(&d) } else { cad::dxf(&d) };
+                    d.and_then(write).map(|_| String::new())
+                }
+                "dwg3d" => cad::dwg(&cad::model(&self.doc)).and_then(write).map(|_| String::new()),
+                "sat" => cad::sat(&self.doc).and_then(|(b, n, out)| write(b).map(|_| format!(": {n} solids{}", if out > 0 { format!("; {out} things without a closed shape were left out") } else { String::new() }))),
+                _ => cad::write_scene(&self.doc, &path).map(|n| format!(": {n} things")),
+            };
+            self.status = match done {
+                Ok(more) => format!("Exported {}{more}", path.display()),
+                Err(why) => why,
+            };
+            return;
+        }
         let data: Vec<u8> = match what {
-            "dxf" => export::dxf(&view_prims(&self.doc, &v, &hide), self.doc.units).into_bytes(),
             "svg" => export::svg(&view_prims(&self.doc, &v, &hide), self.doc.units).into_bytes(),
             "obj" => export::obj(&self.doc).into_bytes(),
             "pdf" => crate::files_out::pdf(&self.doc, &[v.clone()], &self.hides),
             "sheets" => crate::files_out::pdf(&self.doc, &sheets, &self.hides),
+            "dgn" => crate::dgn::flat(&self.doc, &view_prims(&self.doc, &v, &hide)),
+            "dgn3d" => crate::dgn::model(&self.doc),
+            "dwfx" => crate::dwf::write(&self.doc, &[v.clone()], &self.hides),
+            "dwfx sheets" => crate::dwf::write(&self.doc, &sheets, &self.hides),
             "stl" => crate::files_out::stl(&self.doc),
             "ifc" => crate::files_out::ifc(&self.doc).into_bytes(),
             "csv" => {
@@ -1563,10 +1617,15 @@ impl App {
             self.status = "Open a plan, drafting view or sheet to bring lines into.".into();
             return;
         }
-        let Some(path) = crate::buttons::FileDialog::new().add_filter("DXF drawing", &["dxf"]).pick_file() else { return };
-        match std::fs::read_to_string(&path) {
-            Ok(text) => {
-                let lines = export::import_dxf(&text, self.doc.units);
+        let Some(path) = crate::buttons::FileDialog::new().add_filter("DXF, DWG or DGN drawing", &["dxf", "dwg", "dgn"]).pick_file() else { return };
+        let k = if self.doc.units == UnitSys::Metric { mm(1.0) } else { 1.0 / 12.0 };
+        let read = std::fs::read(&path).map_err(|e| format!("Could not read that file: {e}")).and_then(|b| {
+            let end = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let d = crate::cad::read_drawing(b, &end, k)?.0;
+            Ok(d.lines.into_iter().map(|(a, b)| (p2(a[0], a[1]), p2(b[0], b[1]))).filter(|(a, b)| a.dist(*b) > 1e-6).collect::<Vec<_>>())
+        });
+        match read {
+            Ok(lines) => {
                 if lines.is_empty() {
                     self.status = "No lines were found in that drawing.".into();
                     return;
@@ -1582,7 +1641,7 @@ impl App {
                 self.cams.remove(&v.id);
                 self.status = format!("Brought in {} line(s) as detail lines.", n);
             }
-            Err(e) => self.status = format!("Could not read that file: {}", e),
+            Err(e) => self.status = e,
         }
     }
 

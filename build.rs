@@ -22,10 +22,47 @@ fn entry(out: &mut Vec<u8>, kind: u16, number: u16, data: &[u8]) {
     }
 }
 
+/// On Windows a program file cannot be replaced while a window of it is open, so a build
+/// with BIMCraft running would stop with "Access is denied". Such a file can be given another
+/// name, though: the open window goes on working from it and the new program takes the usual
+/// name. Set-aside files nobody uses any more are cleared away on the next build.
+fn step_aside(out_dir: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    // (OUT_DIR lies somewhere under <target>/<profile>/build; how deep differs between
+    // versions of the build tool)
+    let Some(folder) = Path::new(out_dir).ancestors().find(|a| a.file_name().is_some_and(|n| n == "build")).and_then(|b| b.parent()) else { return };
+    let name = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
+    let aside = format!("{name}-in-use-");
+    for old in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()) {
+        let stale = old.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&aside)) && old.extension().is_some_and(|e| e == "exe");
+        if stale {
+            // (one still in use stays: this fails for it, and that is fine)
+            let _ = std::fs::remove_file(&old);
+        }
+    }
+    let program = folder.join(format!("{name}.exe"));
+    let in_use = program.is_file() && std::fs::OpenOptions::new().write(true).open(&program).is_err();
+    if in_use {
+        for n in 1..1000 {
+            let to = folder.join(format!("{aside}{n}.exe"));
+            if !to.exists() {
+                let _ = std::fs::rename(&program, &to);
+                break;
+            }
+        }
+    }
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/bimcraft.ico");
+    // (run again whenever the program is about to be built again)
+    println!("cargo:rerun-if-changed=src");
+    println!("cargo:rerun-if-changed=Cargo.lock");
     let var = |n: &str| std::env::var(n).unwrap_or_default();
+    step_aside(&var("OUT_DIR"));
     let takes_it = var("CARGO_CFG_TARGET_ENV") == "msvc" || var("CARGO_ENCODED_RUSTFLAGS").contains("lld");
     if var("CARGO_CFG_TARGET_OS") != "windows" || !takes_it {
         return;

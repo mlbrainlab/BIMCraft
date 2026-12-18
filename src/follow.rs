@@ -147,7 +147,7 @@ impl Doc {
         }
         // (walls come before other things)
         on.sort_by_key(|o| !walls.contains_key(&o.1));
-        let grids: Vec<((P2, P2), Id)> = self.grids.iter().filter(|g| seg_dist(p, g.a, g.b) < NEAR).map(|g| ((g.a, g.b), g.id)).collect();
+        let grids: Vec<((P2, P2), Id)> = self.grids.iter().filter(|g| g.mid.is_none() && seg_dist(p, g.a, g.b) < NEAR).map(|g| ((g.a, g.b), g.id)).collect();
         if let Some(first) = on.first() {
             if let Some(second) = on.iter().find(|o| o.1 != first.1 && apart(o.0, first.0)).or_else(|| on.iter().find(|o| apart(o.0, first.0))) {
                 return vec![(first.1, first.2), (second.1, second.2)];
@@ -704,7 +704,7 @@ mod tests {
         assert_eq!(says(&app, edge), 1500.0);
         // between a wall and a grid line
         let g = app.doc.new_id();
-        app.doc.grids.push(Grid { id: g, name: "7".into(), file_id: 0, a: p2(mm(8000.0), mm(-1000.0)), b: p2(mm(8000.0), mm(5000.0)), words: vec![] });
+        app.doc.grids.push(Grid { id: g, name: "7".into(), file_id: 0, a: p2(mm(8000.0), mm(-1000.0)), b: p2(mm(8000.0), mm(5000.0)), mid: None, words: vec![] });
         let grid = dim(&mut app, &v, (5000.0, 2000.0), (8000.0, 2000.0), (6000.0, 2500.0));
         app.xform(&[g], Xf::Move(p2(mm(-500.0), 0.0)), &v, true);
         app.doc.follow_dims();
@@ -791,7 +791,7 @@ mod tests {
         assert!(app.drive_dim(faces, mm(7000.0), false).unwrap_err().contains("pinned") && says(&app, faces) == 5500.0);
         // a grid line and a level
         let g = app.doc.new_id();
-        app.doc.grids.push(Grid { id: g, name: "7".into(), file_id: 0, a: p2(mm(8000.0), mm(-1000.0)), b: p2(mm(8000.0), mm(5000.0)), words: vec![] });
+        app.doc.grids.push(Grid { id: g, name: "7".into(), file_id: 0, a: p2(mm(8000.0), mm(-1000.0)), b: p2(mm(8000.0), mm(5000.0)), mid: None, words: vec![] });
         let grid = dim(&mut app, &v, (6200.0, 2000.0), (8000.0, 2000.0), (7000.0, 2500.0));
         app.drive_dim(grid, mm(3000.0), false).unwrap();
         assert_eq!((app.doc.grids[0].a.x * 304.8).round(), 9200.0);

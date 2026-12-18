@@ -451,6 +451,13 @@ pub fn patterned(c: &mut Ctx, e: &Element) -> bool {
     if name.is_empty() || e.kind != Kind::Region {
         return false;
     }
+    if let Some(p) = c.doc.patterns.get(&name) {
+        c.poly(e.id, e.pts.clone(), 2, WHITE);
+        for (a, b) in p.lines(&e.pts, c.pm / MM, 3_000) {
+            c.cline(e.id, a, b, 1, BLACK, false);
+        }
+        return true;
+    }
     let gap = c.doc.setting_num("Fill Patterns", &name, 1, 2.0).max(0.3) * c.pm;
     let ang = c.doc.setting_num("Fill Patterns", &name, 2, 45.0).to_radians();
     let crossed = c.doc.setting("Fill Patterns", &name, 3) == "Yes";
@@ -531,6 +538,7 @@ pub fn tag_shape(c: &mut Ctx, e: &Element, words: &str, h_mm: f64) -> bool {
             let o = d.perp() * (p - h.pts[0]).dot(d.perp());
             if h.pts.len() > 2 {
                 let way = c.doc.stair_plan(&h).path;
+                let d = if way.len() > 1 { (way[1] - way[0]).norm() } else { d };
                 c.push(id, Shape::Circle(way[0], 0.8 * pm), 1, BLACK, Some([0, 0, 0, 255]), false);
                 for k in 1..way.len() {
                     if k + 1 < way.len() { c.line(id, way[k - 1], way[k], 2) } else { c.arrow(id, way[k - 1], way[k], 2) }

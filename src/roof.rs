@@ -267,6 +267,35 @@ pub fn shrink(outline: &[P2], speed: &[f64]) -> Option<Vec<Vec<(P2, f64)>>> {
 pub fn gables(e: &Element) -> Vec<usize> {
     e.prop("Gable Sides").split([',', ' ']).filter_map(|s| s.trim().parse::<usize>().ok()).filter(|n| *n >= 1 && *n <= e.pts.len()).map(|n| n - 1).collect()
 }
+/// The sides with a slope of their own, by their place in its points, and how steep they are.
+pub fn own_slopes(e: &Element) -> Vec<(usize, f64)> {
+    let one = |s: &str| {
+        let (n, deg) = s.split_once('=')?;
+        let (n, deg) = (n.trim().parse::<usize>().ok()?, deg.trim().trim_end_matches('°').parse::<f64>().ok()?);
+        (n >= 1 && n <= e.pts.len() && deg > 0.5 && deg < 88.0).then_some((n - 1, deg.to_radians()))
+    };
+    e.prop(OWN).split([',', ' ']).filter_map(one).collect()
+}
+pub const OWN: &str = "Side Slopes";
+/// Writes them down, as "2=45 4=20" (side and degrees).
+pub fn set_own_slopes(e: &mut Element, list: &[(usize, f64)]) {
+    let mut l = list.to_vec();
+    l.sort_by_key(|x| x.0);
+    let words: Vec<String> = l.iter().map(|(i, s)| format!("{}={}", i + 1, (s.to_degrees() * 100.0).round() / 100.0)).collect();
+    e.set_prop(OWN, words.join(" "));
+}
+/// The slope of one side: its own, or the roof's.
+pub fn slope_at(e: &Element, side: usize) -> f64 {
+    own_slopes(e).iter().find(|x| x.0 == side).map(|x| x.1).unwrap_or(e.slope.abs())
+}
+/// The true size of the sloping faces, when some side has a slope of its own.
+pub fn sloped_area(e: &Element) -> Option<f64> {
+    if e.prop(OWN).is_empty() {
+        return None;
+    }
+    let l = parts(e);
+    (!l.is_empty()).then(|| l.iter().filter(|p| !p.gable).map(|p| poly_area(&p.pts.iter().map(|q| q.0).collect::<Vec<_>>()).abs() / slope_at(e, p.side).cos()).sum())
+}
 /// The parts of a roof whose sides slope; none for a flat one, or one that can't be closed.
 pub fn parts(e: &Element) -> Vec<Part> {
     let m = e.pts.len();
@@ -277,8 +306,9 @@ pub fn parts(e: &Element) -> Vec<Part> {
     let up = gables(e);
     // the place of a side once the outline runs against the clock
     let side = |i: usize| if turned { (2 * m - 2 - i) % m } else { i };
-    let flat = 1.0 / e.slope.abs().tan();
-    let speed: Vec<f64> = (0..m).map(|i| if up.contains(&side(i)) { 0.0 } else { flat }).collect();
+    let own = own_slopes(e);
+    let steep = |i: usize| own.iter().find(|x| x.0 == i).map(|x| x.1).unwrap_or(e.slope.abs());
+    let speed: Vec<f64> = (0..m).map(|i| if up.contains(&side(i)) { 0.0 } else { 1.0 / steep(side(i)).tan() }).collect();
     let Some(list) = shrink(&ccw(e.pts.clone()), &speed) else { return vec![] };
     let down = e.slope.signum();
     list.into_iter().enumerate().filter(|(_, p)| p.len() >= 3).map(|(i, p)| Part { side: side(i), gable: speed[i] == 0.0, pts: p.into_iter().map(|(q, h)| (q, h * down)).collect() }).collect()
@@ -361,6 +391,50 @@ mod tests {
             }
         }
         assert_eq!(bad, 0);
+    }
+    #[test]
+    fn every_side_can_have_its_own_slope() {
+        // 45 degrees on three sides of 20 x 10, 26.565 (1 in 2) on the long one at the bottom:
+        // the ridge lies twice as far from that side as from the other
+        let mut d = Doc::new(crate::units::UnitSys::Metric);
+        let level = d.levels[0].id;
+        let mut e = d.make(Kind::Roof, level, None);
+        e.pts = pts(&[(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0)]);
+        e.slope = 45f64.to_radians();
+        let half = 0.5f64.atan();
+        set_own_slopes(&mut e, &[(0, half)]);
+        assert_eq!(e.prop(OWN), "1=26.57");
+        let l = parts(&e);
+        let top = l.iter().flat_map(|p| &p.pts).fold((0.0, 0.0), |m: (f64, f64), p| if p.1 > m.1 { (p.0.y, p.1) } else { m });
+        assert!((top.0 - 20.0 / 3.0).abs() < 2e-3 && (top.1 - 10.0 / 3.0).abs() < 2e-3, "{top:?}");
+        for p in &l {
+            let (a, n) = (e.pts[p.side], (e.pts[(p.side + 1) % 4] - e.pts[p.side]).norm().perp());
+            assert!(p.pts.iter().all(|(q, h)| ((*q - a).dot(n) * slope_at(&e, p.side).tan() - h).abs() < 1e-3));
+        }
+        let by_hand: f64 = l.iter().map(|p| poly_area(&p.pts.iter().map(|q| q.0).collect::<Vec<_>>()) / slope_at(&e, p.side).cos()).sum();
+        assert!((sloped_area(&e).unwrap() - by_hand).abs() < 1e-6 && by_hand < 200.0 / 45f64.to_radians().cos());
+        // crooked outlines with chance slopes close as well
+        let mut seed = 11u64;
+        let mut chance = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / (1u64 << 31) as f64
+        };
+        let mut bad = vec![];
+        for k in 0..400 {
+            let n = 4 + k % 7;
+            let p: Vec<P2> = (0..n).map(|i| p2(8.0 + 14.0 * chance(), 0.0).rot((i as f64 + 0.6 * chance()) * std::f64::consts::TAU / n as f64)).collect();
+            let speed: Vec<f64> = (0..n).map(|_| 0.5 + 2.0 * chance()).collect();
+            match shrink(&p, &speed) {
+                None => bad.push(k),
+                Some(l) => {
+                    for (i, part) in l.iter().enumerate() {
+                        let (a, n) = (p[i], (p[(i + 1) % n] - p[i]).norm().perp());
+                        assert!(part.iter().all(|(q, h)| ((*q - a).dot(n) - h * speed[i]).abs() < 1e-4));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} did not close: {:?}", bad.len(), &bad[..bad.len().min(9)]);
     }
     #[test]
     fn sides_keep_their_places_in_a_turned_outline() {

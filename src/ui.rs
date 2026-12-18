@@ -370,6 +370,13 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 len_row(ui, "Unconnected Height", &mut e.h, u);
             }
             check_row(ui, "Room Bounding", &mut e.room_bounding);
+            // (a wall that leans: 0 stands upright, more leans to its outer side)
+            let mut lean = e.num(crate::lean::ANGLE, 0.0);
+            ui.label(crate::lean::ANGLE);
+            if ui.add(egui::DragValue::new(&mut lean).speed(0.5).range(-crate::lean::MOST..=crate::lean::MOST).suffix("°")).on_hover_text("0 stands upright; more leans the wall over to its outer side, less than 0 to its inner side.").changed() {
+                e.set_prop(crate::lean::ANGLE, format!("{}", (lean * 100.0).round() / 100.0));
+            }
+            ui.end_row();
             sect(ui, "Structural");
             check_row(ui, "Structural", &mut e.structural);
             sect(ui, "Dimensions");
@@ -425,6 +432,14 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             sect(ui, "Dimensions");
             if k == Roof {
                 deg_row(ui, "Slope", &mut e.slope);
+                let mut own = crate::roof::own_slopes(e);
+                let was = own.clone();
+                for (i, s) in own.iter_mut() {
+                    deg_row(ui, &format!("Slope of Side {}", *i + 1), s);
+                }
+                if own != was {
+                    crate::roof::set_own_slopes(e, &own);
+                }
             }
             len_row(ui, if k == Shaft { "Height" } else { "Thickness" }, &mut e.h, u);
             ro(ui, "Perimeter", fmt_len(poly_perimeter(&e.pts), u));
@@ -524,7 +539,24 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             ro(ui, "Actual Riser Height", fmt_len(c.riser, u));
             ro(ui, if e.pts.len() > 2 { "Length Along the Middle" } else { "Run Length" }, fmt_len(doc.length(e), u));
             ro(ui, "Stair Height", fmt_len(c.height, u));
-            if e.pts.len() > 2 {
+            if crate::stairs::is_round(e) {
+                let mut r = e.pts[0].dist(e.pts[1]);
+                let was = r;
+                len_row(ui, "Radius to the Middle", &mut r, u);
+                if (r - was).abs() > 1e-9 && was > 1e-6 {
+                    // the centre stays; the first step moves out or in
+                    let by = (e.pts[0] - e.pts[1]).norm() * (r.max(e.w * 0.5 + mm(50.0)) - was);
+                    e.pts[0] = e.pts[0] + by;
+                    e.pts[2] = e.pts[2] + by;
+                }
+                ro(ui, "Turns By", format!("{:.0}°", (c.run / e.pts[0].dist(e.pts[1]).max(1e-6)).to_degrees()));
+                let mut left = (e.pts[0] - e.pts[1]).cross(e.pts[2] - e.pts[0]) > 0.0;
+                let was = left;
+                check_row(ui, "Turns to the Left", &mut left);
+                if left != was {
+                    e.pts[2] = e.pts[0] * 2.0 - e.pts[2];
+                }
+            } else if e.pts.len() > 2 {
                 ui.label("At the Turns");
                 let mut now = if e.prop("Turns") == "Winders" { "Winders" } else { "Landing" }.to_string();
                 let was = now.clone();
@@ -1252,10 +1284,20 @@ impl App {
                             roomy(ui);
                             mi(ui, &mut run, "This view or sheet as a PDF", "export_pdf");
                             mi(ui, &mut run, "All sheets as one PDF", "export_sheets");
+                            mi(ui, &mut run, "This view as a DWG drawing", "export_dwg");
                             mi(ui, &mut run, "This view as a DXF drawing", "export_dxf");
+                            mi(ui, &mut run, "This view as a DGN drawing", "export_dgn");
+                            mi(ui, &mut run, "This view or sheet as a DWFx document", "export_dwfx");
+                            mi(ui, &mut run, "All sheets as one DWFx document", "export_dwfx_sheets");
                             mi(ui, &mut run, "This view as an SVG drawing", "export_svg");
                             mi(ui, &mut run, "This view as a PNG image", "export_png");
                             mi(ui, &mut run, "The building as an IFC file", "export_ifc");
+                            mi(ui, &mut run, "The 3D model as a DWG drawing", "export_dwg3d");
+                            mi(ui, &mut run, "The 3D model as a DGN drawing", "export_dgn3d");
+                            mi(ui, &mut run, "The 3D model as an FBX file", "export_fbx");
+                            mi(ui, &mut run, "The 3D model as SAT solids", "export_sat");
+                            mi(ui, &mut run, "The 3D model as a COLLADA file", "export_dae");
+                            mi(ui, &mut run, "The 3D model as a glTF file", "export_glb");
                             mi(ui, &mut run, "The 3D model as an OBJ file", "export_obj");
                             mi(ui, &mut run, "The 3D model as an STL file", "export_stl");
                             mi(ui, &mut run, "This schedule as a CSV table", "export_csv");
@@ -1266,14 +1308,12 @@ impl App {
                             mi(ui, &mut run, "The types of the project as a table", "export_types");
                             ui.separator();
                             ui.label(RichText::new("In the original, not built (file formats that are not published):").color(grey_text()));
-                            for n in ["DWG", "DGN", "DWF", "FBX", "NWC"] {
-                                ui.add_enabled(false, egui::Button::new(n));
-                            }
+                            ui.add_enabled(false, egui::Button::new("NWC"));
                         });
                         ui.menu_button("Import", |ui| {
                             roomy(ui);
-                            mi(ui, &mut run, "Lines from a DXF drawing", "import_dxf");
-                            mi(ui, &mut run, "A drawing or 3D shape (DXF, OBJ, STL)", "import_cad");
+                            mi(ui, &mut run, "Lines from a DWG, DXF or DGN drawing", "import_dxf");
+                            mi(ui, &mut run, "A drawing or 3D shape (DWG, DGN, SAT, FBX ...)", "import_cad");
                             mi(ui, &mut run, "The lines of a PDF", "import_pdf");
                             mi(ui, &mut run, "A picture", "import_image");
                             mi(ui, &mut run, "Rooms from a gbXML file", "import_gbxml");
@@ -1628,7 +1668,10 @@ impl App {
                     text_row(ui, "Name", &mut self.doc.grids[gi].name);
                     sect(ui, "Dimensions");
                     let g = &self.doc.grids[gi];
-                    ro(ui, "Length", fmt_len(g.a.dist(g.b), u));
+                    ro(ui, "Length", fmt_len(g.length(), u));
+                    if let Some(r) = g.radius() {
+                        ro(ui, "Radius", fmt_len(r, u));
+                    }
                 });
             } else if let Some(li) = ids.first().and_then(|i| self.doc.levels.iter().position(|l| l.id == *i)) {
                 ui.label(RichText::new("  Levels (1)").strong());

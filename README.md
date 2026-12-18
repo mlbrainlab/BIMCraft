@@ -16,9 +16,10 @@ without Revit, with the limits listed below.
 
 ## What it does
 
-- **Architecture:** walls, curtain walls, doors, windows, columns, floors, ceilings, roofs
-  over any outline with hips, valleys and gable ends, straight and turning stairs, ramps,
-  railings, shafts, rooms, levels and grids.
+- **Architecture:** walls (also leaning ones), curtain walls, doors, windows, columns, floors,
+  ceilings, roofs over any outline with hips, valleys, gable ends and a slope of its own for
+  each side, straight, turning, curved and spiral stairs, ramps, railings with rules for
+  their rails and balusters, shafts, rooms, levels and straight or curved grid lines.
 - **Structure and systems:** beams, braces and foundations; ducts, pipes, cable trays,
   conduits, fixtures and equipment.
 - **Drawings:** floor and ceiling plans, elevations, sections, 3D, drafting views and legends,
@@ -45,24 +46,30 @@ without Revit, with the limits listed below.
 - **Working together:** several people share one project through a folder they can all reach,
   with history, requests and restoring of earlier states. Levels, grids and walls can be
   copied from another project and watched for changes.
-- **Scripts:** a small language, JavaScript or TypeScript, boxes joined by wires, and studies that try many
+- **Scripts:** a small language, JavaScript, TypeScript or Python, boxes joined by wires, and studies that try many
   inputs. A script can also run by itself whenever something is added, changed or deleted.
 - **AI assistants:** an assistant that speaks MCP can look at the open project, measure it,
   make pictures of it and change it, also with the program's own buttons. You choose how far it may go and when you are asked;
   every change can be undone and is written down. (Manage, Macros and Scripts, AI Assistant.)
-- **Link and import:** other BIMCraft or Revit projects, IFC, DXF, PDF line work, OBJ, STL,
-  point clouds, ground points, gbXML and pictures.
-- **Export:** PDF, IFC, gbXML, DXF, SVG, PNG, OBJ, STL, CSV tables, and a 3D web page anyone
-  can open in a browser.
+- **Link and import:** other BIMCraft or Revit projects, Revit family files (their types and
+  their shape), IFC, DWG, DXF, DGN (version 7), SAT, FBX, COLLADA, glTF, DWFx, PDF line work,
+  OBJ, STL, point clouds, ground points, gbXML and pictures.
+- **Export:** PDF, IFC, gbXML, DWG, DXF, DGN (version 7), DWFx, SAT, FBX, COLLADA, glTF, SVG,
+  PNG, OBJ, STL, CSV tables, and a 3D web page anyone can open in a browser.
 
 Projects can be in millimetres or in feet and inches, and are saved as `.bimcraft` files.
 The window follows the computer's light or dark theme, or stays in the one you choose.
 
 ## Opening Revit files
 
-These come in: levels, grids, walls, floors, ceilings, roofs, rooms, doors, windows, placed
-families, stairs (with their step counts) and railings, ducts and pipes (also flexible ones), the colours
-of materials, phases, views, sheets and most schedules.
+These come in: levels, grids, walls (also leaning ones), floors, ceilings, roofs, rooms,
+doors, windows, placed families, stairs (with their step counts) and railings with the rules
+for their rails and balusters, ducts and pipes (also flexible ones), the colours and line
+patterns of materials, phases, views, sheets and most schedules.
+
+A family file (`.rfa`) adds its types to the open project together with the shape the file
+was saved with: whatever is placed with those types shows it. A family file keeps the shape
+of one size only, so every type shows that shape.
 
 Save keeps the whole project in a `.bimcraft` file.
 
@@ -76,8 +83,8 @@ opened from. The opened file is never changed.
 - The words of text notes, and notes that were moved (not those with a leader line).
 - The scale, detail level and display style of views that have no view template.
 - Furniture, plants and other placed things that were moved or turned, when they stand by
-  themselves: not in a group, not attached to a wall or floor, not cut by or connected to
-  anything else.
+  themselves or on a level floor they stay on: not in a group, not attached to a wall,
+  ceiling or work plane, not cut by or connected to anything else.
 
 Everything else that was moved, resized, added or deleted is not written; BIMCraft lists it
 after saving. New settings of a schedule (its columns, filters and sorting) are not written
@@ -88,24 +95,29 @@ program.
 
 Known gaps when opening Revit files:
 
-- Curved grids and leaning curtain walls are left out.
-- Materials show as plain colours, without patterns or pictures.
+- Curved grid lines are read the way curved walls are kept; no file at hand holds one, so
+  this could not be checked against a real one.
+- Materials show their colours and line patterns, not their pictures.
 - Views through a camera are drawn without perspective.
-- Railings show their type and rail heights, but not the rules for placing balusters.
+- A curtain wall that leans comes in leaning; its panels keep the shapes the file gives them.
 - Some measured areas differ from Revit's by up to 7% in the sample project used for testing.
 - Very large projects need a lot of memory: about 2 GB for a 183 MB file.
 
 ## What is not built yet
 
-- Writing new, deleted or resized things, walls, doors and level heights into Revit files, and
-  reading or writing DWG, DGN, SAT and SKP files. Their formats are not published; save those
-  as DXF, OBJ, STL or IFC first.
+- Writing new, deleted or resized things, walls, doors, level heights, and things in groups or
+  attached to walls into Revit files. Revit keeps the worked-out shape of everything that
+  depends on such a change (a wall under a moved level, the hole a door cuts) and only
+  works it out again itself; a copy changed from outside would hold a model that disagrees
+  with itself. Keep such changes in the BIMCraft project, or pass them on as IFC.
+- NWC, SKP, DGN version 8 and the older DWF files: their formats are not published. Save
+  those as DWG, DXF, IFC, DGN version 7 or DWFx first.
 - Everything that needs Autodesk's online services: cloud projects and rendering, the online
   component library, the parameters service and the assistant.
-- Python for scripts. TypeScript runs, but its types are not checked.
-- Reading the shapes out of the original's family files. Components can be made here, or
-  loaded from a family's list of types or a 3D shape.
-- Curved and spiral stairs, and roofs whose sides have different slopes.
+- TypeScript runs, but its types are not checked. Python runs the usual language without
+  its add-on libraries.
+- The rules of a family file that reshape it for each of its sizes: every type shows the one
+  shape the file was saved with. Doors and windows from family files keep BIMCraft's symbols.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.
 
@@ -123,9 +135,10 @@ You need [Rust](https://rustup.rs).
 
 GitHub builds all three versions: open **Actions**, then **Build for Windows, macOS and
 Linux**, choose the newest run and download them under **Artifacts**. The workflow runs when
-the source on `main` changes, or by hand with **Run workflow**. It also publishes the Windows
-version under **Releases**, once for each version number in `Cargo.toml`, and writes how the
-build went to the branch `build-report`.
+the source on `main` changes, or by hand with **Run workflow**. When all three were built, it
+publishes them together under **Releases**, once for each version number in `Cargo.toml`
+(up to 0.3.0 only the Windows version), and writes how the build went to the branch
+`build-report`.
 
 - The macOS app works on Apple silicon and Intel Macs. It is not signed by a registered
   developer, so macOS blocks it the first time; allow it in System Settings, Privacy &
@@ -159,6 +172,12 @@ from, and which are estimates.
 
 The letters in the window are [Inter](assets/fonts/Inter-LICENSE.txt), by The Inter Project
 Authors, under the SIL Open Font License.
+
+BIMCraft is built with libraries of others, each under its own licence: egui and eframe (MIT
+or Apache-2.0) for the window, Boa (MIT or Unlicense) for JavaScript, oxc (MIT) for
+TypeScript, Monty (MIT; the Python language itself under the Python Software Foundation
+License) for Python, and acadrust (MPL-2.0) for DWG, SAT, FBX, COLLADA and glTF files. The
+readers and writers for Revit, DGN and DWFx files are BIMCraft's own.
 
 BIMCraft is an independent project and is not affiliated with or endorsed by Autodesk. Autodesk
 and Revit are trademarks of Autodesk, Inc.

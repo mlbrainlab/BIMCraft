@@ -359,10 +359,11 @@ pub fn tools() -> Vec<Tool> {
         t("store_data", "Change", "Stores data of a defined kind on elements, or takes it away.", true, json!({"ids": ids, "kind": {"type": "string"}, "data": {"type": ["object", "null"], "description": "null takes it away"}}), &["ids", "kind", "data"]),
         t("run_script", "Change", "Runs BIMCraft's own small script language. Ask with help: true for its words.", true, json!({"code": {"type": "string", "maxLength": 200_000}, "help": {"type": "boolean"}}), &[]),
         t("run_javascript", "Change", "Runs JavaScript or TypeScript (types are taken out, not checked) for work with many steps. Every tool here is a function: bim.find_elements({category: 'Doors'}) gives the same answer object. print(...) and the last value come back. No files, no network. It is kept as one change.", true, json!({"code": {"type": "string", "maxLength": 200_000}}), &["code"]),
+        t("run_python", "Change", "Runs Python for work with many steps. Every tool here is a function: bim.find_elements(category='Doors') gives the same answer as a dict. print(...) and the last value come back. The language and its common modules, no installed packages; no files, no network. It is kept as one change.", true, json!({"code": {"type": "string", "maxLength": 200_000}}), &["code"]),
         t("list_buttons", "Ask", "Finds buttons of the program by words, for anything the other tools do not cover: what they are called, what they ask for, their options.", false, json!({"words": {"type": "string", "description": "Such as: gable, or railing stair"}, "limit": {"type": "integer", "minimum": 1, "maximum": 1000}}), &[]),
         t("press_button", "Change", "Presses a button of the program on a copy of the project, then clicks, types and uses the window it opens, all in one go: every call starts from the project as it is. Without do it tells what the button waits for and which controls its window has. What changed in the copy is then kept like any other change.", true, crate::buttons::schema(), &["button"]),
         t("create_level", "Change", "Adds a level with its floor plan and ceiling plan.", true, json!({"name": {"type": "string", "minLength": 1}, "elevation": {"type": "number"}}), &["name", "elevation"]),
-        t("create_grid", "Change", "Adds grid lines.", true, json!({"lines": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["name", "from", "to"], "properties": {"name": {"type": "string"}, "from": p2d, "to": p2d}}}}), &["lines"]),
+        t("create_grid", "Change", "Adds grid lines.", true, json!({"lines": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "object", "additionalProperties": false, "required": ["name", "from", "to"], "properties": {"name": {"type": "string"}, "from": p2d, "to": p2d, "through": p2d}}}}), &["lines"]),
         t("create_schedule", "Documents", "Adds a schedule of a category.", true, json!({"category": cat, "name": {"type": "string"}}), &["category"]),
         t("create_sheet", "Documents", "Adds a sheet and puts views on it, side by side.", true, json!({"number": {"type": "string"}, "name": {"type": "string", "minLength": 1}, "views": {"type": "array", "items": {"type": "string"}, "maxItems": 12}}), &["name"]),
         t("add_note", "Documents", "Writes a text note in a view.", true, json!({"view": {"type": "string"}, "at": p2d, "text": {"type": "string", "minLength": 1}, "height": {"type": "number", "exclusiveMinimum": 0, "description": "Letter height on paper in mm"}}), &["view", "at", "text"]),
@@ -1082,6 +1083,14 @@ pub fn act(s: &mut Snap, name: &str, a: &Value) -> Result<Answer, String> {
             let r = crate::js::run(s, a["code"].as_str().unwrap_or(""), &BTreeMap::new())?;
             json!({"said": r.said, "value": r.value}).into()
         }
+        "run_python" => {
+            if !s.scripts {
+                return Err("The person switched scripts off".into());
+            }
+            let code = a["code"].as_str().unwrap_or("");
+            let r = if crate::py::is_py(code) { crate::js::run(s, code, &BTreeMap::new())? } else { crate::js::run(s, &format!("# python\n{code}"), &BTreeMap::new()).map_err(|e| crate::py::line_before(&e))? };
+            json!({"said": r.said, "value": r.value}).into()
+        }
         "list_buttons" => crate::buttons::list(a).into(),
         "press_button" => crate::buttons::press(s, a)?,
         "create_level" => {
@@ -1103,7 +1112,7 @@ pub fn act(s: &mut Snap, name: &str, a: &Value) -> Result<Answer, String> {
                     return Err(format!("Grid \"{n}\" needs two different points"));
                 }
                 let id = s.doc.new_id();
-                s.doc.grids.push(Grid { id, name: n.into(), file_id: 0, a: x, b: y, words: vec![] });
+                s.doc.grids.push(Grid { id, name: n.into(), file_id: 0, a: x, b: y, mid: flat(&g["through"]).filter(|m| seg_dist(*m, x, y) > mm(1.0)), words: vec![] });
                 made.push(id);
             }
             json!({"ids": made}).into()

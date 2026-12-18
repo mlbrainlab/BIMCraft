@@ -474,7 +474,7 @@ pub fn skin(solids: &[Solid]) -> Vec<Face> {
                 if !up {
                     pts.reverse();
                 }
-                out.push(Face { id: s.id, pts, color: s.color, alpha: s.alpha, edges: Some(edges) });
+                out.push(Face { mat: 0, id: s.id, pts, color: s.color, alpha: s.alpha, edges: Some(edges) });
             }
         }
         for i in 0..m {
@@ -507,7 +507,7 @@ pub fn skin(solids: &[Solid]) -> Vec<Face> {
                 }
                 let pts = vec![[u.x, u.y, s.z0], [v.x, v.y, s.z0], [v.x, v.y, s.z1], [u.x, u.y, s.z1]];
                 let edges = (0..4).map(|k| (pts[k], pts[(k + 1) % 4])).filter(|(a, b)| real(*a, *b)).collect();
-                out.push(Face { id: s.id, pts, color: s.color, alpha: s.alpha, edges: Some(edges) });
+                out.push(Face { mat: 0, id: s.id, pts, color: s.color, alpha: s.alpha, edges: Some(edges) });
             }
         }
     }
@@ -817,7 +817,7 @@ fn arrow3(id: Id, tip: V3, up: f64, color: [u8; 3], out: &mut Vec<Face>) {
         if up > 0.0 {
             pts.reverse();
         }
-        out.push(Face { id, pts, color, alpha: 254, edges: None });
+        out.push(Face { mat: 0, id, pts, color, alpha: 254, edges: None });
     }
 }
 
@@ -881,17 +881,17 @@ pub fn kit_geometry(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>, bo
                 let c = poly_centroid(&base);
                 let m = base.len();
                 let ring = |k: usize| -> Vec<V3> { base.iter().map(|p| c.lerp(*p, r[k].1)).map(|p| [p.x, p.y, z0 + (z1 - z0) * r[k].0]).collect() };
-                faces.push(Face { id, pts: ring(0).into_iter().rev().collect(), color: col, alpha, edges: None });
+                faces.push(Face { mat: 0, id, pts: ring(0).into_iter().rev().collect(), color: col, alpha, edges: None });
                 for k in 0..r.len() - 1 {
                     let (lo, hi) = (ring(k), ring(k + 1));
                     for i in 0..m {
                         let j = (i + 1) % m;
                         let pts = if r[k + 1].1 < 1e-6 { vec![lo[i], lo[j], hi[i]] } else { vec![lo[i], lo[j], hi[j], hi[i]] };
-                        faces.push(Face { id, pts, color: col, alpha, edges: None });
+                        faces.push(Face { mat: 0, id, pts, color: col, alpha, edges: None });
                     }
                 }
                 if r[r.len() - 1].1 > 1e-6 {
-                    faces.push(Face { id, pts: ring(r.len() - 1), color: col, alpha, edges: None });
+                    faces.push(Face { mat: 0, id, pts: ring(r.len() - 1), color: col, alpha, edges: None });
                 }
                 for k in 0..12 {
                     let t = (k as f64 + 0.5) / 12.0;
@@ -1034,7 +1034,7 @@ pub fn kit_geometry(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>, bo
             }
             let c = poly_centroid(&e.pts);
             arrow3(id, [c.x, c.y, z0], e.h.max(1.0), col, &mut faces);
-            faces.push(Face { id, pts: ccw(e.pts.clone()).iter().map(|p| [p.x, p.y, top]).collect(), color: col, alpha: 60, edges: None });
+            faces.push(Face { mat: 0, id, pts: ccw(e.pts.clone()).iter().map(|p| [p.x, p.y, top]).collect(), color: col, alpha: 60, edges: None });
             return Some((solids, faces, true));
         }
         Support => {
@@ -1046,7 +1046,7 @@ pub fn kit_geometry(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>, bo
                 let b = rect_pts(c, e.w, e.w, 0.0);
                 for i in 0..4 {
                     let (p, q) = (b[i], b[(i + 1) % 4]);
-                    faces.push(Face { id, pts: vec![[p.x, p.y, z - e.h], [q.x, q.y, z - e.h], [c.x, c.y, z]], color: col, alpha: 255, edges: None });
+                    faces.push(Face { mat: 0, id, pts: vec![[p.x, p.y, z - e.h], [q.x, q.y, z - e.h], [c.x, c.y, z]], color: col, alpha: 255, edges: None });
                 }
                 if e.ty == "Roller" {
                     solids.push(sol(round_pts(c, r, 10), z - e.h - r * 0.6, z - e.h - r * 0.1, col, 255));
@@ -1095,11 +1095,11 @@ pub fn kit_geometry(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>, bo
                         for x in 0..w {
                             let (i0, i1) = (x as f64 / w as f64, (x + 1) as f64 / w as f64);
                             let (j1, j0) = (1.0 - y as f64 / h as f64, 1.0 - (y + 1) as f64 / h as f64);
-                            faces.push(Face { id, pts: vec![at(i0, j0), at(i1, j0), at(i1, j1), at(i0, j1)], color: img.get_pixel(x, y).0, alpha: 255, edges: Some(vec![]) });
+                            faces.push(Face { mat: 0, id, pts: vec![at(i0, j0), at(i1, j0), at(i1, j1), at(i0, j1)], color: img.get_pixel(x, y).0, alpha: 255, edges: Some(vec![]) });
                         }
                     }
                 }
-                None => faces.push(Face { id, pts: vec![at(0.0, 0.0), at(1.0, 0.0), at(1.0, 1.0), at(0.0, 1.0)], color: part_color(e).unwrap_or(col), alpha: 255, edges: None }),
+                None => faces.push(Face { mat: 0, id, pts: vec![at(0.0, 0.0), at(1.0, 0.0), at(1.0, 1.0), at(0.0, 1.0)], color: part_color(e).unwrap_or(col), alpha: 255, edges: None }),
             }
             return Some((solids, faces, true));
         }
@@ -1109,7 +1109,7 @@ pub fn kit_geometry(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>, bo
                 for (p, color) in &cl.pts {
                     let q = p2(p[0] as f64, p[1] as f64).rot(e.rot) + e.pts[0];
                     let z = p[2] as f64 + z0;
-                    faces.push(Face { id, pts: vec![[q.x + s, q.y, z], [q.x, q.y + s, z], [q.x - s * 0.5, q.y - s * 0.5, z + s]], color: *color, alpha: 254, edges: Some(vec![]) });
+                    faces.push(Face { mat: 0, id, pts: vec![[q.x + s, q.y, z], [q.x, q.y + s, z], [q.x - s * 0.5, q.y - s * 0.5, z + s]], color: *color, alpha: 254, edges: Some(vec![]) });
                 }
             }
             return Some((solids, faces, true));
@@ -1134,7 +1134,7 @@ pub fn ground_faces(doc: &Doc, e: &Element) -> Option<Vec<Face>> {
         for t in doc.ground_mesh(h) {
             let flat = [p2(t[0][0], t[0][1]), p2(t[1][0], t[1][1]), p2(t[2][0], t[2][1])];
             for p in poly_inside(&flat, &e.pts) {
-                out.push(Face { id: e.id, pts: p.iter().map(|q| [q.x, q.y, plane_z(&t, *q) + mm(20.0)]).collect(), color: col, alpha: 255, edges: Some(vec![]) });
+                out.push(Face { mat: 0, id: e.id, pts: p.iter().map(|q| [q.x, q.y, plane_z(&t, *q) + mm(20.0)]).collect(), color: col, alpha: 255, edges: Some(vec![]) });
             }
         }
         return Some(out);
@@ -1158,13 +1158,13 @@ pub fn ground_faces(doc: &Doc, e: &Element) -> Option<Vec<Face>> {
             sides.entry(key(t[i], t[(i + 1) % 3])).or_insert((t[i], t[(i + 1) % 3], 0)).2 += 1;
         }
         let edges = if doc.kit.smooth_ground { Some(vec![]) } else { None };
-        out.push(Face { id: e.id, pts: t.to_vec(), color: col, alpha: 255, edges });
+        out.push(Face { mat: 0, id: e.id, pts: t.to_vec(), color: col, alpha: 255, edges });
     }
     let mut rim: Vec<_> = sides.into_iter().filter(|s| s.1 .2 == 1).collect();
     rim.sort_by_key(|s| s.0);
     for (_, (a, b, _)) in rim {
         let c = col.map(|x| (x as f64 * 0.7) as u8);
-        out.push(Face { id: e.id, pts: vec![[a[0], a[1], low], [b[0], b[1], low], b, a], color: c, alpha: 255, edges: Some(vec![(a, b)]) });
+        out.push(Face { mat: 0, id: e.id, pts: vec![[a[0], a[1], low], [b[0], b[1], low], b, a], color: c, alpha: 255, edges: Some(vec![(a, b)]) });
     }
     Some(out)
 }
@@ -1206,8 +1206,8 @@ pub fn finish(doc: &Doc, e: &Element, shape: (Vec<Solid>, Vec<Face>)) -> (Vec<So
         for f in &mut faces {
             let side = format!("Paint {}", face_side(f.normal()));
             let name = e.props.get(&side).or_else(|| e.props.get("Paint all"));
-            if let Some(c) = name.and_then(|n| doc.material_color(n)) {
-                f.color = c;
+            if let Some((n, c)) = name.and_then(|n| doc.material_color(n).map(|c| (n, c))) {
+                (f.color, f.mat) = (c, crate::pattern::key(n));
             }
         }
     }

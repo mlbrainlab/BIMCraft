@@ -25,9 +25,10 @@ pub struct Input {
 /// The `input` lines of a script.
 pub fn inputs(text: &str) -> Vec<Input> {
     let none = Names::new();
+    let note = if crate::py::is_py(text) { "#" } else { "//" };
     text.lines()
-        // (JavaScript has them in its notes)
-        .filter_map(|l| l.trim().trim_start_matches("//").trim_start().strip_prefix("input "))
+        // (JavaScript and Python have them in their notes)
+        .filter_map(|l| l.trim().trim_start_matches(note).trim_start().strip_prefix("input "))
         .filter_map(|l| {
             let (name, rest) = l.split_once('=')?;
             let after = |w: &str| -> Option<f64> {
@@ -154,8 +155,9 @@ struct Run<'a> {
 /// "when deleted Rooms", "when added anything". JavaScript has these lines in its notes.
 pub fn waits_for(text: &str) -> Vec<(String, String)> {
     let js = crate::js::is_js(text);
+    let note = if crate::py::is_py(text) { "#" } else { "//" };
     text.lines()
-        .filter_map(|l| if js { l.trim().strip_prefix("//") } else { Some(l) })
+        .filter_map(|l| if js { l.trim().strip_prefix(note) } else { Some(l) })
         .filter_map(|l| l.trim().strip_prefix("when "))
         .filter_map(|l| l.trim().split_once(' '))
         .filter(|(w, _)| ["added", "changed", "deleted"].contains(w))
@@ -679,6 +681,7 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("Number new doors", "# Runs by itself: new doors get the next number\nwhen added Doors\neach\n  set Mark = \"D-{Doors Count + Index - 1:0}\"\n  say Numbered a new door\nend\n"),
     ("Doors in a row (JavaScript)", "// JavaScript: numbers the first fifty doors from left to right\n// input Start = 100 from 1 to 900 step 1\nconst all = bim.find_elements({category: 'Doors', limit: 50}).rows.map(r => r[0]);\nconst doors = all.length ? bim.get_elements({ids: all}).elements : [];\ndoors.sort((a, b) => a.middle[0] - b.middle[0] || a.middle[1] - b.middle[1]);\nif (doors.length) bim.set_values({changes: doors.map((d, i) => ({ids: [d.id], values: {Mark: String(input.Start + i)}}))});\nprint('Numbered', doors.length, 'doors');\n({Doors: doors.length})\n"),
     ("Columns on a circle (TypeScript)", "// TypeScript: columns evenly round a circle\n// input Columns = 12 from 3 to 60 step 1\n// input Radius = 6000 from 2000 to 30000 step 500\ninterface Column { category: string; points: number[][]; mark: string }\nconst round = (i: number): number[] => {\n  const a = (2 * Math.PI * i) / input.Columns;\n  return [input.Radius * Math.cos(a), input.Radius * Math.sin(a)];\n};\nconst elements: Column[] = [];\nfor (let i = 0; i < input.Columns; i++) elements.push({ category: 'Structural Columns', points: [round(i)], mark: `R${i + 1}` });\nbim.create_elements({ elements });\nprint(`Made ${elements.length} columns`);\n"),
+    ("Door numbers by level (Python)", "# Python: numbers the doors level by level, and says how many each level has\n# input First = 1 from 1 to 100 step 1\nfrom collections import defaultdict\n\ndoors = defaultdict(list)\nfor row in bim.find_elements(category='Doors', fields=['Level'], limit=200)['rows']:\n    doors[row[2]].append(row[0])\n\nchanges = []\nfor floor, (level, ids) in enumerate(sorted(doors.items())):\n    for i, door in enumerate(ids):\n        changes.append({'ids': [door], 'values': {'Mark': f'{floor + 1}{int(input.First) + i:02d}'}})\n    print(level, 'has', len(ids), 'doors')\nif changes:\n    bim.set_values(changes=changes)\n{'Doors': len(changes)}\n"),
     ("List of doors", "# Says what every door is\nselect Doors\neach\n  say Door {Index}: {Type} on {Level}, {Width:0} x {Height:0} mm\nend\n"),
 ];
 pub const HELP: &str = "One command on each line; lengths in mm, angles in degrees, areas in m². Text after # is a note.\n\
@@ -696,7 +699,7 @@ select near x, y, distance      select touching / carried / neighbours (of what 
 measure Clear = x, y, z, 0, 0, 1      how far to the next thing from a point in a direction (-1: nothing)\n\
 store Order.Price = 310      keeps data of your own on the chosen things\n\
 when added Doors      (or changed, deleted; or anything) runs the script by itself after such a change\n\
-// JavaScript      (or // TypeScript) as the first line: the rest is in that language, with bim.find_elements({...}) and the assistant's other tools\n\
+// JavaScript      (or // TypeScript, or # Python) as the first line: the rest is in that language, with bim.find_elements({...}) and the assistant's other tools\n\
 Formulas know + - * / ^ ( ), if(a > b, x, y), min, max, round, roundup, rounddown, sqrt, abs, sin, cos, tan, and totals such as Walls Length or Rooms Area.";
 
 // ---------- boxes and wires ----------

@@ -128,7 +128,7 @@ pub const TABS: &[Tab] = &[
     },
     Tab {
         name: "Insert",
-        panels: &[SELECT, Panel { name: "Import", btns: &[b("import_dxf", "Import DXF Lines", "Bring the lines of a DXF drawing into the current view"), b("import_image", "Import Image", "Bring a picture into the current view")] }],
+        panels: &[SELECT, Panel { name: "Import", btns: &[b("import_dxf", "Import DWG Lines", "Bring the lines of a DWG or DXF drawing into the current view"), b("import_image", "Import Image", "Bring a picture into the current view")] }],
         more: "Import DWG, DGN, SAT, SKP|Load from Online Library",
     },
     Tab {
@@ -276,8 +276,8 @@ pub const TABS: &[Tab] = &[
 pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
     ("Architecture", &[
         ("Walls", &[("Wall by Face", "wall_face"), ("Wall Sweep", "wall_sweep"), ("Wall Reveal", "wall_reveal"), ("Curtain Wall by Face", "curtain_face"), ("Curtain Grid", "curtain_grid"), ("Mullion", "mullion"), ("Curtain System", "glass_roof")]),
-        ("Roofs and Floors", &[("Gable End", "roof_gable"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof Soffit", "soffit"), ("Fascia", "fascia"), ("Gutter", "gutter"), ("Floor by Face", "mass_floors"), ("Slab Edge", "slab_edge")]),
-        ("Stairs and Railings", &[("Stair with Turns", "stair_turns"), ("Stair: U-Shape", "stair_u"), ("Railing on Stair/Ramp", "stair_rails"), ("Multistory Stairs", "multi_stairs"), ("Stair Path", "stair_path"), ("Tread and Riser Numbers", "treads")]),
+        ("Roofs and Floors", &[("Gable End", "roof_gable"), ("Slope of One Side", "roof_side"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof Soffit", "soffit"), ("Fascia", "fascia"), ("Gutter", "gutter"), ("Floor by Face", "mass_floors"), ("Slab Edge", "slab_edge")]),
+        ("Stairs and Railings", &[("Stair with Turns", "stair_turns"), ("Stair: U-Shape", "stair_u"), ("Curved or Spiral Stair", "stair_spiral"), ("Railing on Stair/Ramp", "stair_rails"), ("Railing Types", "rail_types"), ("Multistory Stairs", "multi_stairs"), ("Stair Path", "stair_path"), ("Tread and Riser Numbers", "treads")]),
         ("Openings", &[("Opening by Face", "open_face"), ("Wall Opening", "open_wall"), ("Vertical Opening", "open_vertical"), ("Dormer Opening", "open_dormer")]),
         ("Areas", &[("Area", "area"), ("Area Boundary", "area_line"), ("Area Tag", "area_tag"), ("Area Plan", "area_plan"), ("Colour Schemes", "color_schemes"), ("Model In-Place", "in_place")]),
         ("Work Plane", &[("Set Work Plane", "set_plane"), ("Show Work Plane", "show_plane"), ("Work Plane Viewer", "plane_viewer")]),
@@ -307,8 +307,8 @@ pub const TOOLS: &[(&str, &[(&str, &[(&str, &str)])])] = &[
         ("Settings", &[("Mechanical Settings", "mech_settings"), ("Electrical Settings", "elec_settings"), ("Load Classifications", "load_class"), ("Demand Factors", "demand_factors")]),
     ]),
     ("Insert", &[
-        ("Link", &[("Link Building Model", "link_model"), ("Link IFC", "link_ifc"), ("Link CAD", "link_cad"), ("Link Topography", "link_topo"), ("Link PDF", "link_pdf"), ("Link Image", "link_image"), ("Coordination Model", "coord_model"), ("Point Cloud", "point_cloud"), ("Manage Links", "manage_links")]),
-        ("Bring In", &[("Import Drawing or 3D Shape (DXF, OBJ, STL)", "import_cad"), ("Import PDF", "import_pdf"), ("Import gbXML", "import_gbxml"), ("Import Line Weights", "import_weights"), ("Manage Images", "manage_images")]),
+        ("Link", &[("Link Building Model", "link_model"), ("Link IFC", "link_ifc"), ("Link CAD", "link_cad"), ("Link Topography", "link_topo"), ("Link PDF", "link_pdf"), ("Link DWF", "link_dwf"), ("Link Image", "link_image"), ("Coordination Model", "coord_model"), ("Point Cloud", "point_cloud"), ("Manage Links", "manage_links")]),
+        ("Bring In", &[("Import Drawing or 3D Shape (DWG, SAT, FBX ...)", "import_cad"), ("Import PDF", "import_pdf"), ("Import gbXML", "import_gbxml"), ("Import Line Weights", "import_weights"), ("Manage Images", "manage_images")]),
         ("Load From Files", &[("Make or Edit a Family", "families"), ("Load Component File", "load_component"), ("Load as Group", "load_group"), ("Insert Views from File", "insert_views"), ("Insert 2D Elements from File", "insert_2d")]),
         ("Decals", &[("Decal", "decal"), ("Decal Types", "decal_types")]),
     ]),
@@ -375,13 +375,14 @@ pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("component", &[("Place a Component", "component"), ("Model In-Place", "in_place"), ("Make or Edit a Family", "families")]),
     ("column", &[("Column: Architectural", "column"), ("Structural Column", "struct_column")]),
     ("struct_column", &[("Structural Column", "struct_column"), ("Column: Architectural", "column")]),
-    ("stair", &[("Straight Run", "stair"), ("Stair with Turns", "stair_turns"), ("U-Shape", "stair_u"), ("Railing on Stair", "stair_rails"), ("Multistory Stairs", "multi_stairs")]),
-    ("roof", &[("Roof by Footprint", "roof"), ("Gable End", "roof_gable"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof: Soffit", "soffit"), ("Roof: Fascia", "fascia"), ("Roof: Gutter", "gutter")]),
+    ("stair", &[("Straight Run", "stair"), ("Stair with Turns", "stair_turns"), ("U-Shape", "stair_u"), ("Curved or Spiral", "stair_spiral"), ("Railing on Stair", "stair_rails"), ("Multistory Stairs", "multi_stairs")]),
+    ("roof", &[("Roof by Footprint", "roof"), ("Gable End", "roof_gable"), ("Slope of One Side", "roof_side"), ("Roof by Extrusion", "roof_extrusion"), ("Roof by Face", "roof_face"), ("Roof: Soffit", "soffit"), ("Roof: Fascia", "fascia"), ("Roof: Gutter", "gutter")]),
     ("ceiling", &[("Sketch Ceiling", "ceiling"), ("Automatic Ceiling", "auto_ceiling")]),
     ("floor", &[("Floor: Architectural", "floor"), ("Floor: Structural", "struct_floor"), ("Floor by Face", "mass_floors"), ("Floor: Slab Edge", "slab_edge")]),
     ("struct_floor", &[("Floor: Structural", "struct_floor"), ("Floor: Architectural", "floor"), ("Floor by Face", "mass_floors"), ("Floor: Slab Edge", "slab_edge")]),
     ("found_slab", &[("Structural Foundation: Slab", "found_slab"), ("Floor: Slab Edge", "slab_edge")]),
-    ("railing", &[("Sketch Path", "railing"), ("Place on Stair/Ramp", "stair_rails")]),
+    ("railing", &[("Sketch Path", "railing"), ("Place on Stair/Ramp", "stair_rails"), ("Railing Types ...", "rail_types")]),
+    ("grid", &[("Straight Grid Line", "grid"), ("Curved Grid Line", "grid_arc")]),
     ("room", &[("Room", "room"), ("Room Separator", "room_sep")]),
     ("tag_room", &[("Tag Room", "tag_room"), ("Tag All Not Tagged", "tag_all")]),
     ("beam", &[("Beam", "beam"), ("Beam System", "beam_system"), ("Truss", "truss")]),
@@ -410,7 +411,7 @@ pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("isolate", &[("Isolate Element", "isolate"), ("Hide Element for Now", "temp_hide"), ("Reset Temporary Hide/Isolate", "reset_hide")]),
     ("pin", &[("Pin", "pin"), ("Unpin", "unpin")]),
     ("group", &[("Create Group", "group"), ("Ungroup", "ungroup")]),
-    ("import_dxf", &[("Import DXF Lines", "import_dxf"), ("Import Drawing or 3D Shape (DXF, OBJ, STL)", "import_cad"), ("Import PDF", "import_pdf"), ("Import Image", "import_image")]),
+    ("import_dxf", &[("Import DWG or DXF Lines", "import_dxf"), ("Import Drawing or 3D Shape (DWG, SAT, FBX ...)", "import_cad"), ("Import PDF", "import_pdf"), ("Import Image", "import_image")]),
 ];
 
 /// The list of related tools behind a button, if it has one.

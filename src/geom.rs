@@ -81,6 +81,22 @@ pub fn seg_closest(p: P2, a: P2, b: P2) -> (P2, f64) {
 pub fn seg_dist(p: P2, a: P2, b: P2) -> f64 {
     seg_closest(p, a, b).0.dist(p)
 }
+/// The centre of the circle through three points (none when they lie in a line).
+pub fn circle_centre(a: P2, m: P2, b: P2) -> Option<P2> {
+    let (p, q) = (a.lerp(m, 0.5), m.lerp(b, 0.5));
+    let o = line_isect(p, p + (m - a).perp(), q, q + (b - m).perp())?.0;
+    (o.x.is_finite() && o.y.is_finite() && a.dist(o) < 1.0e7).then_some(o)
+}
+/// Points along the arc from `a` through `m` to `b` (both ends included): a piece for at
+/// most every `step` of turn. Three points in a line give the straight line.
+pub fn arc_through(a: P2, m: P2, b: P2, step: f64) -> Vec<P2> {
+    let Some(o) = circle_centre(a, m, b) else { return vec![a, b] };
+    let (r, a0) = (a.dist(o), (a - o).angle());
+    let way = if (m - a).cross(b - m) > 0.0 { 1.0 } else { -1.0 };
+    let sweep = (((b - o).angle() - a0) * way).rem_euclid(std::f64::consts::TAU);
+    let n = ((sweep / step.max(1e-3)).ceil() as usize).clamp(2, 96);
+    (0..=n).map(|i| if i == 0 { a } else if i == n { b } else { o + p2(r, 0.0).rot(a0 + way * sweep * i as f64 / n as f64) }).collect()
+}
 /// Intersection of infinite lines a-b and c-d: point and the two parameters.
 pub fn line_isect(a: P2, b: P2, c: P2, d: P2) -> Option<(P2, f64, f64)> {
     let r = b - a;

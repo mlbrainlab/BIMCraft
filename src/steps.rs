@@ -71,6 +71,19 @@ fn no<T>(why: &str) -> Result<T, String> {
     Err(why.to_string())
 }
 
+/// A grid line that is an arc: its two ends and a point between them.
+fn grid_arc(a: &mut App, g: &Got) -> Out {
+    let (p, q, m) = (g.pts[0], g.pts[1], g.pts[2]);
+    if p.dist(q) < 1e-3 || seg_dist(m, p, q) < 1e-3 || circle_centre(p, m, q).is_none() {
+        return no("The three points have to make an arc: its two ends, then a point between them that is off the straight line.");
+    }
+    let (name, id) = (a.next_grid_name(), a.doc.new_id());
+    a.doc.grids.push(Grid { id, name: name.clone(), file_id: 0, a: p, b: q, mid: Some(m), words: vec![] });
+    a.sel = vec![id];
+    let r = a.doc.grids.last().and_then(|g| g.radius()).unwrap_or(0.0);
+    Ok(format!("Added curved grid line {name}, radius {}.", fmt_len(r, a.doc.units)))
+}
+
 // ---------- tests for what can be clicked ----------
 fn is_wall(_: &Doc, e: &Element) -> bool {
     e.kind == Kind::Wall && e.pts.len() >= 2
@@ -654,6 +667,39 @@ fn gable(a: &mut App, g: &Got) -> Out {
     a.sel = vec![new.id];
     *a.doc.get_mut(g.ids[0]).unwrap() = new;
     Ok(if was { "That side slopes again." } else { "That side is a gable now. Click it once more to let it slope again." }.into())
+}
+/// Gives the side of a roof next to the click a slope of its own.
+fn side_slope(a: &mut App, g: &Got) -> Out {
+    let deg = a.num("Slope (°)");
+    let e = a.doc.get(g.ids[0]).ok_or("The roof is gone.")?;
+    if !e.prop("Profile").is_empty() {
+        return no("This roof was drawn by its profile. Only a roof over an outline can have sides of different slopes.");
+    }
+    if e.slope.abs() < 1e-6 {
+        return no("This roof is flat. Give it a slope in Properties first.");
+    }
+    if !(1.0..=85.0).contains(&deg) {
+        return no("The slope has to be between 1 and 85 degrees. For a side that stands up straight, use Gable End.");
+    }
+    let side = near_side(&e.pts, g.at[0]);
+    let at = (0..e.pts.len()).find(|i| (e.pts[*i], e.pts[(i + 1) % e.pts.len()]) == side).unwrap_or(0);
+    let mut new = e.clone();
+    let mut own = crate::roof::own_slopes(e);
+    own.retain(|x| x.0 != at);
+    let same = (deg.to_radians() - e.slope.abs()).abs() < 1e-4;
+    if !same {
+        own.push((at, deg.to_radians()));
+    }
+    crate::roof::set_own_slopes(&mut new, &own);
+    // a gable that gets a slope is none any more
+    let up: Vec<String> = crate::roof::gables(e).into_iter().filter(|i| *i != at).map(|i| (i + 1).to_string()).collect();
+    new.set_prop("Gable Sides", up.join(" "));
+    if crate::roof::parts(&new).is_empty() {
+        return no("The roof can't be closed with that slope. Sides in one line need the same slope.");
+    }
+    a.sel = vec![new.id];
+    *a.doc.get_mut(g.ids[0]).unwrap() = new;
+    Ok(if same { "That side has the slope of the whole roof.".into() } else { format!("That side slopes {}° now; the others keep theirs.", (deg * 100.0).round() / 100.0) })
 }
 fn roof_extrusion(a: &mut App, g: &Got) -> Out {
     let (shape, rise, width) = (a.word("Profile"), a.num("Rise"), a.num("Width"));
@@ -2212,6 +2258,9 @@ pub const STEPS: &[Step] = &[
     Step { id: "mass_floors", title: "Mass Floors", place: 'a', gets: &[Get::Elem(is_body, FACE)], opts: &[Opt::Type(Kind::Floor)], run: by_face },
     Step { id: "roof_extrusion", title: "Roof by Extrusion", place: 'p', gets: &[Get::Pts(2, "click the two ends of the roof's middle line.")], opts: &[Opt::Pick("Profile", &["Gable", "Shed", "Curved", "Butterfly"]), Opt::Len("Width", 8000.0), Opt::Len("Rise", 1500.0)], run: roof_extrusion },
     Step { id: "roof_gable", title: "Gable End", place: 'p', gets: &[Get::Elem(is_roof, "click a roof next to the side that should stand up as a gable (a gable: lets it slope again).")], opts: &[], run: gable },
+    Step { id: "roof_side", title: "Slope of One Side", place: 'p', gets: &[Get::Elem(is_roof, "click a roof next to the side that gets the slope set here.")], opts: &[Opt::Num("Slope (°)", 45.0)], run: side_slope },
+    Step { id: "grid_arc", title: "Curved Grid Line", place: 'p', gets: &[Get::Pts(3, "click the two ends of the grid line, then a point its arc passes through.")], opts: &[], run: grid_arc },
+    Step { id: "stair_spiral", title: "Curved or Spiral Stair", place: 'p', gets: &[Get::Pts(2, "click the centre, then the middle of the first step's edge.")], opts: &[Opt::Type(Kind::Stair), Opt::Pick("Turns to the", &["Left", "Right"])], run: crate::stairs::spiral },
     Step { id: "stair_turns", title: "Stair with Turns", place: 'p', gets: &[Get::Path("click the start, every corner and the end.")], opts: &[Opt::Type(Kind::Stair), Opt::Pick("Turns", &["Landing", "Winders"])], run: crate::stairs::by_path },
     Step { id: "stair_u", title: "Stair: U-Shape", place: 'p', gets: &[Get::Pts(2, "click the start, then the way the first flight goes.")], opts: &[Opt::Type(Kind::Stair), Opt::Pick("Turns to the", &["Left", "Right"]), Opt::Len("Gap", 100.0), Opt::Pick("Turns", &["Landing", "Winders"])], run: crate::stairs::u_shape },
     Step { id: "soffit", title: "Roof: Soffit", place: 'a', gets: &[Get::Elem(is_roof, "click a roof.")], opts: &[Opt::Len("Width from the edge", 600.0)], run: edges },
@@ -2507,7 +2556,7 @@ mod tests {
                 let d = app.doc.clone();
                 app.undo.clear();
                 let words = use_tool(&mut app, s.id);
-                let changed = app.doc.elems != d.elems || app.doc.views != d.views || app.doc.kit != d.kit;
+                let changed = app.doc.elems != d.elems || app.doc.views != d.views || app.doc.kit != d.kit || app.doc.grids != d.grids;
                 said.push((words, changed));
                 // whatever it made can be drawn, listed and written out
                 for v in app.doc.views.clone() {

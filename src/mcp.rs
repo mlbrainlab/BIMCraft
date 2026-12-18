@@ -36,7 +36,7 @@ pub fn reply(m: &Value, ask: &mut dyn FnMut(&str, &Value) -> Result<Answer, Stri
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": agent::tools().iter().map(|t| json!({"name": t.name, "description": format!("{}: {}", t.group, t.about), "inputSchema": t.schema,
-            "annotations": {"readOnlyHint": !t.changes && !matches!(t.name, "try_keep" | "undo_last" | "save_project"), "destructiveHint": matches!(t.name, "delete_elements" | "run_script" | "run_javascript" | "press_button" | "try_keep" | "undo_last"), "openWorldHint": false}})).collect::<Vec<_>>()})),
+            "annotations": {"readOnlyHint": !t.changes && !matches!(t.name, "try_keep" | "undo_last" | "save_project"), "destructiveHint": matches!(t.name, "delete_elements" | "run_script" | "run_javascript" | "run_python" | "press_button" | "try_keep" | "undo_last"), "openWorldHint": false}})).collect::<Vec<_>>()})),
         "tools/call" => match p["name"].as_str() {
             Some(n) if agent::tools().iter().any(|t| t.name == n) => Ok(match ask(n, p.get("arguments").unwrap_or(&Value::Null)) {
                 Ok(a) => {

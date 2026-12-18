@@ -903,11 +903,72 @@ its points.
   other programs, sharing and the program's own options stay out of reach, and so do opening,
   saving, undo and exit. At most 300 steps in one request; scripts can't press buttons.
 
+## Rules added last (BIMCraft's own unless a source is named)
+
+- A side of a roof can have a slope of its own; gable ends stay upright.
+- Curved and spiral stairs: the steps turn about a centre; a post under 150 mm stands in the
+  middle of a spiral; the walking line is drawn as arcs of 7.5 degrees; a stair that turns
+  is 250 mm thick under its steps so that one can walk beneath it.
+- A wall can lean: "Angle From Vertical", in degrees, tips it about its bottom line, more
+  than 0 to its outer side (the left of its direction, the right when flipped), at most 80
+  degrees. Doors and windows lean with their wall. A plan shows a leaning wall where a cut
+  1200 mm above the level meets it; a section cuts it as a slanted piece.
+- A grid line can be an arc through three points: its two ends and a point between them. It
+  is drawn as straight pieces of at most 3 degrees, with its bubble past its second end, and
+  is not shown in elevations and sections.
+- Railing types can have rules: the height of the top rail, the heights of the rails below
+  it, a row of balusters that repeats (each one: size along x across, distance from the one
+  before, the heights it stands between), posts, and where left-over space goes (beginning,
+  end, centre, or spread to fit).
+- Material patterns: rows of parallel lines, each row with its direction, starting point,
+  shift along and across, and dashes. A pattern is drawn on faces in elevations and 3D, on
+  cut faces in sections and plans (from medium detail), and on floors in plans. Lines closer
+  than 0.35 mm on paper, or under 3 pixels on screen, are not drawn; at most 12,000 lines
+  for one face and 250,000 for a drawing.
+- Python scripts run in a helper that has the language but none of its add-on libraries and
+  no way to files, programs or the network; they work on the project through the same calls
+  as JavaScript.
+- DGN files: version 7 is read and written (30,480 steps to the foot in metric files, 12,000
+  in customary ones); version 8 is turned down with a plain message. DWFx files are written
+  as packages of pages and read back as lines and words; the older DWF kind is turned down.
+
+## From the original's files, found by looking at sample files
+
+- Fill patterns: a list of rows, each with an angle, a starting point, the shift along and
+  across to the next line, and dashes given as lengths drawn and left out. A switch says
+  whether the pattern keeps its size in the model (brick courses) or on paper (hatching).
+  A material names a pattern and a colour for its surface and for its cut face.
+- Railing types hold their baluster rules as a repeating row (each baluster: its family,
+  distance from the one before, bottom and top with offsets; top "-2" means the top rail),
+  the space at the end of a row, how left-over space is shared (0 beginning, 1 end, 2 centre,
+  3 spread to fit: estimated from the order of the original's list), and posts at the
+  start, the end and corners.
+- A leaning wall's side faces run along its line and rise at a slant; how far they move
+  sideways for each unit of height is its lean. Its line is kept at a height of its own and
+  is brought down the slant to the wall's bottom. Read from four walls of the sample
+  building; BIMCraft takes walls leaning up to 80 degrees.
+- A curved grid line would be an upright round surface between two angles, the way the round
+  sides of curved walls are kept. No file at hand holds one, so this is an estimate.
+- A family file keeps the family being made and, after it, the families placed inside it.
+  Its shape is made of its forms, of forms joined into one, and of the families placed in
+  it. Left out: forms that cut hollows (they carry whole-number value -1155218 set to 1, and
+  no material), placed families that are nothing but hollows, and the block that stands in
+  for whatever the family is to be placed on (named by the family's record, or marked 0x1001
+  on its solid). Checked on the 28 precast families and 62 templates the original installs;
+  the two marks are estimates from those.
+- Things placed on a floor keep their place the same way as things that stand by
+  themselves, with the floor's number as what they are attached to. Those on a work plane
+  keep their place measured in that plane instead, and are not written yet.
+
 ## Where this rebuild differs
 
 - Projects are saved in this program's own file format. The original's projects and
   templates can be opened in part (see above). Changed names, numbers, marks, comments,
-  notes, room values, view scales and project details, and things that stand by themselves
-  and were moved, can be written into a copy of them, but not resized, new or deleted ones.
-- All sides of a roof have the same slope; only gable ends differ.
-- Stairs turn at corners; curved and spiral stairs are not built.
+  notes, room values, view scales and project details, and things that were moved and stand
+  by themselves or stay on their level floor, can be written into a copy of them.
+- Resized, new and deleted things, level heights, and things in groups or attached to walls
+  are not written into such a copy: the original keeps the worked-out shape of everything
+  that depends on them and only works it out again itself, so a copy changed from outside
+  would disagree with itself.
+- Every type of a family read from a family file shows the one shape the file was saved
+  with; the rules that reshape it for each size are not followed.

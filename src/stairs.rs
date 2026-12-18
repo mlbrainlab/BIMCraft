@@ -30,6 +30,8 @@ pub struct Plan {
     pub path: Vec<P2>,
     /// where a railing goes: each piece with how many steps up it begins and ends
     pub rails: Vec<(P2, P2, usize, usize)>,
+    /// the post a narrow spiral winds about
+    pub post: Option<(P2, f64)>,
 }
 impl Plan {
     pub fn length(&self) -> f64 {
@@ -151,6 +153,57 @@ pub fn lay_out(pts: &[P2], n: usize, tread: f64, width: f64, winding: bool) -> P
     }
     out
 }
+/// The narrowest inner end of a spiral's steps that stays open; under it there is a post.
+const OPEN_FROM: f64 = 150.0;
+/// A stair round a centre. The walking line is the middle of its steps; `way` points along the
+/// first step and so tells which way round it goes.
+pub fn round_stair(start: P2, centre: P2, way: P2, n: usize, tread: f64, width: f64) -> Plan {
+    let mut out = Plan::default();
+    let arm = start - centre;
+    let r = arm.len();
+    if r < 1e-4 || tread < 1e-4 || n < 2 {
+        return out;
+    }
+    let turn = if arm.cross(way - start) < 0.0 { -1.0 } else { 1.0 };
+    let each = tread / r * turn;
+    let post = r - width * 0.5 < mm(OPEN_FROM);
+    let inner = (r - width * 0.5).max(mm(50.0));
+    let outer = r + width * 0.5;
+    if post {
+        out.post = Some((centre, inner));
+    }
+    let u = arm.norm();
+    let at = |angle: f64, radius: f64| centre + u.rot(angle) * radius;
+    // (arcs in pieces of at most 7.5 degrees)
+    let bits = (each.abs().to_degrees() / 7.5).ceil().max(1.0) as usize;
+    for k in 0..n - 1 {
+        let a = |i: usize| each * (k as f64 + i as f64 / bits as f64);
+        let mut poly: Vec<P2> = (0..=bits).map(|i| at(a(i), outer)).collect();
+        poly.extend((0..=bits).rev().map(|i| at(a(i), inner)));
+        out.treads.push(Tread { poly: ccw(poly), step: k + 1, landing: false });
+        out.path.extend((0..bits).map(|i| at(a(i), r)));
+    }
+    let end = each * (n - 1) as f64;
+    out.path.push(at(end, r));
+    out.flights.push(Flight { a: at(0.0, r), b: at(end, r), from: 0, to: n - 1 });
+    // a piece of railing for about every 15 degrees
+    let hop = ((15.0 / each.abs().to_degrees()).round() as usize).max(1);
+    let mut k = 0;
+    while k < n - 1 {
+        let next = (k + hop).min(n - 1);
+        let (a, b) = (each * k as f64, each * next as f64);
+        out.rails.push((at(a, outer), at(b, outer), k, next));
+        if !post {
+            out.rails.push((at(a, inner), at(b, inner), k, next));
+        }
+        k = next;
+    }
+    out
+}
+/// Is this stair curved?
+pub fn is_round(e: &Element) -> bool {
+    e.pts.len() == 3 && e.prop("Turns") == "Spiral"
+}
 /// The smallest outline without inward corners round some points.
 fn hull(mut p: Vec<P2>) -> Vec<P2> {
     p.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
@@ -174,6 +227,9 @@ impl Doc {
     /// Where the steps of a stair are. One with two points is a straight flight.
     pub fn stair_plan(&self, e: &Element) -> Plan {
         let c = self.stair_calc(e);
+        if is_round(e) {
+            return round_stair(e.pts[0], e.pts[1], e.pts[2], c.n, c.tread, e.w);
+        }
         lay_out(&e.pts, c.n, c.tread, e.w, e.prop("Turns") == "Winders")
     }
 }
@@ -196,6 +252,27 @@ pub fn u_shape(a: &mut App, g: &Got) -> Out {
     let side = d.perp() * (e.w + a.num("Gap")) * if a.word("Turns to the") == "Left" { 1.0 } else { -1.0 };
     let up = (c.n.saturating_sub(2) / 2).max(1) as f64 * c.tread + e.w * 0.5;
     place(a, vec![p, p + d * up, p + d * up + side, p + side], g.view.level)
+}
+/// A stair round a centre, as tight as a spiral or as wide as a curve.
+pub fn spiral(a: &mut App, g: &Got) -> Out {
+    let (c, p) = (g.pts[0], g.pts[1]);
+    let ty = a.ty_of(Kind::Stair);
+    let e = a.doc.make(Kind::Stair, g.view.level, ty.as_deref());
+    let least = e.w * 0.5 + mm(50.0);
+    if c.dist(p) < least - 1e-6 {
+        return Err(format!("Too tight: the middle of the steps has to be at least {} from the centre for this width.", fmt_len(least, a.doc.units)));
+    }
+    let left = a.word("Turns to the") == "Left";
+    let way = (p - c).norm().perp() * if left { e.w } else { -e.w };
+    let id = a.put(Kind::Stair, None, g.view.level, vec![p, c, p + way], |e| e.set_prop("Turns", "Spiral"));
+    a.sel = vec![id];
+    let e = a.doc.get(id).unwrap();
+    let (k, u) = (a.doc.stair_calc(e), a.doc.units);
+    let round = (k.run / c.dist(p)).to_degrees();
+    // once round: is there room to walk under the steps above?
+    let head = std::f64::consts::TAU * c.dist(p) / k.tread * k.riser - k.riser - mm(UNDER);
+    let low = if round > 330.0 && head < mm(2000.0) { format!(" Only {} is left to walk under its own steps: start further from the centre for more.", fmt_len(head, u)) } else { String::new() };
+    Ok(format!("Stair: {} risers of {}, {:.0}° round.{low}", k.n, fmt_len(k.riser, u), round))
 }
 fn place(a: &mut App, pts: Vec<P2>, level: Id) -> Out {
     for w in pts.windows(3) {
@@ -249,6 +326,19 @@ mod tests {
         let p = lay_out(&pts(&[(0.0, 0.0), (5.0, 0.0)]), 20, 1.0, 3.0, false);
         sound(&p, 20);
         assert!(p.flights.len() == 1 && (p.length() - 19.0).abs() < 1e-9);
+    }
+    #[test]
+    fn round_stairs_go_either_way() {
+        for (way, width, r) in [(1.0, 3.0, 8.0), (-1.0, 3.0, 8.0), (1.0, 3.0, 1.8)] {
+            let p = round_stair(p2(r, 0.0), p2(0.0, 0.0), p2(r, way), 12, 0.9, width);
+            assert_eq!(p.treads.len(), 11);
+            // each step has the tread's length along the middle, and the whole one after another
+            assert!((p.length() - 11.0 * 0.9).abs() < 0.03, "{}", p.length());
+            assert!(p.path[1].y * way > 0.0 && p.post.is_some() == (r < 2.0));
+            if r > 2.0 {
+                sound(&p, 12);
+            }
+        }
     }
     #[test]
     fn turning_stairs_have_every_step_once() {

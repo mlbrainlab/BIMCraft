@@ -1,0 +1,13 @@
+[package]
+name = "stacker"
+version = "0.1.99"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Stand-in used by BIMCraft only: the real one needs a C compiler to build"
+
+[features]
+default = []
+
+[lib]
+path = "lib.rs"

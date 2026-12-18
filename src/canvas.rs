@@ -511,7 +511,7 @@ impl App {
                 add_elem(e, &mut segs);
             }
             for g in self.doc.grids.iter().filter(|g| !skip.contains(&g.id)) {
-                segs.push((g.a, g.b));
+                segs.extend(g.path().windows(2).map(|w| (w[0], w[1])));
             }
         }
         for e in self.doc.elems.iter().filter(|e| e.kind.is_anno() && e.view == Some(v.id) && !skip.contains(&e.id)) {
@@ -694,7 +694,7 @@ impl App {
                         self.push_undo();
                         let name = self.next_grid_name();
                         let id = self.doc.new_id();
-                        self.doc.grids.push(Grid { id, name, file_id: 0, a, b, words: vec![] });
+                        self.doc.grids.push(Grid { id, name, file_id: 0, a, b, mid: None, words: vec![] });
                     }
                     self.pts.clear();
                 }
@@ -1180,7 +1180,7 @@ impl App {
         }
         if v.kind.is_plan() {
             if let Some(g) = self.doc.grids.iter().find(|g| g.id == id) {
-                return vec![g.a, g.b];
+                return [g.a, g.b].into_iter().chain(g.mid).collect();
             }
         }
         vec![]
@@ -1247,10 +1247,11 @@ impl App {
                         self.doc.take_hold(id, idx);
                     }
                 } else if let Some(g) = self.doc.grids.iter_mut().find(|g| g.id == id) {
-                    if idx == 0 {
-                        g.a = target;
-                    } else {
-                        g.b = target;
+                    match idx {
+                        0 => g.a = target,
+                        1 => g.b = target,
+                        // (the point its arc passes through: on the straight line it is straight again)
+                        _ => g.mid = Some(target).filter(|m| seg_dist(*m, g.a, g.b) > 1e-3),
                     }
                 }
                 self.drag = Drag::Grip { id, idx, moved: true };
@@ -1395,6 +1396,9 @@ impl App {
     /// Adds a plain line or outline to the mesh of a view with very many pieces. False when
     /// the piece needs the careful way (text, circles, pictures, dashes).
     fn mesh_one(&self, mesh: &mut egui::Mesh, p: &Prim, cam: Cam, rect: egui::Rect, px_per_mm: f64, speck: f32) -> bool {
+        if crate::pattern::too_fine(p, px_per_mm) {
+            return true;
+        }
         if p.dash || !matches!(p.shape, Shape::Line(..) | Shape::Poly(_)) {
             return false;
         }
@@ -1456,6 +1460,9 @@ impl App {
     /// Paints one piece the careful way.
     #[allow(clippy::too_many_arguments)]
     fn paint_one(&self, painter: &egui::Painter, p: &Prim, cam: Cam, rect: egui::Rect, px_per_mm: f64, sel: bool, hov: bool) {
+        if crate::pattern::too_fine(p, px_per_mm) {
+            return;
+        }
         let s = |q: P2| to_screen(cam, rect, q);
         let plain = matches!(p.shape, Shape::Line(..) | Shape::Poly(_) | Shape::Open(_));
         if seen(&p.shape, cam, rect).map(|size| size < SPECK && plain && !sel && !hov).unwrap_or(true) {
@@ -1502,13 +1509,13 @@ impl App {
                         return;
                     }
                 }
+                // (a slender piece would get long spikes at its sharp corners from a smooth rim)
+                let sharp = (0..sp.len()).any(|i| {
+                    let n = sp.len();
+                    let (a, b) = ((sp[(i + n - 1) % n] - sp[i]).normalized(), (sp[(i + 1) % n] - sp[i]).normalized());
+                    a.dot(b) > 0.85 || !a.x.is_finite() || a == egui::Vec2::ZERO || b == egui::Vec2::ZERO
+                });
                 if let Some(fc) = f {
-                    // (a slender piece would get long spikes at its sharp corners from a smooth rim)
-                    let sharp = p.pen == 0 && (0..sp.len()).any(|i| {
-                        let n = sp.len();
-                        let (a, b) = ((sp[(i + n - 1) % n] - sp[i]).normalized(), (sp[(i + 1) % n] - sp[i]).normalized());
-                        a.dot(b) > 0.85 || !a.x.is_finite() || a == egui::Vec2::ZERO || b == egui::Vec2::ZERO
-                    });
                     if sharp && is_convex(&wpts) {
                         let mut mesh = egui::Mesh::default();
                         sp.iter().for_each(|q| mesh.colored_vertex(*q, fc));
@@ -1537,6 +1544,8 @@ impl App {
                         let mut c = sp.clone();
                         c.push(sp[0]);
                         painter.extend(egui::Shape::dashed_line(&c, stroke, 7.0, 4.0));
+                    } else if sharp {
+                        (0..sp.len()).for_each(|i| drop(painter.line_segment([sp[i], sp[(i + 1) % sp.len()]], stroke)));
                     } else {
                         painter.add(egui::Shape::closed_line(sp, stroke));
                     }

@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "vendor/**"
       - "assets/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -111,10 +112,10 @@ jobs:
       - name: Run the tests
         run: cargo test --locked
 
-  # Publishes the Windows version once for every version number in Cargo.toml.
+  # Publishes all three versions together, once for every version number in Cargo.toml.
   release:
-    name: Release for Windows
-    needs: windows
+    name: Release for Windows, macOS and Linux
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -126,7 +127,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: BIMCraft-Windows
-      - name: Publish it
+      - uses: actions/download-artifact@v8
+        with:
+          name: BIMCraft-macOS
+      - uses: actions/download-artifact@v8
+        with:
+          name: BIMCraft-Linux
+      - name: Publish them
         run: |
           version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           if gh release view "$version" >/dev/null 2>&1; then
@@ -134,21 +141,24 @@ jobs:
             exit 0
           fi
           cat > notes.md <<'EOF'
-          BIMCraft for Windows (64-bit). Unpack the zip file and start `bimcraft.exe`; nothing has to be installed.
+          Choose the file for your computer below and unpack it; nothing has to be installed.
 
-          The program is not signed, so Windows may warn the first time it starts.
+          - **Windows (64-bit):** `BIMCraft-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
+          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.zip`, then start BIMCraft. It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy & Security.
+          - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** `BIMCraft-Linux-x86_64.tar.gz`, then start `bimcraft`.
 
           New in this version:
 
-          - Roofs over any outline with hips, valleys and gable ends; stairs that turn, with landings or winders.
-          - Dimensions can be locked or kept evenly spaced, and measure round things.
-          - Components can hold other components and have their own symbol on plans.
-          - Scripts in JavaScript and TypeScript, and AI assistants that can work in the project and press its buttons.
-          - Some changes can be saved into a copy of a Revit file: names, numbers, room details, notes, view settings and things that were moved. Please check the result. Everything else is listed as not written.
+          - Roofs whose sides have slopes of their own, curved and spiral stairs, leaning walls and curved grid lines.
+          - Railings follow rules for their rails and balusters; materials show their line patterns.
+          - Scripts in Python, beside JavaScript and TypeScript.
+          - DWG, DGN (version 7), DWFx, SAT, FBX, COLLADA and glTF files can be brought in and written.
+          - From Revit files: material patterns, baluster rules, leaning walls, and the shapes of family files.
+          - Things standing on a level floor can be moved in a copy of a Revit file, as long as they stay on it. Please check the result. Everything else is listed as not written.
 
           The README lists what is still missing.
           EOF
-          gh release create "$version" BIMCraft-Windows.zip --target "$GITHUB_SHA" --title "BIMCraft $version for Windows" --notes-file notes.md
+          gh release create "$version" BIMCraft-Windows.zip BIMCraft-macOS.zip BIMCraft-Linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
 
   # Writes how each part went to the branch "build-report", with the end of the log of what failed.
   report:

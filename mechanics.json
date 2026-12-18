@@ -2470,6 +2470,135 @@
          "name" : "step of customary sizes from 150 to 600 mm",
          "unit" : "in",
          "value" : 1
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "post in the middle of a spiral stair, at most",
+         "unit" : "mm",
+         "value" : 150
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "arc pieces of a curved stair",
+         "unit" : "degrees",
+         "value" : 7.5
+      },
+      {
+         "estimated" : true,
+         "group" : "stairs",
+         "name" : "thickness under the steps of a stair that turns",
+         "unit" : "mm",
+         "value" : 250
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "steepest lean of a wall from the upright",
+         "unit" : "degrees",
+         "value" : 80
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "height above its level where a plan cuts a leaning wall",
+         "unit" : "mm",
+         "value" : 1200
+      },
+      {
+         "estimated" : true,
+         "group" : "elements",
+         "name" : "pieces of a curved grid line, at most",
+         "unit" : "degrees",
+         "value" : 3
+      },
+      {
+         "estimated" : true,
+         "group" : "finishes",
+         "name" : "pattern lines closer than this on paper are not drawn",
+         "unit" : "mm",
+         "value" : 0.35
+      },
+      {
+         "estimated" : true,
+         "group" : "finishes",
+         "name" : "pattern lines closer than this on screen are not drawn",
+         "unit" : "px",
+         "value" : 3
+      },
+      {
+         "estimated" : true,
+         "group" : "finishes",
+         "name" : "pattern lines on one face, at most",
+         "unit" : "",
+         "value" : 12000
+      },
+      {
+         "estimated" : true,
+         "group" : "finishes",
+         "name" : "pattern lines in one drawing, at most",
+         "unit" : "",
+         "value" : 250000
+      },
+      {
+         "estimated" : true,
+         "group" : "railings",
+         "name" : "left-over space of a baluster row: 0 beginning, 1 end, 2 centre, 3 spread to fit",
+         "source" : "sample files (order of the original's list)",
+         "unit" : "",
+         "value" : "0; 1; 2; 3"
+      },
+      {
+         "group" : "railings",
+         "name" : "top of a baluster that reaches the top rail",
+         "source" : "sample files (railing types)",
+         "unit" : "",
+         "value" : -2
+      },
+      {
+         "group" : "files",
+         "name" : "DGN version 7: steps to the foot, metric files",
+         "source" : "the format's published description",
+         "unit" : "",
+         "value" : 30480
+      },
+      {
+         "group" : "files",
+         "name" : "DGN version 7: steps to the foot, customary files",
+         "source" : "the format's published description",
+         "unit" : "",
+         "value" : 12000
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "whole-number value set to 1 on a form that cuts a hollow",
+         "source" : "sample family files",
+         "unit" : "",
+         "value" : -1155218
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "marks on the block a family is placed on",
+         "source" : "sample family files and templates",
+         "unit" : "",
+         "value" : "0x1001"
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "faces kept of a family file's shape, at most",
+         "unit" : "",
+         "value" : 600
+      },
+      {
+         "estimated" : true,
+         "group" : "file format",
+         "name" : "things on a floor may move in a copy when they stay on it and it is level",
+         "unit" : "",
+         "value" : "yes"
       }
    ],
    "version" : 1
