@@ -1380,6 +1380,8 @@ impl App {
     }
     pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
         self.doc = doc;
+        // (nothing of another project is "made here": it keeps the worksets it has)
+        self.ws_mark = None;
         self.last_edit = f64::INFINITY;
         self.undo.clear();
         self.redo.clear();
