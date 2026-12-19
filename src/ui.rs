@@ -1414,7 +1414,8 @@ impl App {
             }
             self.ctx_name = ctx_name.clone();
         }
-        egui::TopBottomPanel::top("qat").exact_height(crate::frame::HIGH).frame(bar(c2())).show(ctx, |ui| {
+        let round = crate::frame::corner(ctx);
+        egui::TopBottomPanel::top("qat").exact_height(crate::frame::HIGH).frame(bar(c2()).rounding(egui::Rounding { nw: round, ne: round, sw: 0.0, se: 0.0 })).show(ctx, |ui| {
             ui.horizontal_centered(|ui| run = self.title_bar(ui));
         });
         egui::TopBottomPanel::top("tabs").exact_height(36.0).frame(bar(c1())).show(ctx, |ui| {
@@ -1725,7 +1726,8 @@ impl App {
     }
 
     pub fn status_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status").exact_height(27.0).frame(bar(c2())).show(ctx, |ui| {
+        let round = crate::frame::corner(ctx);
+        egui::TopBottomPanel::bottom("status").exact_height(27.0).frame(bar(c2()).rounding(egui::Rounding { nw: 0.0, ne: 0.0, sw: round, se: round })).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(format!("Selected: {}", self.sel.len()));

@@ -20,12 +20,27 @@ const CORNER: f32 = 14.0;
 /// macOS keeps its own window buttons, in the bar.
 const MAC: bool = cfg!(target_os = "macos");
 
+/// Linux: the window draws its own frame, and is see-through where its corners are rounded
+/// off. (macOS rounds a window's corners itself, and Windows 11 does when asked: see `soften`.)
+pub const ROUNDED: bool = cfg!(target_os = "linux");
+/// How round the window's corners are, as Windows 11 draws them.
+const ROUND: f32 = 8.0;
+
 /// The window without the system's title bar (macOS: its window buttons stay, over the bar).
 pub fn plain(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
     if MAC {
         v.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false)
     } else {
-        v.with_decorations(false)
+        v.with_decorations(false).with_transparent(ROUNDED)
+    }
+}
+/// The rounding of the window's outer corners now: none when it fills the screen.
+pub fn corner(ctx: &egui::Context) -> f32 {
+    let filled = ctx.input(|i| i.viewport().maximized.unwrap_or(false) || i.viewport().fullscreen.unwrap_or(false));
+    if ROUNDED && !filled {
+        ROUND
+    } else {
+        0.0
     }
 }
 /// Asks Windows for the shadow and the round corners other windows have.
@@ -103,7 +118,7 @@ impl App {
         }
         // (Windows and macOS draw a thin line round a window themselves)
         if cfg!(target_os = "linux") {
-            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.screen_rect().shrink(0.5), 0.0, Stroke::new(1.0, pick(0x9A9A9A, 0x15191F)));
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.screen_rect().shrink(0.5), corner(ctx), Stroke::new(1.0, pick(0x9A9A9A, 0x15191F)));
         }
     }
     /// The bar's contents; gives the command of the button that was pressed.

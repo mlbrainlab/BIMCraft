@@ -1785,6 +1785,15 @@ impl App {
 }
 
 impl eframe::App for App {
+    /// Linux: what lies outside the rounded corners is see-through.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        if crate::frame::ROUNDED {
+            [0.0; 4]
+        } else {
+            // (as the framework does by default)
+            egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
+        }
+    }
     /// For pictures of open menus (`--click 30,50;200,120r`): one click every 15 frames, with
     /// an r for the right button; the pointer then rests where it clicked last.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
