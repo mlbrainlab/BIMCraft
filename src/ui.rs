@@ -246,6 +246,30 @@ fn bar(fill: Color32) -> egui::Frame {
     egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(6.0, 1.0)).stroke(Stroke::new(1.0, c3()))
 }
 
+/// A small picture button of the row under the drawing; drawn pressed while `on`.
+fn bar_picture(ui: &mut egui::Ui, id: &str, tip: &str, on: bool) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
+    if on {
+        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()));
+    } else if resp.hovered() {
+        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()));
+    }
+    crate::icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), id);
+    resp.on_hover_text(tip)
+}
+/// The list a button of the row under the drawing opens, above it.
+fn bar_list(ui: &mut egui::Ui, r: &egui::Response, id: &str, list: impl FnOnce(&mut egui::Ui)) {
+    let pid = ui.make_persistent_id(("bar list", id));
+    if r.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(pid));
+    }
+    egui::popup::popup_above_or_below_widget(ui, pid, r, egui::AboveOrBelow::Above, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        ui.set_min_width(150.0);
+        roomy(ui);
+        list(ui);
+    });
+}
+
 pub fn len_edit(ui: &mut egui::Ui, v: &mut f64, u: UnitSys) -> egui::Response {
     let speed = if u == UnitSys::Metric { mm(10.0) } else { 1.0 / 12.0 };
     ui.add(egui::DragValue::new(v).speed(speed).custom_formatter(move |x, _| fmt_len(x, u)).custom_parser(move |s| parse_len(s, u)))
@@ -2318,37 +2342,67 @@ impl App {
                 let v0 = self.av();
                 let mut v = v0.clone();
                 let u = self.doc.units;
+                // as in the original: the scale as words, then small pictures that open lists
+                ui.spacing_mut().item_spacing.x = 1.0;
+                let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
+                let mut run: Option<&str> = None;
                 if !matches!(v.kind, ViewKind::Schedule | ViewKind::Sheet) {
                     let scales: &[f64] = if u == UnitSys::Metric { &[1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0, 1000.0] } else { &[1.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0, 128.0, 192.0, 384.0] };
-                    egui::ComboBox::from_id_salt("vb_scale").width(if u == UnitSys::Metric { 80.0 } else { 110.0 }).selected_text(scale_text(v.scale, u)).show_ui(ui, |ui| {
+                    let r = ui.add(egui::Button::new(scale_text(v.scale, u)).frame(false).min_size(egui::vec2(if u == UnitSys::Metric { 58.0 } else { 96.0 }, 22.0))).on_hover_text("View Scale");
+                    bar_list(ui, &r, "vb_scale", |ui| {
                         for s in scales {
                             ui.selectable_value(&mut v.scale, *s, scale_text(*s, u));
                         }
                     });
-                    egui::ComboBox::from_id_salt("vb_detail").width(80.0).selected_text(DETAIL[v.detail.min(2) as usize]).show_ui(ui, |ui| {
+                    let r = bar_picture(ui, "vb_detail", &format!("Detail Level: {}", DETAIL[v.detail.min(2) as usize]), false);
+                    bar_list(ui, &r, "vb_detail", |ui| {
                         for (i, n) in DETAIL.iter().enumerate() {
                             ui.selectable_value(&mut v.detail, i as u8, *n);
                         }
                     });
-                    egui::ComboBox::from_id_salt("vb_style").width(120.0).selected_text(STYLE[v.style.min(4) as usize]).show_ui(ui, |ui| {
+                    let r = bar_picture(ui, "vb_style", &format!("Visual Style: {}", STYLE[v.style.min(4) as usize]), false);
+                    bar_list(ui, &r, "vb_style", |ui| {
                         for (i, n) in STYLE.iter().enumerate() {
                             ui.selectable_value(&mut v.style, i as u8, *n);
                         }
                     });
-                    ui.separator();
-                }
-                let hide = self.hides.get(&v.id).cloned().unwrap_or_default();
-                if ui.selectable_label(hide.reveal, "Reveal Hidden").on_hover_text("Show what is hidden in this view, in magenta").clicked() {
-                    self.cmd("reveal", ctx);
+                    let r = bar_picture(ui, "vb_sun", "Sun and shadows", false);
+                    bar_list(ui, &r, "vb_sun", |ui| {
+                        if ui.button("Solar Study...").clicked() {
+                            run = Some("solar_study");
+                            ui.close_menu();
+                        }
+                        if ui.button("Sun Settings...").clicked() {
+                            run = Some("sun_settings");
+                            ui.close_menu();
+                        }
+                    });
                 }
                 let temp = !hide.isolate.is_empty() || !hide.temp_hide.is_empty();
+                let r = bar_picture(ui, "vb_hide", "Temporary Hide/Isolate", temp);
+                bar_list(ui, &r, "vb_hide", |ui| {
+                    let any = !self.sel.is_empty();
+                    for (label, id, needs) in [("Isolate Element", "isolate", true), ("Hide Element", "temp_hide", true), ("Reset Temporary Hide/Isolate", "reset_hide", false), ("Hide in View", "hide_elem", true), ("Hide Category in View", "hide_cat", true), ("Unhide All in View", "unhide_all", false)] {
+                        if ui.add_enabled(any || !needs, egui::Button::new(label)).clicked() {
+                            run = Some(id);
+                            ui.close_menu();
+                        }
+                    }
+                });
+                if bar_picture(ui, "vb_reveal", "Reveal Hidden Elements: show what is hidden in this view, in magenta", hide.reveal).clicked() {
+                    run = Some("reveal");
+                }
+                if bar_picture(ui, "vb_zoom", "Zoom to Fit (ZF)", false).clicked() {
+                    run = Some("zoom_fit");
+                }
                 if temp {
-                    if ui.add(egui::Button::new(RichText::new("Temporary Hide/Isolate: Reset").color(pick(0x00788C, 0x7FD3E4)))).clicked() {
-                        self.cmd("reset_hide", ctx);
+                    ui.add_space(6.0);
+                    if ui.add(egui::Button::new(RichText::new("Temporary Hide/Isolate: Reset").color(pick(0x00788C, 0x7FD3E4))).frame(false)).clicked() {
+                        run = Some("reset_hide");
                     }
                 }
-                if ui.button("Zoom To Fit").on_hover_text("ZF").clicked() {
-                    self.cmd("zoom_fit", ctx);
+                if let Some(id) = run {
+                    self.cmd(id, ctx);
                 }
                 if v.kind == ViewKind::ThreeD {
                     ui.separator();

@@ -1513,6 +1513,44 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.72, 0.5), (0.72, 0.94), Stroke::new(2.2, green));
             pen.line((0.5, 0.72), (0.94, 0.72), Stroke::new(2.2, green));
         }
+        // ---- the row under the drawing ----
+        "vb_detail" => {
+            for (y, w) in [(0.24, 1.0f32), (0.5, 2.0), (0.76, 3.2)] {
+                pen.line((0.1, y), (0.9, y), Stroke::new(w, ink));
+            }
+        }
+        "vb_style" => {
+            pen.shape(&[(0.1, 0.34), (0.5, 0.14), (0.9, 0.34), (0.5, 0.54)], pale, s);
+            pen.shape(&[(0.1, 0.34), (0.5, 0.54), (0.5, 0.92), (0.1, 0.72)], paper, s);
+            pen.shape(&[(0.5, 0.54), (0.9, 0.34), (0.9, 0.72), (0.5, 0.92)], grey, s);
+        }
+        "vb_sun" => {
+            let sun = pick(0xFAE68C, 0xC8A834);
+            for k in 0..8 {
+                let a = k as f32 * TAU / 8.0;
+                pen.line((0.5 + 0.3 * a.cos(), 0.5 + 0.3 * a.sin()), (0.5 + 0.46 * a.cos(), 0.5 + 0.46 * a.sin()), Stroke::new(1.3, orange));
+            }
+            pen.circle((0.5, 0.5), 0.22, sun, Stroke::new(1.0, orange));
+        }
+        "vb_hide" => {
+            // glasses
+            let st = Stroke::new(1.5, ink);
+            pen.circle((0.26, 0.56), 0.18, pale, st);
+            pen.circle((0.74, 0.56), 0.18, pale, st);
+            pen.arc((0.5, 0.56), 0.08, PI, TAU, st);
+            pen.line((0.08, 0.5), (0.02, 0.34), st);
+            pen.line((0.92, 0.5), (0.98, 0.34), st);
+        }
+        "vb_reveal" => {
+            pen.circle((0.5, 0.4), 0.3, pick(0xF2A8E8, 0xC060B8), Stroke::new(1.2, ink));
+            pen.rect((0.38, 0.7), (0.62, 0.9), grey, thin);
+            pen.line((0.38, 0.8), (0.62, 0.8), thin);
+        }
+        "vb_zoom" => {
+            pen.circle((0.42, 0.42), 0.3, Color32::TRANSPARENT, Stroke::new(1.6, ink));
+            pen.line((0.64, 0.64), (0.94, 0.94), Stroke::new(2.4, ink));
+            pen.rect((0.3, 0.3), (0.54, 0.54), Color32::TRANSPARENT, Stroke::new(1.0, blue));
+        }
         _ => return false,
     }
     true
