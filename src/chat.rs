@@ -114,12 +114,14 @@ pub struct ChatOpts {
     pub pictures: bool,
     /// the assistant's window stays in front of other windows
     pub front: bool,
+    /// the assistant stands at the right of BIMCraft's window, as in the original (off: a window of its own)
+    pub docked: bool,
     /// the services the person has read the notice for
     pub agreed: Vec<String>,
 }
 impl Default for ChatOpts {
     fn default() -> Self {
-        ChatOpts { service: SERVICES[0].id.into(), models: BTreeMap::new(), base: String::new(), pictures: true, front: true, agreed: vec![] }
+        ChatOpts { service: SERVICES[0].id.into(), models: BTreeMap::new(), base: String::new(), pictures: true, front: true, docked: true, agreed: vec![] }
     }
 }
 impl ChatOpts {
@@ -662,6 +664,10 @@ impl App {
             self.kit.chat.at = None;
             return;
         }
+        // docked: drawn by `chat_dock` with the panes instead
+        if self.kit.opts.chat.docked && std::env::var_os("BIMCRAFT_FLOAT").is_none() {
+            return;
+        }
         let mut open = true;
         // (for pictures only: BIMCRAFT_FLOAT names the file for a picture of the window of its own)
         let look = self.shot.as_ref().and_then(|_| std::env::var_os("BIMCRAFT_FLOAT")).map(PathBuf::from);
@@ -703,6 +709,20 @@ impl App {
             egui::Window::new("Assistant").open(&mut open).collapsible(true).resizable(true).default_pos(at).default_size([470.0, 560.0]).min_width(380.0).show(ctx, |ui| self.chat_body(ui));
         }
         self.kit.chat.open = open;
+    }
+    /// The assistant as a pane at the right of the window, from under the ribbon to the status bar,
+    /// as the original has it. Drawn before the views, so they take what is left.
+    pub fn chat_dock(&mut self, ctx: &egui::Context) {
+        if !self.kit.chat.open || !self.kit.opts.chat.docked || std::env::var_os("BIMCRAFT_FLOAT").is_some() {
+            return;
+        }
+        self.kit.chat.own = false;
+        egui::SidePanel::right("assistant_dock").default_width(330.0).width_range(300.0..=640.0).frame(egui::Frame::none().fill(crate::ui::c1()).stroke(egui::Stroke::new(1.0, crate::ui::c3()))).show(ctx, |ui| {
+            if crate::ui::pane_title(ui, "Assistant") {
+                self.kit.chat.open = false;
+            }
+            egui::Frame::none().inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| self.chat_body(ui));
+        });
     }
     fn chat_body(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -855,6 +875,7 @@ impl App {
                 self.dlg = Dlg::Kit("AI Assistant");
             }
             ui.checkbox(&mut self.kit.opts.chat.pictures, "Pictures of views go along").on_hover_text("When the assistant makes a picture of a view to look at, it is sent to the model");
+            ui.checkbox(&mut self.kit.opts.chat.docked, "At the right of BIMCraft").on_hover_text("Off: the assistant opens as a window of its own, which can stand anywhere, also on another screen");
             if self.kit.chat.own {
                 ui.checkbox(&mut self.kit.opts.chat.front, "Stay in front").on_hover_text("Keeps this window in front of BIMCraft and of other programs' windows");
             }

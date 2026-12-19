@@ -1857,6 +1857,7 @@ impl eframe::App for App {
         self.top_bars(ctx);
         self.status_bar(ctx);
         self.left_dock(ctx);
+        self.chat_dock(ctx);
         self.view_tabs(ctx);
         self.view_bar(ctx);
         self.canvas(ctx);

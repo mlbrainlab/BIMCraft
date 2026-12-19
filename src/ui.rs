@@ -1567,7 +1567,7 @@ fn small_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> Option<&'static str
     out
 }
 
-fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
+pub fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
     let mut close = false;
     egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(6.0, 3.0)).show(ui, |ui| {
         ui.horizontal(|ui| {
