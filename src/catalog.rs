@@ -196,7 +196,7 @@ pub const TABS: &[Tab] = &[
                 b("air_terminal", "Air Terminal", "Place a diffuser"),
             ], &[("Sizing Calculator", "sizing"), ("Apply Sizes", "apply_sizes"), ("Flow Arrows", "flow_arrows")]),
             p("Fabrication", &[b("fabrication", "Fabrication Part", "Place a fabrication part"), b("multi_route", "Multi-Point Routing", "Route a run through several points")]),
-            p("P&ID Collaboration", &[b("schematic", "P&ID Modeler", "Draw a system as a diagram and build it in the model")]),
+            p("Piping Diagrams", &[b("schematic", "Piping Diagram", "Draw a system as a diagram and build it in the model")]),
             p("Mechanical", &[b("mech_equipment", "Mechanical Equipment", "Place a unit"), b("dev_control", "Mechanical Control Device", "Place a thermostat or other control")]),
             p("Plumbing & Piping", &[
                 b("pipe", "Pipe", "Draw a pipe (PI)"),
@@ -315,7 +315,7 @@ pub const TABS: &[Tab] = &[
                 s("bending", "Rebar Bending Detail", "Draw the shape of a bar"),
             ]),
         ],
-        more: "Isolate Annotations",
+        more: "Isolate Annotations|Beam System Symbol|Area Reinforcement Symbol|Path Reinforcement Symbol|Fabric Reinforcement Symbol",
     },
     Tab {
         name: "Analyze",
@@ -383,7 +383,7 @@ pub const TABS: &[Tab] = &[
             ]),
             WORK_PLANE,
         ],
-        more: "Electrical Analysis|Results Explorer",
+        more: "Zone by Sketch|Carbon Results View|Electrical Analysis|Results Explorer",
     },
     Tab {
         name: "Massing & Site",
@@ -441,7 +441,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Share", &[b("shared_views", "Shared Views", "Views shared with others")]),
         ],
-        more: "Coordination Model Changes",
+        more: "Active Workset|Coordination Model Changes",
     },
     Tab {
         name: "View",
@@ -533,7 +533,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Visual Programming", &[b("visual_prog", "Visual Programming", "Build a script by joining boxes"), b("script_player", "Script Player", "Run a saved script")]),
         ],
-        more: "Parameters Service|Panel Schedule Templates",
+        more: "Parameters Service|Panel Schedule Templates|Add to Set|Pick to Edit|Active Design Option",
     },
     // Extra tools that come with the original as separate add-ins (seen in its install folder).
     Tab {

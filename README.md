@@ -229,7 +229,11 @@ The tabs follow the original's own panels, panel names and order of buttons (rea
 of its 2027 version). Tools of BIMCraft that the original does not show on a tab are in the list
 behind a button (the small arrow under or beside its name) or in the list that opens under a
 panel's name (the small arrow after the name). The Project Browser has the original's row of
-buttons (All, Views, Legends, Schedules, Sheets, Families, Groups, Links) and a search box.
+buttons (All, Views, Legends, Schedules, Sheets, Families, Groups, Links) and a search box, and
+lists views as the original does by default: by discipline, then by kind and type of view, as
+in "Floor Plans (Architectural Plan)". Views from a Revit file keep the discipline and type the
+file gives them; views made here are Architectural. Manage, Additional Settings, Browser
+Organization can list them all together instead.
 
 ## Build it
 
@@ -249,8 +253,9 @@ publishes them together under **Releases**, once for each version number in `Car
 `build-report`.
 
 - The macOS app works on Apple silicon and Intel Macs. It comes as a disk image
-  (`BIMCraft-macOS.dmg`): open it and drag BIMCraft onto Applications. It is not signed by
-  a registered developer, so macOS blocks it the first time; allow it in System Settings,
+  (`BIMCraft-macOS.dmg`): open it and drag BIMCraft onto Applications. Versions after 0.7.0
+  are signed by a registered developer and checked by Apple, so they open without a warning.
+  Earlier versions were not: macOS blocks them the first time; allow them in System Settings,
   Privacy & Security.
 - On a Mac the menus are in the system's menu bar at the top of the screen (BIMCraft, File,
   Edit, View, Tools, Window, Help) with the usual Command keys, and the window has the

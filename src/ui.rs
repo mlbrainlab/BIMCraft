@@ -1134,6 +1134,42 @@ pub const BROWSE: [(&str, &str); 8] = [
 ];
 
 /// BIMCraft's own small pictures for the Project Browser's buttons.
+/// The discipline a view belongs to: as its file says, or Architectural for views made here.
+fn view_discipline(v: &View) -> String {
+    v.words.iter().find(|w| w.0 == -1005163).map(|w| w.1.clone()).unwrap_or_else(|| "Architectural".into())
+}
+/// The type of a view, as its file names it ("Floor Plan: Architectural Plan" gives
+/// "Architectural Plan"); views made here have none.
+fn view_type(v: &View) -> Option<String> {
+    v.words.iter().find(|w| w.0 == -1139998).map(|w| w.1.split_once(": ").map(|t| t.1).unwrap_or(&w.1).to_string())
+}
+/// The heading of a kind of view with its type, as in "Floor Plans (Architectural Plan)".
+fn view_heading(kind: ViewKind, ty: Option<&str>) -> String {
+    let (many, usual) = match kind {
+        ViewKind::Plan => ("Floor Plans", None),
+        ViewKind::Ceiling => ("Ceiling Plans", None),
+        ViewKind::ThreeD => ("3D Views", None),
+        ViewKind::Elevation => ("Elevations", Some("Building Elevation")),
+        ViewKind::Section => ("Sections", Some("Building Section")),
+        _ => ("Drafting Views", Some("Detail")),
+    };
+    match ty.or(usual) {
+        Some(t) => format!("{many} ({t})"),
+        None => many.to_string(),
+    }
+}
+/// The small box with a plus or a minus that opens and closes a branch of the tree.
+fn plus_box(ui: &mut egui::Ui, openness: f32, resp: &egui::Response) {
+    let c = resp.rect.center();
+    let r = egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0));
+    let col = ui.style().interact(resp).fg_stroke.color;
+    let p = ui.painter();
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, col.gamma_multiply(0.6)));
+    p.line_segment([c - egui::vec2(2.5, 0.0), c + egui::vec2(2.5, 0.0)], Stroke::new(1.0, col));
+    if openness < 0.5 {
+        p.line_segment([c - egui::vec2(0.0, 2.5), c + egui::vec2(0.0, 2.5)], Stroke::new(1.0, col));
+    }
+}
 fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
     let ink = pick(0x3C4650, 0xD8DEE6);
     let blue = pick(0x2D6FB4, 0x7DB4EA);
@@ -1997,20 +2033,57 @@ impl App {
             ui.add_space(3.0);
             ui.spacing_mut().indent = 14.0;
             if views {
-                egui::CollapsingHeader::new("Views (all)").default_open(true).open(force(true)).show(ui, |ui| {
-                    for (kind, title) in [(ViewKind::Plan, "Floor Plans"), (ViewKind::Ceiling, "Ceiling Plans"), (ViewKind::ThreeD, "3D Views"), (ViewKind::Elevation, "Elevations (Building Elevation)"), (ViewKind::Section, "Sections (Building Section)"), (ViewKind::Drafting, "Drafting Views (Detail)")] {
-                        self.view_group(ui, kind, title, false, &find, changed);
+                const KINDS: [ViewKind; 6] = [ViewKind::Plan, ViewKind::Ceiling, ViewKind::ThreeD, ViewKind::Elevation, ViewKind::Section, ViewKind::Drafting];
+                // as the original does by default: by discipline, then by kind and type of view
+                let by_discipline = self.doc.setting("Browser Organization", "Group views by (Discipline/All)", 1) != "All";
+                // each discipline, and in it each kind of view with its type, as the views have them
+                let mut tree: Vec<(String, Vec<(ViewKind, Option<String>)>)> = vec![];
+                let only = self.doc.setting("Browser Organization", "Show only views on sheets (Yes/No)", 1) == "Yes";
+                let on_sheet = |v: &View| self.doc.views.iter().any(|s| s.placed.iter().any(|p| p.view == v.id));
+                for v in self.doc.views.iter().filter(|v| KINDS.contains(&v.kind) && (find.is_empty() || v.name.to_lowercase().contains(&find)) && (!only || on_sheet(v))) {
+                    let d = if by_discipline { view_discipline(v) } else { String::new() };
+                    let at = match tree.iter().position(|t| t.0 == d) {
+                        Some(at) => at,
+                        None => {
+                            tree.push((d, vec![]));
+                            tree.len() - 1
+                        }
+                    };
+                    let g = (v.kind, view_type(v));
+                    if !tree[at].1.contains(&g) {
+                        tree[at].1.push(g);
+                    }
+                }
+                tree.sort_by(|a, b| a.0.cmp(&b.0));
+                for t in &mut tree {
+                    t.1.sort_by(|a, b| (KINDS.iter().position(|k| *k == a.0), &a.1).cmp(&(KINDS.iter().position(|k| *k == b.0), &b.1)));
+                }
+                let title = if by_discipline { "Views (Discipline)" } else { "Views (all)" };
+                egui::CollapsingHeader::new(title).id_salt("views_root").icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| {
+                    for (d, groups) in &tree {
+                        let mut list = |ui: &mut egui::Ui| {
+                            for (kind, ty) in groups {
+                                let head = view_heading(*kind, ty.as_deref());
+                                let pick = |v: &View| v.kind == *kind && view_type(v) == *ty && (!by_discipline || view_discipline(v) == *d);
+                                self.view_group(ui, *kind, &head, false, &find, changed, (d.as_str(), &pick));
+                            }
+                        };
+                        if by_discipline {
+                            egui::CollapsingHeader::new(d.as_str()).id_salt(("discipline", d.as_str())).icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| list(ui));
+                        } else {
+                            list(ui);
+                        }
                     }
                 });
             }
             if legends {
-                self.view_group(ui, ViewKind::Legend, "Legends", true, &find, changed);
+                self.view_group(ui, ViewKind::Legend, "Legends", true, &find, changed, ("", &|v: &View| v.kind == ViewKind::Legend));
             }
             if schedules {
-                self.view_group(ui, ViewKind::Schedule, "Schedules/Quantities (all)", true, &find, changed);
+                self.view_group(ui, ViewKind::Schedule, "Schedules/Quantities (all)", true, &find, changed, ("", &|v: &View| v.kind == ViewKind::Schedule));
             }
             if sheets {
-                self.view_group(ui, ViewKind::Sheet, "Sheets (all)", true, &find, changed);
+                self.view_group(ui, ViewKind::Sheet, "Sheets (all)", true, &find, changed, ("", &|v: &View| v.kind == ViewKind::Sheet));
             }
             if groups {
                 self.browse_groups(ui, &find, changed);
@@ -2021,13 +2094,13 @@ impl App {
             if !families {
                 return;
             }
-            egui::CollapsingHeader::new("Families").default_open(self.browse == 5).open(force(self.browse == 5 || !find.is_empty())).show(ui, |ui| {
+            egui::CollapsingHeader::new("Families").icon(plus_box).default_open(self.browse == 5).open(force(self.browse == 5 || !find.is_empty())).show(ui, |ui| {
                 for k in ALL_KINDS {
                     let names: Vec<String> = self.doc.types_of(*k).iter().map(|t| t.name.clone()).filter(|n| find.is_empty() || n.to_lowercase().contains(&find) || k.label().to_lowercase().contains(&find)).collect();
                     if names.is_empty() {
                         continue;
                     }
-                    egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).open(force(!find.is_empty())).show(ui, |ui| {
+                    egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).icon(plus_box).open(force(!find.is_empty())).show(ui, |ui| {
                         for n in names {
                             let r = ui.selectable_label(false, &n).on_hover_text("Click to place this type");
                             if r.clicked() {
@@ -2088,7 +2161,7 @@ impl App {
                 None => from_file.push((g.ty.clone(), 1)),
             }
         }
-        egui::CollapsingHeader::new("Groups").default_open(self.browse == 6).open((changed && (self.browse == 6 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+        egui::CollapsingHeader::new("Groups").icon(plus_box).default_open(self.browse == 6).open((changed && (self.browse == 6 || !find.is_empty())).then_some(true)).show(ui, |ui| {
             if made.is_empty() && from_file.is_empty() {
                 ui.label(RichText::new("No groups. Select elements and use Create Group (GP).").color(grey_text()));
             }
@@ -2112,7 +2185,7 @@ impl App {
     /// Linked files, by kind.
     fn browse_links(&mut self, ui: &mut egui::Ui, find: &str, changed: bool) {
         let mut open = false;
-        egui::CollapsingHeader::new("Links").default_open(self.browse == 7).open((changed && (self.browse == 7 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+        egui::CollapsingHeader::new("Links").icon(plus_box).default_open(self.browse == 7).open((changed && (self.browse == 7 || !find.is_empty())).then_some(true)).show(ui, |ui| {
             if self.doc.kit.links.is_empty() {
                 ui.label(RichText::new("Nothing is linked. Use the Link panel on the Insert tab.").color(grey_text()));
             }
@@ -2128,7 +2201,7 @@ impl App {
         }
     }
 
-    fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool, find: &str, changed: bool) {
+    fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool, find: &str, changed: bool, (salt, pick): (&str, &dyn Fn(&View) -> bool)) {
         let sort = self.doc.setting("Browser Organization", "Sort views by (Name/Level/Scale)", 1);
         let only = self.doc.setting("Browser Organization", "Show only views on sheets (Yes/No)", 1) == "Yes" && !matches!(kind, ViewKind::Sheet);
         let key = |v: &View| match sort.as_str() {
@@ -2136,7 +2209,7 @@ impl App {
             "Scale" => v.scale,
             _ => 0.0,
         };
-        let mut views: Vec<&View> = self.doc.views.iter().filter(|v| v.kind == kind && (!only || self.doc.views.iter().any(|s| s.placed.iter().any(|p| p.view == v.id)))).collect();
+        let mut views: Vec<&View> = self.doc.views.iter().filter(|v| pick(v) && (!only || self.doc.views.iter().any(|s| s.placed.iter().any(|p| p.view == v.id)))).collect();
         views.sort_by(|a, b| key(a).total_cmp(&key(b)));
         let mut items: Vec<(Id, String)> = views.into_iter().map(|v| (v.id, if kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() })).filter(|(_, n)| find.is_empty() || n.to_lowercase().contains(find)).collect();
         if kind != ViewKind::Plan && kind != ViewKind::Ceiling && !matches!(sort.as_str(), "Level" | "Scale") {
@@ -2145,9 +2218,11 @@ impl App {
         if items.is_empty() && (!always || !find.is_empty()) {
             return;
         }
-        egui::CollapsingHeader::new(title).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
+        egui::CollapsingHeader::new(title).id_salt(("views", salt, title)).icon(plus_box).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
             for (id, name) in items {
-                let r = ui.selectable_label(self.active == id, name.clone());
+                // the open view in bold, as in the original
+                let shown = if self.active == id { RichText::new(name.clone()).strong() } else { RichText::new(name.clone()) };
+                let r = ui.selectable_label(self.active == id, shown);
                 if r.clicked() {
                     self.open_view(id);
                 }
@@ -2756,5 +2831,23 @@ impl App {
         if !matches!(dlg, Dlg::Discard(_)) {
             self.track_end(before, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::*;
+
+    #[test]
+    fn views_are_grouped_as_the_original_groups_them() {
+        let mut v = View { kind: ViewKind::Plan, ..Default::default() };
+        // made here: Architectural, and the kind's own heading
+        assert_eq!(view_discipline(&v), "Architectural");
+        assert_eq!(view_heading(v.kind, view_type(&v).as_deref()), "Floor Plans");
+        assert_eq!(view_heading(ViewKind::Section, None), "Sections (Building Section)");
+        // from a file: its discipline, and its type after the family's name
+        v.words = vec![(-1005163, "Electrical".into()), (-1139998, "Floor Plan: Lighting Plan".into())];
+        assert_eq!(view_discipline(&v), "Electrical");
+        assert_eq!(view_heading(v.kind, view_type(&v).as_deref()), "Floor Plans (Lighting Plan)");
     }
 }

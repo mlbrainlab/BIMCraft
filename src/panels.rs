@@ -57,7 +57,7 @@ pub const DEFS: &[Def] = &[
     g("Design Options", &["Set", "Option", "Main?"], &[], "The main option of each set shows in every view unless the view asks for another (button below). Give an option to what is selected.", "Option"),
     t("Global Parameters", &["Name", "Value", "Formula"], &[], "Lengths in mm. A formula can use other names: \"Storey * 2 + 100\". Selected elements can follow one."),
     t("Project Parameters", &["Name", "Kind of value", "Category"], &[&["Department", "Text", "Rooms"], &["Occupants", "Number", "Rooms"], &["Finish", "Text", "Walls"]], "Extra values in the Properties panel. Category: a name from the Visibility list, or empty for everything."),
-    t("Browser Organization", SV, &[&["Sort views by (Name/Level/Scale)", "Name"], &["Show only views on sheets (Yes/No)", "No"]], "How the Project Browser lists views."),
+    t("Browser Organization", SV, &[&["Sort views by (Name/Level/Scale)", "Name"], &["Show only views on sheets (Yes/No)", "No"], &["Group views by (Discipline/All)", "Discipline"]], "How the Project Browser lists views."),
     t("Colour Schemes", &["Value", "Colour"], &[], "The colour a value gets in colour fills. Values not here get the next colour of a fixed row."),
     f("Site Settings", SV, &[&["Contour interval (mm)", "1000"]], "Every fifth contour is drawn heavier."),
     t("Load Cases", &["Case", "Nature", "Factor of own weight"], &[&["Dead", "Permanent", "1"], &["Live", "Variable", "0"], &["Snow", "Variable", "0"], &["Wind", "Variable", "0"], &["Earthquake", "Accidental", "0"]], "Loads name the case they belong to in their properties."),
