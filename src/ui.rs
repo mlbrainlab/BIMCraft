@@ -1695,6 +1695,7 @@ impl App {
             self.ctx_name = ctx_name.clone();
         }
         let round = crate::frame::corner(ctx);
+        let mut tab_clicked = false;
         egui::TopBottomPanel::top("qat").exact_height(crate::frame::HIGH).frame(bar(c2()).rounding(egui::Rounding { nw: round, ne: round, sw: 0.0, se: 0.0 })).show(ctx, |ui| {
             ui.horizontal_centered(|ui| run = self.title_bar(ui));
         });
@@ -1798,22 +1799,39 @@ impl App {
                         mi(ui, &mut run, "Exit", "exit");
                     }); }
                 });
+                let mut picked: Option<usize> = None;
                 for (i, t) in TABS.iter().enumerate() {
                     if i == modify_tab && !ctx_name.is_empty() {
                         // like the original: the Modify tab names what it is working on and turns green
                         let text = RichText::new(format!("Modify | {}", ctx_name)).color(pick(0x1E320A, 0xF2F8EA));
                         let fill = if self.tab == i { ctx_tab() } else { ctx_ribbon() };
                         if ui.add(egui::Button::new(text).fill(fill).stroke(Stroke::new(1.0, ctx_tab()))).clicked() {
-                            self.tab = i;
+                            picked = Some(i);
                         }
-                    } else if ui.selectable_label(self.tab == i, t.name).clicked() {
-                        self.tab = i;
+                    } else if ui.selectable_label(self.tab == i && (!self.ribbon_folded || self.ribbon_peek), t.name).clicked() {
+                        picked = Some(i);
                     }
+                }
+                if let Some(i) = picked {
+                    // folded: a tab shows its buttons over the drawing until one is used; the same tab again hides them
+                    if self.ribbon_folded {
+                        self.ribbon_peek = !(self.ribbon_peek && self.tab == i);
+                        tab_clicked = true;
+                    }
+                    self.tab = i;
+                }
+                // as in the original: the small button after the tabs that folds the ribbon away
+                let r = bar_picture(ui, if self.ribbon_folded { "rb_unfold" } else { "rb_fold" }, if self.ribbon_folded { "Show the whole ribbon" } else { "Fold the ribbon to its tabs" }, false);
+                if r.clicked() {
+                    self.ribbon_folded = !self.ribbon_folded;
+                    self.ribbon_peek = false;
                 }
             });
         });
         let ribbon_fill = if self.tab == modify_tab && !ctx_name.is_empty() { ctx_ribbon() } else { c1() };
-        egui::TopBottomPanel::top("ribbon").exact_height(101.0).frame(bar(ribbon_fill)).show(ctx, |ui| {
+        let (folded, peek) = (self.ribbon_folded, self.ribbon_peek);
+        let below_tabs = ctx.available_rect().top();
+        let mut body = |ui: &mut egui::Ui| {
             let tab = &TABS[self.tab.min(TABS.len() - 1)];
             let mut not_built: Option<&'static str> = None;
             // a window too narrow for all the buttons: a thin bar over the lower edge slides
@@ -1904,7 +1922,25 @@ impl App {
             if let Some(n) = not_built {
                 self.status = format!("\"{}\" is in the original but is not built yet in this version.", n);
             }
-        });
+        };
+        if !folded {
+            egui::TopBottomPanel::top("ribbon").exact_height(101.0).frame(bar(ribbon_fill)).show(ctx, body);
+        } else if peek {
+            // over the drawing, as the original shows a folded ribbon's tab
+            let w = ctx.screen_rect().width();
+            let shown = egui::Area::new(egui::Id::new("ribbon peek")).fixed_pos(egui::pos2(0.0, below_tabs)).order(egui::Order::Foreground).show(ctx, |ui| {
+                bar(ribbon_fill).stroke(Stroke::new(1.0, c3())).show(ui, |ui| {
+                    ui.set_width(w - 16.0);
+                    ui.set_height(97.0);
+                    body(ui);
+                });
+            });
+            // a click elsewhere (not in one of its lists) folds it away again
+            let away = ctx.input(|i| i.pointer.any_click()) && !tab_clicked && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !shown.response.rect.contains(p) && ctx.layer_id_at(p).map(|l| l.order) != Some(egui::Order::Foreground));
+            if away || run.is_some() {
+                self.ribbon_peek = false;
+            }
+        }
         self.options_bar(ctx);
         if let Some(id) = run {
             self.cmd(&id, ctx);

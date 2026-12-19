@@ -1597,6 +1597,11 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.74, 0.1), (0.74, 0.8), Stroke::new(1.6, blue));
             pen.shape(&[(0.74, 0.96), (0.6, 0.76), (0.88, 0.76)], blue, Stroke::NONE);
         }
+        "rb_fold" | "rb_unfold" => {
+            pen.round((0.06, 0.18), (0.94, 0.82), 0.12, paper, s);
+            let (a, b) = if id == "rb_fold" { (0.6, 0.4) } else { (0.4, 0.6) };
+            pen.path(&[(0.3, a), (0.5, b), (0.7, a)], Stroke::new(1.6, blue));
+        }
         _ => return false,
     }
     true

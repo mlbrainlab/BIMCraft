@@ -140,6 +140,9 @@ pub struct App {
     pub sel_pinned: bool,
     /// The order of the Properties pane's rows: 0 in their groups, 1 from A to Z, 2 from Z to A.
     pub prop_order: u8,
+    /// The ribbon is folded to its tabs; `ribbon_peek`: a tab's buttons show over the drawing for now.
+    pub ribbon_folded: bool,
+    pub ribbon_peek: bool,
     pub show_browser: bool,
     /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
     pub browse: usize,
@@ -298,6 +301,8 @@ impl App {
             prop_kind: None,
             sel_pinned: true,
             prop_order: 0,
+            ribbon_folded: false,
+            ribbon_peek: false,
             show_browser: true,
             browse: 0,
             browse_find: String::new(),
