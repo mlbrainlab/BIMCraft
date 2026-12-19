@@ -1342,6 +1342,35 @@ fn plus_box(ui: &mut egui::Ui, openness: f32, resp: &egui::Response) {
         p.line_segment([c - egui::vec2(0.0, 2.5), c + egui::vec2(0.0, 2.5)], Stroke::new(1.0, col));
     }
 }
+/// The dotted lines of the Project Browser's tree, as in the original: from the box of the
+/// branch above down to this row at height `y`, and across to `to_x`. Call it for each row of a
+/// branch, in order, after the row is shown.
+fn twig(ui: &egui::Ui, y: f32, to_x: f32) {
+    let indent = ui.spacing().indent;
+    let x = ui.max_rect().left() - indent / 2.0;
+    let key = ui.id().with("twig");
+    let frame = ui.ctx().cumulative_pass_nr();
+    let from = ui.data(|d| d.get_temp::<(u64, f32)>(key)).filter(|(f, _)| *f == frame).map(|(_, y)| y).unwrap_or(ui.max_rect().top() - 5.0);
+    ui.data_mut(|d| d.insert_temp(key, (frame, y)));
+    let col = pick(0x9AA2AC, 0x6E7884);
+    let p = ui.painter();
+    p.extend(egui::Shape::dotted_line(&[egui::pos2(x, from), egui::pos2(x, y), egui::pos2(to_x, y)], col, 2.0, 0.5));
+}
+/// A row of the tree that is a branch: its dotted line goes to the box.
+fn twig_branch(ui: &egui::Ui, header: &egui::Response) {
+    twig(ui, header.rect.center().y, header.rect.left() + ui.spacing().indent / 2.0 - 5.0);
+}
+/// A row of the tree with a small picture before its name; returns the row.
+fn leaf(ui: &mut egui::Ui, picture: usize, on: bool, name: RichText) -> egui::Response {
+    let r = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let (pic, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+        browse_icon(ui.painter(), pic, picture);
+        ui.selectable_label(on, name)
+    });
+    twig(ui, r.response.rect.center().y, r.response.rect.left() - 1.0);
+    r.inner
+}
 fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
     let ink = pick(0x3C4650, 0xD8DEE6);
     let blue = pick(0x2D6FB4, 0x7DB4EA);
@@ -2232,6 +2261,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt("browser_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(3.0);
             ui.spacing_mut().indent = 14.0;
+            ui.visuals_mut().indent_has_left_vline = false;
             if views {
                 const KINDS: [ViewKind; 6] = [ViewKind::Plan, ViewKind::Ceiling, ViewKind::ThreeD, ViewKind::Elevation, ViewKind::Section, ViewKind::Drafting];
                 // as the original does by default: by discipline, then by kind and type of view
@@ -2269,7 +2299,8 @@ impl App {
                             }
                         };
                         if by_discipline {
-                            egui::CollapsingHeader::new(d.as_str()).id_salt(("discipline", d.as_str())).icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| list(ui));
+                            let h = egui::CollapsingHeader::new(d.as_str()).id_salt(("discipline", d.as_str())).icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| list(ui));
+                            twig_branch(ui, &h.header_response);
                         } else {
                             list(ui);
                         }
@@ -2300,9 +2331,9 @@ impl App {
                     if names.is_empty() {
                         continue;
                     }
-                    egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).icon(plus_box).open(force(!find.is_empty())).show(ui, |ui| {
+                    let h = egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).icon(plus_box).open(force(!find.is_empty())).show(ui, |ui| {
                         for n in names {
-                            let r = ui.selectable_label(false, &n).on_hover_text("Click to place this type");
+                            let r = leaf(ui, 5, false, RichText::new(&n)).on_hover_text("Click to place this type");
                             if r.clicked() {
                                 self.cur_type.insert(*k, n.clone());
                                 if k.geo() == Geo::Tag {
@@ -2328,6 +2359,7 @@ impl App {
                             });
                         }
                     });
+                    twig_branch(ui, &h.header_response);
                 }
             });
         });
@@ -2418,11 +2450,17 @@ impl App {
         if items.is_empty() && (!always || !find.is_empty()) {
             return;
         }
-        egui::CollapsingHeader::new(title).id_salt(("views", salt, title)).icon(plus_box).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
+        let picture = match kind {
+            ViewKind::Legend => 2,
+            ViewKind::Schedule => 3,
+            ViewKind::Sheet => 4,
+            _ => 1,
+        };
+        let h = egui::CollapsingHeader::new(title).id_salt(("views", salt, title)).icon(plus_box).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
             for (id, name) in items {
                 // the open view in bold, as in the original
                 let shown = if self.active == id { RichText::new(name.clone()).strong() } else { RichText::new(name.clone()) };
-                let r = ui.selectable_label(self.active == id, shown);
+                let r = leaf(ui, picture, self.active == id, shown);
                 if r.clicked() {
                     self.open_view(id);
                 }
@@ -2461,6 +2499,10 @@ impl App {
                 self.dlg = Dlg::NewSchedule;
             }
         });
+        // (the groups at the top of the tree hang from nothing)
+        if !matches!(kind, ViewKind::Legend | ViewKind::Schedule | ViewKind::Sheet) {
+            twig_branch(ui, &h.header_response);
+        }
     }
 
     pub fn view_tabs(&mut self, ctx: &egui::Context) {
