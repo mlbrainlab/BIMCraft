@@ -1318,7 +1318,7 @@ impl App {
         }
     }
     /// Whether the select tool may pick this: pinned things only while the status bar allows it.
-    fn may_pick(&self, id: Id) -> bool {
+    pub(crate) fn may_pick(&self, id: Id) -> bool {
         self.sel_pinned || !self.doc.get(id).is_some_and(|e| e.pinned)
     }
         fn box_select(&mut self, a: Pos2, b: Pos2, prims: &[Prim], cam: Cam, rect: egui::Rect, add: bool) {

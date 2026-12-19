@@ -1972,7 +1972,7 @@ impl App {
                             ui.memory_mut(|m| m.close_popup());
                         }
                     });
-                    let r = bar_picture(ui, "sb_pinned", if self.sel_pinned { "Select pinned elements: on. Click so that pinned things cannot be picked." } else { "Select pinned elements: off. Pinned things cannot be picked; click to allow it." }, !self.sel_pinned);
+                    let r = bar_picture(ui, if self.sel_pinned { "sb_pinned" } else { "sb_pinned_off" }, if self.sel_pinned { "Select pinned elements: on. Click so that pinned things cannot be picked." } else { "Select pinned elements: off. Pinned things cannot be picked; click to allow it." }, !self.sel_pinned);
                     if r.clicked() {
                         self.sel_pinned = !self.sel_pinned;
                         if !self.sel_pinned {
@@ -2032,6 +2032,25 @@ impl App {
         });
     }
 
+    /// As in the original: with several kinds selected, a list picks whose properties show.
+    /// Gives the kinds selected with how many of each, and the things whose properties show.
+    pub(crate) fn prop_pick(&mut self) -> (Vec<(Kind, usize)>, Vec<Id>) {
+        let mut kinds: Vec<(Kind, usize)> = vec![];
+        for e in self.sel.iter().filter_map(|i| self.doc.get(*i)) {
+            match kinds.iter_mut().find(|(k, _)| *k == e.kind) {
+                Some(x) => x.1 += 1,
+                None => kinds.push((e.kind, 1)),
+            }
+        }
+        if self.prop_kind.is_some_and(|k| !kinds.iter().any(|(x, _)| *x == k)) {
+            self.prop_kind = None;
+        }
+        let ids = match self.prop_kind {
+            Some(k) if kinds.len() > 1 => self.sel.iter().copied().filter(|i| self.doc.get(*i).is_some_and(|e| e.kind == k)).collect(),
+            _ => self.sel.clone(),
+        };
+        (kinds, ids)
+    }
     fn properties(&mut self, ui: &mut egui::Ui) {
         let now = ui.input(|i| i.time);
         let before = self.doc.clone();
@@ -2039,21 +2058,7 @@ impl App {
         egui::ScrollArea::vertical().id_salt("props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::none().inner_margin(egui::Margin { left: 6.0, right: 4.0, top: 3.0, bottom: 6.0 }).show(ui, |ui| {
             let all = self.sel.clone();
-            // as in the original: with several kinds selected, a list picks whose properties show
-            let mut kinds: Vec<(Kind, usize)> = vec![];
-            for e in all.iter().filter_map(|i| self.doc.get(*i)) {
-                match kinds.iter_mut().find(|(k, _)| *k == e.kind) {
-                    Some(x) => x.1 += 1,
-                    None => kinds.push((e.kind, 1)),
-                }
-            }
-            if self.prop_kind.is_some_and(|k| !kinds.iter().any(|(x, _)| *x == k)) {
-                self.prop_kind = None;
-            }
-            let ids: Vec<Id> = match self.prop_kind {
-                Some(k) if kinds.len() > 1 => all.iter().copied().filter(|i| self.doc.get(*i).is_some_and(|e| e.kind == k)).collect(),
-                _ => all.clone(),
-            };
+            let (kinds, ids) = self.prop_pick();
             let elems: Vec<Element> = ids.iter().filter_map(|i| self.doc.get(*i)).cloned().collect();
             if let Some(e0) = elems.first().cloned() {
                 let same = elems.iter().all(|e| e.kind == e0.kind);
@@ -3189,6 +3194,34 @@ impl App {
 mod browser_tests {
     use super::*;
 
+    #[test]
+    fn properties_show_one_kind_of_a_mixed_selection() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let walls: Vec<Id> = app.doc.elems.iter().filter(|e| e.kind == Kind::Wall).map(|e| e.id).take(2).collect();
+        let door = app.doc.elems.iter().find(|e| e.kind == Kind::Door).map(|e| e.id).unwrap();
+        app.sel = vec![walls[0], door, walls[1]];
+        let (kinds, ids) = app.prop_pick();
+        assert_eq!(kinds, vec![(Kind::Wall, 2), (Kind::Door, 1)]);
+        assert_eq!(ids.len(), 3, "what they share, at first");
+        app.prop_kind = Some(Kind::Door);
+        assert_eq!(app.prop_pick().1, vec![door]);
+        // the kind chosen is forgotten once nothing of it is selected
+        app.sel = walls.clone();
+        assert_eq!(app.prop_pick().1, walls);
+        assert_eq!(app.prop_kind, None);
+    }
+    #[test]
+    fn pinned_things_are_picked_only_while_allowed() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let id = app.doc.elems[0].id;
+        assert!(app.may_pick(id));
+        app.doc.elems[0].pinned = true;
+        assert!(app.may_pick(id), "allowed at first, as in the original");
+        app.sel_pinned = false;
+        assert!(!app.may_pick(id));
+        app.doc.elems[0].pinned = false;
+        assert!(app.may_pick(id));
+    }
     #[test]
     fn views_are_grouped_as_the_original_groups_them() {
         let mut v = View { kind: ViewKind::Plan, ..Default::default() };

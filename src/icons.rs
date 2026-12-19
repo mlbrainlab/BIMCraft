@@ -1556,10 +1556,14 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.shape(&[(0.06, 0.12), (0.94, 0.12), (0.58, 0.52), (0.42, 0.52)], pale, s);
             pen.shape(&[(0.42, 0.52), (0.58, 0.52), (0.58, 0.88), (0.42, 0.98)], pale, s);
         }
-        "sb_pinned" => {
-            pen.line((0.14, 0.14), (0.6, 0.6), Stroke::new(2.0, red));
-            pen.line((0.06, 0.48), (0.48, 0.06), Stroke::new(3.0, red));
-            pen.shape(&[(0.56, 0.56), (0.96, 0.7), (0.78, 0.78), (0.7, 0.96)], paper, s);
+        "sb_pinned" | "sb_pinned_off" => {
+            // a pin with the pointer beside it; struck through while pinned things cannot be picked
+            pen.line((0.3, 0.12), (0.3, 0.6), Stroke::new(1.6, ink));
+            pen.round((0.12, 0.08), (0.48, 0.3), 0.06, pale, s);
+            pen.shape(&[(0.5, 0.42), (0.94, 0.62), (0.74, 0.7), (0.66, 0.92)], paper, s);
+            if id == "sb_pinned_off" {
+                pen.line((0.06, 0.94), (0.94, 0.06), Stroke::new(2.0, red));
+            }
         }
         // ---- the assistant's own row ----
         "as_talk" => {
