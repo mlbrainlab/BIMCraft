@@ -23,8 +23,8 @@ const MAC: bool = cfg!(target_os = "macos");
 /// Linux: the window draws its own frame, and is see-through where its corners are rounded
 /// off. (macOS rounds a window's corners itself, and Windows 11 does when asked: see `soften`.)
 pub const ROUNDED: bool = cfg!(target_os = "linux");
-/// How round the window's corners are, as Windows 11 draws them.
-const ROUND: f32 = 8.0;
+/// How round the window's corners are, as a Mac draws them.
+const ROUND: f32 = 12.0;
 
 /// The window without the system's title bar (macOS: its window buttons stay, over the bar).
 pub fn plain(v: egui::ViewportBuilder) -> egui::ViewportBuilder {

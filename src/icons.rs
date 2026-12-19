@@ -85,6 +85,50 @@ impl Pen<'_> {
             self.line((0.4, y), (0.9, y), s);
         }
     }
+    /// A small chain link at the lower right: the thing is linked, not copied in.
+    fn chain(&self, col: Color32) {
+        let st = Stroke::new(1.6, col);
+        self.round((0.5, 0.72), (0.78, 0.9), 0.08, Color32::TRANSPARENT, st);
+        self.round((0.7, 0.72), (0.98, 0.9), 0.08, Color32::TRANSPARENT, st);
+    }
+    /// An arrow coming in at the lower right: the thing is brought into the project.
+    fn arrow_in(&self, col: Color32) {
+        self.line((0.8, 0.5), (0.8, 0.84), Stroke::new(2.0, col));
+        self.shape(&[(0.8, 0.98), (0.66, 0.78), (0.94, 0.78)], col, Stroke::NONE);
+    }
+    /// An arrow going out at the upper right.
+    fn arrow_out(&self, col: Color32) {
+        self.line((0.56, 0.44), (0.84, 0.16), Stroke::new(2.0, col));
+        self.shape(&[(0.96, 0.04), (0.68, 0.12), (0.88, 0.32)], col, Stroke::NONE);
+    }
+    fn eye(&self, c: (f32, f32), k: f32, ink: Color32, iris: Color32) {
+        let st = Stroke::new(1.2, ink);
+        self.arc((c.0, c.1 + k), k * 1.25, -2.5, -0.64, st);
+        self.arc((c.0, c.1 - k), k * 1.25, 0.64, 2.5, st);
+        self.circle(c, k * 0.42, iris, Stroke::NONE);
+    }
+    fn tick(&self, c: (f32, f32), k: f32, col: Color32) {
+        self.path(&[(c.0 - k, c.1), (c.0 - k * 0.3, c.1 + k * 0.7), (c.0 + k, c.1 - k * 0.7)], Stroke::new(2.0, col));
+    }
+    fn person(&self, c: (f32, f32), k: f32, fill: Color32, s: Stroke) {
+        self.circle((c.0, c.1 - k * 0.55), k * 0.3, fill, s);
+        self.shape(&[(c.0 - k * 0.55, c.1 + k * 0.75), (c.0 - k * 0.4, c.1 - k * 0.1), (c.0 + k * 0.4, c.1 - k * 0.1), (c.0 + k * 0.55, c.1 + k * 0.75)], fill, s);
+    }
+    fn clock(&self, c: (f32, f32), k: f32, fill: Color32, s: Stroke, hand: Stroke) {
+        self.circle(c, k, fill, s);
+        self.line(c, (c.0, c.1 - k * 0.65), hand);
+        self.line(c, (c.0 + k * 0.5, c.1), hand);
+    }
+    fn pencil(&self, col: Color32, ink: Color32) {
+        self.shape(&[(0.62, 0.62), (0.86, 0.38), (0.98, 0.5), (0.74, 0.74)], col, Stroke::new(1.0, ink));
+        self.shape(&[(0.62, 0.62), (0.74, 0.74), (0.56, 0.8)], ink, Stroke::NONE);
+    }
+    /// A block seen from above at a slant: top, front and side.
+    fn block(&self, a: (f32, f32), b: (f32, f32), d: f32, top: Color32, front: Color32, side: Color32, s: Stroke) {
+        self.shape(&[(a.0, a.1), (a.0 + d, a.1 - d), (b.0 + d, a.1 - d), (b.0, a.1)], top, s);
+        self.rect(a, b, front, s);
+        self.shape(&[(b.0, a.1), (b.0 + d, a.1 - d), (b.0 + d, b.1 - d), (b.0, b.1)], side, s);
+    }
     /// A plane seen at a slant, as work planes and slabs are drawn.
     fn plane(&self, fill: Color32, s: Stroke) {
         self.shape(&[(0.03, 0.74), (0.3, 0.3), (0.97, 0.3), (0.7, 0.74)], fill, s);
@@ -721,7 +765,7 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
         }
         "decal_types" => {
             pen.rect((0.08, 0.14), (0.92, 0.86), pale, s);
-            pen.shape(&[(0.08, 0.86), (0.4, 0.44), (0.6, 0.7), (0.92, 0.86)], leaf, Stroke::NONE);
+            pen.shape(&[(0.08, 0.86), (0.4, 0.44), (0.92, 0.86)], leaf, Stroke::NONE);
             pen.circle((0.72, 0.34), 0.09, pick(0xFAE68C, 0xC8A834), Stroke::NONE);
             pen.rect((0.08, 0.14), (0.92, 0.86), Color32::TRANSPARENT, s);
         }
@@ -773,6 +817,701 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             if id == "script_player" {
                 pen.shape(&[(0.72, 0.42), (0.86, 0.52), (0.72, 0.62)], green, Stroke::NONE);
             }
+        }
+        // ---- Concrete ----
+        "rebar" => {
+            pen.line((0.1, 0.86), (0.9, 0.14), Stroke::new(2.6, red));
+            for k in 1..6 {
+                let t = k as f32 / 6.0;
+                let (x, y) = (0.1 + 0.8 * t, 0.86 - 0.72 * t);
+                pen.line((x - 0.06, y - 0.06), (x + 0.06, y + 0.06), Stroke::new(1.0, red));
+            }
+        }
+        "path_rebar" => {
+            pen.path(&[(0.06, 0.8), (0.4, 0.5), (0.94, 0.5)], sb);
+            for x in [0.18, 0.32, 0.5, 0.66, 0.82] {
+                let y = if x < 0.4 { 0.8 - (x - 0.06) * 0.88 } else { 0.5 };
+                pen.line((x, y - 0.3), (x, y), Stroke::new(1.8, red));
+            }
+        }
+        "area_rebar" | "fabric_area" => {
+            if id == "area_rebar" {
+                pen.rect((0.08, 0.1), (0.92, 0.9), grey, s);
+            } else {
+                pen.dashed(&[(0.08, 0.1), (0.92, 0.1), (0.92, 0.9), (0.08, 0.9), (0.08, 0.1)], Stroke::new(1.2, ink));
+            }
+            let n = if id == "area_rebar" { 4 } else { 6 };
+            let st = Stroke::new(if id == "area_rebar" { 1.6 } else { 1.0 }, red);
+            for k in 1..n {
+                let t = 0.08 + 0.84 * k as f32 / n as f32;
+                pen.line((t, 0.14), (t, 0.86), st);
+                pen.line((0.12, 0.1 + 0.8 * k as f32 / n as f32), (0.88, 0.1 + 0.8 * k as f32 / n as f32), st);
+            }
+        }
+        "fabric_sheet" => {
+            pen.plane(paper, s);
+            for t in [0.25, 0.5, 0.75] {
+                pen.line((0.03 + 0.67 * t, 0.74), (0.3 + 0.67 * t, 0.3), Stroke::new(1.0, red));
+            }
+            for t in [0.41, 0.52, 0.63] {
+                let f = (0.74 - t) / 0.44;
+                pen.line((0.03 + 0.27 * f, t), (0.7 + 0.27 * f, t), Stroke::new(1.0, red));
+            }
+        }
+        "rebar_cover" | "cover_settings" => {
+            pen.rect((0.06, 0.1), (if id == "rebar_cover" { 0.94 } else { 0.7 }, if id == "rebar_cover" { 0.9 } else { 0.66 }), grey, s);
+            if id == "rebar_cover" {
+                pen.dashed(&[(0.2, 0.24), (0.8, 0.24), (0.8, 0.76), (0.2, 0.76), (0.2, 0.24)], Stroke::new(1.6, red));
+            } else {
+                pen.dashed(&[(0.16, 0.2), (0.6, 0.2), (0.6, 0.56), (0.16, 0.56), (0.16, 0.2)], Stroke::new(1.4, red));
+                pen.cog((0.72, 0.72), 0.2, paper, s);
+            }
+        }
+        "rebar_settings" => {
+            pen.line((0.06, 0.5), (0.6, 0.06), Stroke::new(2.6, red));
+            pen.cog((0.64, 0.66), 0.24, paper, s);
+        }
+        "precast_split" => {
+            pen.rect((0.06, 0.24), (0.94, 0.76), grey, s);
+            pen.path(&[(0.5, 0.14), (0.44, 0.38), (0.56, 0.62), (0.5, 0.86)], Stroke::new(2.0, blue));
+        }
+        "precast_mount" => {
+            pen.rect((0.06, 0.46), (0.94, 0.86), grey, s);
+            pen.arc((0.5, 0.32), 0.14, PI, TAU, Stroke::new(2.0, orange));
+            pen.line((0.36, 0.32), (0.36, 0.46), Stroke::new(2.0, orange));
+            pen.line((0.64, 0.32), (0.64, 0.46), Stroke::new(2.0, orange));
+        }
+        "precast_shop" => {
+            pen.sheet(paper, s);
+            pen.rect((0.28, 0.4), (0.72, 0.62), grey, thin);
+            pen.line((0.28, 0.76), (0.72, 0.76), Stroke::new(1.0, blue));
+        }
+        // ---- Steel ----
+        "steel_plate" => pen.shape(&[(0.06, 0.74), (0.3, 0.3), (0.94, 0.3), (0.7, 0.74)], grey, Stroke::new(1.6, ink)),
+        "steel_bolts" => {
+            pen.rect((0.06, 0.2), (0.62, 0.6), grey, s);
+            pen.rect((0.38, 0.42), (0.94, 0.82), pale, s);
+            for (x, y) in [(0.46, 0.5), (0.54, 0.5)] {
+                pen.circle((x, y), 0.05, ink, Stroke::NONE);
+            }
+            pen.circle((0.5, 0.5), 0.13, Color32::TRANSPARENT, Stroke::new(1.2, blue));
+        }
+        "steel_welds" => {
+            pen.rect((0.06, 0.18), (0.48, 0.82), grey, s);
+            pen.rect((0.48, 0.62), (0.94, 0.82), grey, s);
+            pen.shape(&[(0.48, 0.62), (0.48, 0.44), (0.66, 0.62)], red, Stroke::NONE);
+        }
+        "corner_cut" => pen.shape(&[(0.1, 0.1), (0.62, 0.1), (0.9, 0.38), (0.9, 0.9), (0.1, 0.9)], grey, s),
+        "shorten" => {
+            pen.rect((0.06, 0.38), (0.62, 0.62), grey, s);
+            pen.dashed(&[(0.62, 0.38), (0.94, 0.38), (0.94, 0.62), (0.62, 0.62)], thin);
+            pen.line((0.92, 0.5), (0.72, 0.5), sb);
+            pen.shape(&[(0.66, 0.5), (0.76, 0.42), (0.76, 0.58)], blue, Stroke::NONE);
+        }
+        "contour_cut" => {
+            pen.rect((0.1, 0.1), (0.9, 0.9), grey, s);
+            pen.circle((0.9, 0.9), 0.36, paper, Stroke::NONE);
+            pen.arc((0.9, 0.9), 0.36, PI, 1.5 * PI, Stroke::new(1.8, blue));
+        }
+        "cope" => {
+            pen.rect((0.06, 0.62), (0.94, 0.9), grey, s);
+            pen.shape(&[(0.06, 0.24), (0.56, 0.24), (0.56, 0.62), (0.06, 0.62)], pale, thin);
+            pen.path(&[(0.56, 0.24), (0.94, 0.24), (0.94, 0.62)], s);
+            pen.path(&[(0.56, 0.24), (0.56, 0.44), (0.66, 0.44)], Stroke::new(1.6, blue));
+        }
+        "miter" => {
+            pen.shape(&[(0.06, 0.6), (0.62, 0.6), (0.82, 0.8), (0.06, 0.8)], grey, s);
+            pen.shape(&[(0.62, 0.6), (0.62, 0.06), (0.82, 0.06), (0.82, 0.8)], grey, s);
+            pen.line((0.62, 0.6), (0.82, 0.8), Stroke::new(1.6, blue));
+        }
+        "cut_through" => {
+            pen.rect((0.34, 0.04), (0.66, 0.96), grey, s);
+            pen.rect((0.04, 0.4), (0.96, 0.6), pale, s);
+            pen.dashed(&[(0.34, 0.4), (0.34, 0.6)], Stroke::new(1.4, blue));
+            pen.dashed(&[(0.66, 0.4), (0.66, 0.6)], Stroke::new(1.4, blue));
+        }
+        "cut_by" => {
+            pen.rect((0.06, 0.3), (0.7, 0.9), grey, s);
+            pen.circle((0.7, 0.3), 0.26, paper, sb);
+        }
+        // ---- Insert ----
+        "link_model" | "link_ifc" | "coord_model" => {
+            pen.block((0.08, 0.36), (0.6, 0.86), 0.2, pale, paper, grey, s);
+            if id == "link_ifc" {
+                pen.text((0.34, 0.62), "IFC", 0.22, blue);
+            }
+            if id == "coord_model" {
+                pen.eye((0.76, 0.78), 0.14, ink, blue);
+            } else {
+                pen.chain(blue);
+            }
+        }
+        "link_cad" | "import_cad" => {
+            pen.sheet(paper, s);
+            pen.path(&[(0.28, 0.66), (0.28, 0.36), (0.56, 0.36)], Stroke::new(1.2, blue));
+            pen.circle((0.48, 0.56), 0.1, Color32::TRANSPARENT, Stroke::new(1.2, blue));
+            if id == "link_cad" { pen.chain(blue) } else { pen.arrow_in(green) }
+        }
+        "link_topo" => {
+            pen.shape(&[(0.04, 0.84), (0.04, 0.56), (0.36, 0.26), (0.8, 0.4), (0.8, 0.84)], leaf, s);
+            pen.chain(blue);
+        }
+        "link_dwf" => {
+            pen.sheet(paper, s);
+            pen.arc((0.42, 0.5), 0.16, 0.0, TAU, Stroke::new(1.4, red));
+            pen.chain(blue);
+        }
+        "decal" => {
+            pen.plane(paper, s);
+            pen.shape(&[(0.3, 0.64), (0.42, 0.42), (0.66, 0.42), (0.56, 0.64)], pale, sb);
+            pen.circle((0.56, 0.5), 0.04, pick(0xFAE68C, 0xC8A834), Stroke::NONE);
+        }
+        "point_cloud" => {
+            for k in 0..22 {
+                let t = k as f32 * 2.399;
+                let (x, y) = (0.5 + 0.4 * (k as f32 / 22.0).sqrt() * t.cos(), 0.5 + 0.4 * (k as f32 / 22.0).sqrt() * t.sin());
+                pen.circle((x, y), 0.035, if k % 3 == 0 { blue } else { ink }, Stroke::NONE);
+            }
+        }
+        "link_pdf" | "import_pdf" => {
+            pen.sheet(paper, s);
+            pen.text((0.46, 0.56), "PDF", 0.24, red);
+            if id == "link_pdf" { pen.chain(blue) } else { pen.arrow_in(green) }
+        }
+        "link_image" | "import_image" => {
+            pen.rect((0.06, 0.14), (0.78, 0.74), pale, s);
+            pen.shape(&[(0.06, 0.74), (0.32, 0.4), (0.78, 0.74)], leaf, Stroke::NONE);
+            pen.rect((0.06, 0.14), (0.78, 0.74), Color32::TRANSPARENT, s);
+            if id == "link_image" { pen.chain(blue) } else { pen.arrow_in(green) }
+        }
+        "import_gbxml" | "export_gbxml" => {
+            pen.block((0.06, 0.4), (0.58, 0.9), 0.18, pale, paper, grey, s);
+            pen.text((0.32, 0.65), "xml", 0.2, blue);
+            if id == "import_gbxml" { pen.arrow_in(green) } else { pen.arrow_out(green) }
+        }
+        "load_component" => {
+            pen.rect((0.1, 0.12), (0.22, 0.5), sand, s);
+            pen.rect((0.1, 0.42), (0.5, 0.5), sand, s);
+            pen.line((0.14, 0.5), (0.14, 0.66), s);
+            pen.line((0.46, 0.5), (0.46, 0.66), s);
+            pen.path(&[(0.06, 0.74), (0.06, 0.94), (0.94, 0.94), (0.94, 0.74)], s);
+            pen.arrow_in(green);
+        }
+        "load_group" => {
+            pen.dashed(&[(0.06, 0.1), (0.62, 0.1), (0.62, 0.62), (0.06, 0.62), (0.06, 0.1)], Stroke::new(1.1, blue));
+            pen.rect((0.14, 0.2), (0.34, 0.4), sand, s);
+            pen.circle((0.46, 0.48), 0.08, pale, s);
+            pen.arrow_in(green);
+        }
+        "insert_views" => {
+            pen.rect((0.06, 0.06), (0.5, 0.56), paper, thin);
+            pen.rect((0.16, 0.18), (0.6, 0.68), paper, s);
+            pen.rect((0.24, 0.3), (0.5, 0.5), pale, Stroke::NONE);
+            pen.arrow_in(green);
+        }
+        // ---- Massing & Site ----
+        "show_mass" => {
+            pen.block((0.08, 0.36), (0.6, 0.9), 0.22, pick(0xE6DCF5, 0x6A5C86), pick(0xD2C3EB, 0x5A4C76), pick(0xBDAADD, 0x4C4066), s);
+            pen.eye((0.78, 0.2), 0.14, ink, blue);
+        }
+        "mass_inplace" | "place_mass" => {
+            pen.block((0.08, 0.36), (0.6, 0.9), 0.22, pick(0xE6DCF5, 0x6A5C86), pick(0xD2C3EB, 0x5A4C76), pick(0xBDAADD, 0x4C4066), s);
+            if id == "mass_inplace" { pen.pencil(sand, ink) } else { pen.arrow_in(green) }
+        }
+        "convert_sketch" => {
+            pen.path(&[(0.06, 0.9), (0.2, 0.5), (0.44, 0.62), (0.3, 0.9)], Stroke::new(1.2, blue));
+            pen.block((0.5, 0.44), (0.8, 0.9), 0.14, pale, paper, grey, s);
+        }
+        "glass_face" => return crate::ui::icon_drawn(p, r, "glass_roof"),
+        "roof_face" => return crate::ui::icon_drawn(p, r, "roof"),
+        "wall_face" => return crate::ui::icon_drawn(p, r, "wall"),
+        "mass_floors" => return crate::ui::icon_drawn(p, r, "floor"),
+        "ground_face" => return crate::ui::icon_drawn(p, r, "toposolid"),
+        "site_component" => {
+            pen.rect((0.44, 0.62), (0.56, 0.94), sand, s);
+            pen.circle((0.5, 0.4), 0.3, leaf, Stroke::new(1.3, green));
+        }
+        "parking" => {
+            for x in [0.1, 0.4, 0.7] {
+                pen.line((x, 0.1), (x, 0.9), Stroke::new(1.6, ink));
+            }
+            pen.line((0.1, 0.9), (0.7, 0.9), Stroke::new(1.6, ink));
+            pen.text((0.25, 0.5), "P", 0.36, blue);
+            pen.rect((0.48, 0.28), (0.62, 0.72), pale, thin);
+        }
+        "property_line" => {
+            let st = Stroke::new(1.8, red);
+            pen.dashed(&[(0.08, 0.86), (0.14, 0.16), (0.9, 0.26), (0.84, 0.84), (0.08, 0.86)], st);
+        }
+        "label_contours" => {
+            for (y, k) in [(0.3, 0.1f32), (0.5, 0.14), (0.7, 0.18)] {
+                pen.wave(0.04, 0.96, y, k * 0.4, 1.0, Stroke::new(1.2, if y == 0.5 { ink } else { grey }));
+            }
+            pen.rect((0.38, 0.42), (0.62, 0.58), paper, Stroke::new(1.0, blue));
+        }
+        "graded" => {
+            pen.shape(&[(0.04, 0.9), (0.04, 0.5), (0.3, 0.3), (0.96, 0.4), (0.96, 0.9)], leaf, s);
+            pen.shape(&[(0.3, 0.9), (0.3, 0.56), (0.72, 0.56), (0.72, 0.9)], sand, sb);
+        }
+        // ---- Analyze ----
+        "ana_member" => {
+            pen.line((0.12, 0.82), (0.88, 0.18), Stroke::new(1.8, orange));
+            pen.circle((0.12, 0.82), 0.08, paper, Stroke::new(1.4, orange));
+            pen.circle((0.88, 0.18), 0.08, paper, Stroke::new(1.4, orange));
+        }
+        "ana_panel" => {
+            pen.shape(&[(0.04, 0.76), (0.3, 0.26), (0.96, 0.26), (0.7, 0.76)], pick(0xF8E2C2, 0x7A5A2A), Stroke::new(1.6, orange));
+            for c in [(0.04, 0.76), (0.3, 0.26), (0.96, 0.26), (0.7, 0.76)] {
+                pen.dot(c, orange);
+            }
+        }
+        "ana_link" => {
+            pen.circle((0.2, 0.7), 0.1, paper, Stroke::new(1.4, orange));
+            pen.circle((0.8, 0.3), 0.1, paper, Stroke::new(1.4, orange));
+            pen.dashed(&[(0.28, 0.64), (0.72, 0.36)], Stroke::new(1.8, blue));
+        }
+        "support" => {
+            pen.shape(&[(0.5, 0.18), (0.78, 0.66), (0.22, 0.66)], pale, sb);
+            pen.line((0.1, 0.72), (0.9, 0.72), s);
+            for k in 0..5 {
+                let x = 0.16 + k as f32 * 0.17;
+                pen.line((x, 0.72), (x - 0.1, 0.9), thin);
+            }
+        }
+        "load_point" => {
+            pen.rect((0.06, 0.74), (0.94, 0.88), grey, s);
+            for x in [0.2, 0.5, 0.8] {
+                pen.line((x, 0.1), (x, 0.56), Stroke::new(1.6, red));
+                pen.shape(&[(x, 0.7), (x - 0.08, 0.54), (x + 0.08, 0.54)], red, Stroke::NONE);
+            }
+        }
+        "ana_auto" => {
+            pen.line((0.08, 0.86), (0.6, 0.34), Stroke::new(1.8, orange));
+            pen.dot((0.08, 0.86), orange);
+            pen.dot((0.6, 0.34), orange);
+            pen.cog((0.74, 0.28), 0.18, paper, s);
+        }
+        "space" | "space_sep" => {
+            let violet = pick(0xE6DCF5, 0x5A4C76);
+            pen.rect((0.1, 0.14), (0.9, 0.86), violet, s);
+            let st = Stroke::new(1.6, pick(0x8C46B4, 0xC08CE6));
+            if id == "space" {
+                pen.line((0.1, 0.14), (0.9, 0.86), st);
+                pen.line((0.1, 0.86), (0.9, 0.14), st);
+            } else {
+                pen.line((0.5, 0.14), (0.5, 0.86), st);
+            }
+        }
+        "space_naming" => {
+            pen.label(pick(0xE6DCF5, 0x5A4C76), s);
+            pen.text((0.62, 0.5), "Aa", 0.3, blue);
+        }
+        "zone" => {
+            let violet = pick(0xE6DCF5, 0x5A4C76);
+            pen.rect((0.1, 0.14), (0.5, 0.86), violet, s);
+            pen.rect((0.5, 0.14), (0.9, 0.5), violet, s);
+            pen.dashed(&[(0.06, 0.1), (0.94, 0.1), (0.94, 0.9), (0.06, 0.9), (0.06, 0.1)], Stroke::new(1.4, blue));
+        }
+        "heating_cooling" => {
+            pen.round((0.4, 0.06), (0.6, 0.7), 0.1, paper, s);
+            pen.circle((0.5, 0.78), 0.16, red, s);
+            pen.line((0.5, 0.3), (0.5, 0.72), Stroke::new(3.0, red));
+            pen.text((0.84, 0.3), "*", 0.4, blue);
+        }
+        "panel_schedules" => {
+            pen.rect((0.06, 0.1), (0.34, 0.9), grey, s);
+            pen.rect((0.42, 0.1), (0.94, 0.9), paper, s);
+            for y in [0.3, 0.5, 0.7] {
+                pen.line((0.42, y), (0.94, y), thin);
+            }
+            pen.line((0.66, 0.1), (0.66, 0.9), thin);
+        }
+        "pressure_loss" => {
+            pen.rect((0.04, 0.56), (0.96, 0.84), pale, s);
+            pen.circle((0.5, 0.36), 0.24, paper, s);
+            pen.line((0.5, 0.36), (0.64, 0.22), Stroke::new(1.6, red));
+            pen.line((0.5, 0.6), (0.5, 0.56), s);
+        }
+        "loads_report" => {
+            pen.sheet(paper, s);
+            for x in [0.34, 0.5, 0.66] {
+                pen.line((x, 0.4), (x, 0.66), Stroke::new(1.4, red));
+                pen.shape(&[(x, 0.74), (x - 0.06, 0.62), (x + 0.06, 0.62)], red, Stroke::NONE);
+            }
+        }
+        "check_ducts" | "check_pipes" | "check_circuits" => {
+            match id {
+                "check_ducts" => pen.rect((0.04, 0.18), (0.7, 0.44), pale, s),
+                "check_pipes" => pen.line((0.04, 0.3), (0.7, 0.3), Stroke::new(4.0, green)),
+                _ => pen.arc((0.38, 0.5), 0.32, PI, TAU, Stroke::new(1.8, orange)),
+            }
+            pen.tick((0.66, 0.7), 0.24, green);
+        }
+        "open_ends" => {
+            pen.line((0.04, 0.5), (0.6, 0.5), Stroke::new(4.0, green));
+            pen.circle((0.72, 0.5), 0.18, Color32::TRANSPARENT, Stroke::new(2.0, red));
+        }
+        "system_browser" | "model_browser" => {
+            pen.path(&[(0.14, 0.12), (0.14, 0.82)], thin);
+            for (k, y) in [0.16f32, 0.38, 0.6, 0.82].iter().enumerate() {
+                let x = if k == 0 { 0.08 } else { 0.24 };
+                pen.line((0.14, *y), (x + 0.06, *y), thin);
+                pen.rect((x + 0.06, y - 0.07), (x + 0.2, y + 0.07), if k == 0 { pale } else { paper }, s);
+                pen.line((x + 0.28, *y), (0.94, *y), s);
+            }
+        }
+        "solar_study" | "sun_settings" => {
+            let sun = pick(0xFAE68C, 0xC8A834);
+            pen.dashed(&[(0.06, 0.86), (0.2, 0.46), (0.5, 0.26), (0.8, 0.46), (0.94, 0.86)], Stroke::new(1.0, orange));
+            pen.circle((0.5, 0.3), 0.16, sun, Stroke::new(1.2, orange));
+            if id == "sun_settings" {
+                pen.cog((0.76, 0.74), 0.17, paper, s);
+            } else {
+                pen.line((0.04, 0.9), (0.96, 0.9), s);
+            }
+        }
+        "daylight" => {
+            pen.rect((0.06, 0.1), (0.46, 0.6), pale, s);
+            pen.line((0.26, 0.1), (0.26, 0.6), thin);
+            for (a, b) in [((0.46, 0.2), (0.94, 0.7)), ((0.46, 0.4), (0.84, 0.9)), ((0.46, 0.6), (0.64, 0.9))] {
+                pen.line(a, b, Stroke::new(1.4, orange));
+            }
+        }
+        "wind_estimate" | "wind_simulation" => {
+            pen.rect((0.58, 0.36), (0.88, 0.9), paper, s);
+            for (y, x1) in [(0.24, 0.94), (0.48, 0.54), (0.7, 0.54)] {
+                pen.wave(0.04, x1, y, 0.04, 1.0, Stroke::new(1.4, blue));
+            }
+            if id == "wind_simulation" {
+                pen.arc((0.94, 0.24), 0.06, -PI / 2.0, PI, Stroke::new(1.4, blue));
+            }
+        }
+        "micro_climate" => {
+            pen.circle((0.3, 0.3), 0.18, pick(0xFAE68C, 0xC8A834), Stroke::new(1.0, orange));
+            pen.rect((0.62, 0.62), (0.7, 0.94), sand, s);
+            pen.circle((0.66, 0.48), 0.22, leaf, Stroke::new(1.2, green));
+        }
+        "display_styles" => {
+            let cols = [pick(0x2E6FD6, 0x5A9AF0), pick(0x3EB4B0, 0x5CCBC6), pick(0x8CCB4C, 0xA4DC6C), pick(0xF2C43A, 0xF6D46A), pick(0xE2582E, 0xF07850)];
+            for (k, c) in cols.iter().enumerate() {
+                let y = 0.08 + k as f32 * 0.17;
+                pen.rect((0.1, y), (0.34, y + 0.17), *c, Stroke::NONE);
+                pen.line((0.44, y + 0.085), (0.9, y + 0.085), thin);
+            }
+            pen.rect((0.1, 0.08), (0.34, 0.93), Color32::TRANSPARENT, s);
+        }
+        "energy_model" | "energy_settings" | "systems_analysis" => {
+            let bolt = [(0.56, 0.04), (0.3, 0.52), (0.48, 0.52), (0.38, 0.96), (0.7, 0.4), (0.52, 0.4)];
+            match id {
+                "energy_model" => {
+                    pen.block((0.06, 0.44), (0.5, 0.92), 0.16, pale, paper, grey, s);
+                    pen.shape(&[(0.8, 0.06), (0.62, 0.42), (0.86, 0.42)], pick(0xF2C43A, 0xF6D46A), Stroke::NONE);
+                    pen.shape(&[(0.66, 0.38), (0.9, 0.38), (0.72, 0.74)], pick(0xF2C43A, 0xF6D46A), Stroke::NONE);
+                }
+                "energy_settings" => {
+                    pen.shape(&bolt[..3], pick(0xF2C43A, 0xF6D46A), Stroke::NONE);
+                    pen.shape(&[(0.48, 0.4), (0.7, 0.4), (0.38, 0.96)], pick(0xF2C43A, 0xF6D46A), Stroke::NONE);
+                    pen.cog((0.72, 0.72), 0.18, paper, s);
+                }
+                _ => {
+                    for (k, h) in [0.4f32, 0.62, 0.3, 0.78].iter().enumerate() {
+                        let x = 0.08 + k as f32 * 0.22;
+                        pen.rect((x, 0.92 - h), (x + 0.16, 0.92), if k == 3 { blue } else { pale }, s);
+                    }
+                }
+            }
+        }
+        "carbon" => {
+            pen.circle((0.34, 0.56), 0.22, pale, Stroke::NONE);
+            pen.circle((0.58, 0.44), 0.28, pale, Stroke::NONE);
+            pen.circle((0.76, 0.62), 0.18, pale, Stroke::NONE);
+            pen.rect((0.22, 0.56), (0.86, 0.8), pale, Stroke::NONE);
+            pen.text((0.54, 0.62), "CO2", 0.24, ink);
+        }
+        "travel" | "multiple_paths" | "reveal_obstacles" | "route_analysis" => {
+            if id == "reveal_obstacles" {
+                pen.rect((0.38, 0.3), (0.62, 0.7), grey, s);
+                pen.dashed(&[(0.08, 0.5), (0.3, 0.5), (0.3, 0.2), (0.7, 0.2), (0.7, 0.5), (0.92, 0.5)], Stroke::new(1.6, green));
+            } else {
+                pen.dashed(&[(0.1, 0.86), (0.1, 0.5), (0.6, 0.5), (0.6, 0.16), (0.9, 0.16)], Stroke::new(1.8, green));
+                if id == "multiple_paths" {
+                    pen.dashed(&[(0.4, 0.9), (0.4, 0.5)], Stroke::new(1.8, green));
+                    pen.dot((0.4, 0.9), blue);
+                }
+                pen.dot((0.1, 0.86), blue);
+                pen.shape(&[(0.9, 0.06), (0.9, 0.3), (0.98, 0.18)], red, Stroke::NONE);
+                if id == "route_analysis" {
+                    pen.cog((0.76, 0.74), 0.17, paper, s);
+                }
+            }
+        }
+        "one_way" => {
+            pen.rect((0.06, 0.06), (0.16, 0.94), grey, s);
+            pen.arc((0.16, 0.06), 0.62, 0.0, PI / 2.0, Stroke::new(1.0, ink));
+            pen.line((0.4, 0.74), (0.86, 0.74), Stroke::new(2.0, green));
+            pen.shape(&[(0.96, 0.74), (0.82, 0.64), (0.82, 0.84)], green, Stroke::NONE);
+        }
+        "people_content" => pen.person((0.5, 0.5), 0.44, pale, s),
+        "spatial_grid" => {
+            let cols = [pick(0x8CCB4C, 0x6CA43C), pick(0xF2C43A, 0xC8A02A), pick(0xE2582E, 0xC04020)];
+            for gy in 0..3 {
+                for gx in 0..3 {
+                    let (x, y) = (0.08 + gx as f32 * 0.28, 0.08 + gy as f32 * 0.28);
+                    pen.rect((x, y), (x + 0.28, y + 0.28), cols[(gx + gy) / 2], thin);
+                }
+            }
+        }
+        // ---- Collaborate ----
+        "edit_requests" => {
+            pen.person((0.3, 0.56), 0.36, pale, s);
+            pen.round((0.52, 0.08), (0.96, 0.44), 0.08, paper, sb);
+            pen.text((0.74, 0.26), "?", 0.3, blue);
+        }
+        "worksets" | "gray_worksets" => {
+            let fills = if id == "worksets" { [pale, sand, leaf] } else { [grey, grey, pale] };
+            for (k, f) in fills.iter().enumerate() {
+                let y = 0.62 - k as f32 * 0.22;
+                pen.shape(&[(0.06, y + 0.16), (0.3, y), (0.94, y), (0.7, y + 0.16)], *f, s);
+            }
+        }
+        "sync" | "reload_latest" => {
+            pen.block((0.3, 0.4), (0.62, 0.74), 0.12, pale, paper, grey, s);
+            pen.arc((0.5, 0.5), 0.44, -2.8, -0.6, sb);
+            pen.shape(&[(0.9, 0.3), (0.78, 0.18), (0.76, 0.36)], blue, Stroke::NONE);
+            if id == "sync" {
+                pen.arc((0.5, 0.5), 0.44, 0.34, 2.54, sb);
+                pen.shape(&[(0.1, 0.7), (0.22, 0.82), (0.24, 0.64)], blue, Stroke::NONE);
+            }
+        }
+        "relinquish" => {
+            pen.block((0.06, 0.46), (0.46, 0.9), 0.14, pale, paper, grey, s);
+            pen.arrow_out(green);
+        }
+        "ws_monitor" => {
+            pen.rect((0.06, 0.1), (0.94, 0.7), paper, s);
+            pen.line((0.5, 0.7), (0.5, 0.86), s);
+            pen.line((0.3, 0.88), (0.7, 0.88), Stroke::new(1.8, ink));
+            pen.person((0.34, 0.42), 0.2, pale, thin);
+            pen.person((0.64, 0.42), 0.2, sand, thin);
+        }
+        "history" => pen.clock((0.5, 0.5), 0.4, paper, s, sb),
+        "restore_backup" => {
+            pen.clock((0.56, 0.5), 0.34, paper, s, Stroke::new(1.4, ink));
+            pen.arc((0.56, 0.5), 0.44, 2.4, 4.4, sb);
+            pen.shape(&[(0.04, 0.42), (0.14, 0.6), (0.24, 0.4)], blue, Stroke::NONE);
+        }
+        "publish_settings" => {
+            pen.sheet(paper, s);
+            pen.cog((0.7, 0.7), 0.2, pale, s);
+        }
+        "scenarios" => {
+            pen.rows(&[leaf, paper, paper], s);
+            pen.circle((0.82, 0.2), 0.12, leaf, Stroke::new(1.2, green));
+        }
+        "copy_monitor" | "coord_settings" => {
+            for y in [0.3, 0.6] {
+                pen.line((0.06, y), (0.66, y), sb);
+                pen.circle((0.76, y), 0.08, paper, s);
+            }
+            if id == "copy_monitor" {
+                pen.eye((0.5, 0.84), 0.12, ink, blue);
+            } else {
+                pen.cog((0.72, 0.8), 0.15, paper, s);
+            }
+        }
+        "coord_review" => {
+            pen.rows(&[paper, paper, paper], s);
+            pen.tick((0.2, 0.42), 0.08, green);
+            pen.eye((0.76, 0.84), 0.12, ink, blue);
+        }
+        "reconcile" => {
+            pen.chain(blue);
+            pen.block((0.06, 0.34), (0.46, 0.7), 0.12, pale, paper, grey, s);
+            pen.tick((0.74, 0.34), 0.16, green);
+        }
+        "interference" => {
+            pen.rect((0.08, 0.08), (0.62, 0.62), pale, s);
+            pen.rect((0.38, 0.38), (0.92, 0.92), sand, s);
+            pen.rect((0.38, 0.38), (0.62, 0.62), pick(0xF2A0A0, 0xA04848), Stroke::new(1.4, red));
+        }
+        "issues" => {
+            pen.line((0.22, 0.06), (0.22, 0.94), Stroke::new(1.8, ink));
+            pen.shape(&[(0.22, 0.08), (0.86, 0.26), (0.22, 0.46)], red, Stroke::NONE);
+        }
+        "shared_views" => {
+            pen.eye((0.36, 0.5), 0.22, ink, blue);
+            pen.arrow_out(green);
+        }
+        // ---- Add-Ins ----
+        "external_tools" => {
+            pen.round((0.2, 0.36), (0.8, 0.9), 0.08, paper, s);
+            pen.rect((0.32, 0.12), (0.42, 0.36), grey, s);
+            pen.rect((0.58, 0.12), (0.68, 0.36), grey, s);
+        }
+        "helper" => {
+            for x in [0.06, 0.32] {
+                pen.rect((x, 0.1), (x + 0.22, 0.32), pale, thin);
+            }
+            pen.circle((0.56, 0.6), 0.22, Color32::TRANSPARENT, Stroke::new(1.8, ink));
+            pen.line((0.72, 0.76), (0.94, 0.96), Stroke::new(2.6, ink));
+        }
+        "open_viewer" => {
+            pen.block((0.06, 0.4), (0.52, 0.9), 0.18, pale, paper, grey, s);
+            pen.eye((0.78, 0.26), 0.15, ink, blue);
+        }
+        "transmit" => {
+            pen.block((0.06, 0.46), (0.5, 0.9), 0.14, sand, sand, sand, s);
+            pen.line((0.06, 0.6), (0.5, 0.6), thin);
+            pen.arrow_out(green);
+        }
+        "batch_print" => {
+            pen.rect((0.26, 0.06), (0.74, 0.34), paper, s);
+            pen.round((0.06, 0.34), (0.94, 0.72), 0.06, grey, s);
+            pen.rect((0.26, 0.6), (0.74, 0.94), paper, s);
+            pen.line((0.34, 0.74), (0.66, 0.74), thin);
+            pen.line((0.34, 0.84), (0.6, 0.84), thin);
+        }
+        "host_finish" => {
+            pen.plane(sand, s);
+            pen.rect((0.56, 0.06), (0.9, 0.22), pale, s);
+            pen.line((0.72, 0.22), (0.72, 0.4), Stroke::new(1.8, ink));
+        }
+        "anno_cleanup" | "align_notes" => {
+            if id == "align_notes" {
+                pen.line((0.14, 0.04), (0.14, 0.96), Stroke::new(1.2, blue));
+                for y in [0.14, 0.42, 0.7] {
+                    pen.rect((0.14, y), (0.74, y + 0.18), paper, s);
+                }
+            } else {
+                for (x, y) in [(0.06, 0.1), (0.4, 0.4), (0.2, 0.7)] {
+                    pen.rect((x, y), (x + 0.5, y + 0.18), paper, s);
+                }
+                pen.line((0.6, 0.2), (0.86, 0.2), sb);
+                pen.shape(&[(0.96, 0.2), (0.84, 0.12), (0.84, 0.28)], blue, Stroke::NONE);
+            }
+        }
+        // ---- Modify ----
+        "type_props" => {
+            pen.rect((0.06, 0.06), (0.62, 0.62), pale, s);
+            pen.rect((0.2, 0.2), (0.76, 0.76), paper, s);
+            pen.cog((0.72, 0.72), 0.2, pale, s);
+        }
+        "toggle_props" => {
+            pen.round((0.12, 0.06), (0.88, 0.94), 0.06, paper, s);
+            pen.rect((0.12, 0.06), (0.88, 0.22), pale, s);
+            for y in [0.38, 0.56, 0.74] {
+                pen.line((0.2, y), (0.44, y), thin);
+                pen.rect((0.52, y - 0.06), (0.8, y + 0.06), pale, thin);
+            }
+        }
+        "match_type" => {
+            pen.rect((0.06, 0.6), (0.36, 0.9), sand, s);
+            pen.rect((0.64, 0.6), (0.94, 0.9), sand, s);
+            pen.rect((0.42, 0.08), (0.58, 0.36), grey, s);
+            pen.shape(&[(0.38, 0.36), (0.62, 0.36), (0.56, 0.5), (0.44, 0.5)], blue, Stroke::NONE);
+        }
+        "cut_geom" | "join_geom" => {
+            pen.rect((0.06, 0.4), (0.62, 0.9), grey, s);
+            if id == "cut_geom" {
+                pen.circle((0.62, 0.4), 0.28, paper, sb);
+            } else {
+                pen.rect((0.42, 0.1), (0.94, 0.62), grey, s);
+                pen.rect((0.43, 0.41), (0.61, 0.61), grey, Stroke::NONE);
+            }
+        }
+        "split_face" => {
+            pen.plane(pale, s);
+            pen.line((0.3, 0.74), (0.6, 0.3), Stroke::new(1.8, blue));
+        }
+        "wall_joins" => {
+            pen.rect((0.06, 0.06), (0.32, 0.94), sand, s);
+            pen.rect((0.32, 0.68), (0.94, 0.94), sand, s);
+            pen.line((0.06, 0.94), (0.32, 0.68), Stroke::new(1.4, blue));
+        }
+        "beam_joins" => {
+            pen.rect((0.06, 0.36), (0.94, 0.56), grey, s);
+            pen.rect((0.4, 0.06), (0.6, 0.94), grey, s);
+            pen.circle((0.5, 0.46), 0.08, blue, Stroke::NONE);
+        }
+        "join_roof" => {
+            pen.rect((0.5, 0.36), (0.66, 0.94), sand, s);
+            pen.shape(&[(0.04, 0.6), (0.56, 0.1), (0.66, 0.2), (0.14, 0.7)], pick(0xBE6E5A, 0xA65B48), s);
+        }
+        "paint" => {
+            pen.shape(&[(0.2, 0.3), (0.62, 0.3), (0.56, 0.86), (0.26, 0.86)], paper, s);
+            pen.shape(&[(0.62, 0.36), (0.9, 0.56), (0.84, 0.78), (0.66, 0.58)], blue, Stroke::NONE);
+            pen.arc((0.41, 0.3), 0.21, PI, TAU, s);
+        }
+        "linework" => {
+            pen.line((0.06, 0.7), (0.66, 0.7), Stroke::new(3.0, ink));
+            pen.line((0.06, 0.42), (0.66, 0.42), Stroke::new(1.0, blue));
+            pen.pencil(sand, ink);
+        }
+        "demolish" => {
+            pen.rect((0.06, 0.6), (0.6, 0.94), sand, s);
+            pen.line((0.4, 0.44), (0.86, 0.08), Stroke::new(2.4, ink));
+            pen.shape(&[(0.66, 0.06), (0.98, 0.3), (0.9, 0.4), (0.58, 0.16)], grey, s);
+        }
+        "mirror_pick" => {
+            pen.line((0.5, 0.05), (0.5, 0.95), Stroke::new(1.4, blue));
+            pen.dot((0.5, 0.5), blue);
+            pen.shape(&[(0.42, 0.25), (0.42, 0.75), (0.08, 0.75)], grey, s);
+            pen.shape(&[(0.58, 0.25), (0.58, 0.75), (0.92, 0.75)], pale, sb);
+        }
+        "split_gap" => {
+            pen.rect((0.04, 0.36), (0.4, 0.64), sand, s);
+            pen.rect((0.6, 0.36), (0.96, 0.64), sand, s);
+            pen.line((0.44, 0.5), (0.56, 0.5), sb);
+            pen.line((0.44, 0.38), (0.44, 0.62), thin);
+            pen.line((0.56, 0.38), (0.56, 0.62), thin);
+        }
+        "scale" => {
+            pen.rect((0.06, 0.6), (0.34, 0.92), paper, s);
+            pen.dashed(&[(0.06, 0.92), (0.06, 0.2), (0.78, 0.2), (0.78, 0.92), (0.06, 0.92)], Stroke::new(1.2, blue));
+            pen.line((0.34, 0.6), (0.7, 0.28), sb);
+        }
+        "trim_one" | "trim_many" => {
+            pen.line((0.8, 0.06), (0.8, 0.94), Stroke::new(1.6, blue));
+            let ys: &[f32] = if id == "trim_one" { &[0.5] } else { &[0.26, 0.5, 0.74] };
+            for y in ys {
+                pen.line((0.06, *y), (0.8, *y), s);
+            }
+        }
+        "hide_elem" | "isolate" => {
+            pen.eye((0.5, 0.5), 0.3, ink, if id == "isolate" { blue } else { grey });
+            if id == "hide_elem" {
+                pen.line((0.12, 0.88), (0.88, 0.12), Stroke::new(1.8, red));
+            } else {
+                pen.dashed(&[(0.06, 0.06), (0.94, 0.06), (0.94, 0.94), (0.06, 0.94), (0.06, 0.06)], Stroke::new(1.2, blue));
+            }
+        }
+        "override" => {
+            pen.rect((0.06, 0.3), (0.56, 0.86), pick(0xF2B8B0, 0xA65B48), Stroke::new(2.4, red));
+            pen.pencil(sand, ink);
+        }
+        "measure_along" => {
+            pen.arc((0.5, 0.96), 0.44, -2.8, -0.34, Stroke::new(1.8, ink));
+            for k in 0..6 {
+                let a = -2.8 + k as f32 * 0.49;
+                pen.line((0.5 + 0.44 * a.cos(), 0.96 + 0.44 * a.sin()), (0.5 + 0.34 * a.cos(), 0.96 + 0.34 * a.sin()), Stroke::new(1.0, blue));
+            }
+        }
+        "assembly" => {
+            pen.path(&[(0.14, 0.06), (0.06, 0.06), (0.06, 0.94), (0.14, 0.94)], sb);
+            pen.path(&[(0.86, 0.06), (0.94, 0.06), (0.94, 0.94), (0.86, 0.94)], sb);
+            pen.rect((0.2, 0.16), (0.8, 0.36), grey, s);
+            pen.rect((0.42, 0.36), (0.58, 0.84), grey, s);
+        }
+        "parts" => {
+            for (k, f) in [sand, grey, pale].iter().enumerate() {
+                let x = 0.08 + k as f32 * 0.29;
+                pen.rect((x, 0.14), (x + 0.26, 0.86), *f, s);
+            }
+        }
+        "create_similar" => {
+            pen.rect((0.06, 0.14), (0.46, 0.54), sand, s);
+            pen.line((0.72, 0.5), (0.72, 0.94), Stroke::new(2.2, green));
+            pen.line((0.5, 0.72), (0.94, 0.72), Stroke::new(2.2, green));
         }
         _ => return false,
     }

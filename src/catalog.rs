@@ -202,9 +202,9 @@ pub const TABS: &[Tab] = &[
                 b("pipe", "Pipe", "Draw a pipe (PI)"),
                 b("pipe_placeholder", "Pipe Placeholder", "Draw a pipe as a single line"),
                 b("parallel_runs", "Parallel Pipes", "Copy pipes or conduits side by side"),
-                s("duct_fit", "Pipe Fitting", "Place an elbow, tee or other fitting"),
-                s("duct_acc", "Pipe Accessory", "Place a valve or other accessory"),
-                s("flex_pipe", "Flex Pipe", "Draw a flexible pipe"),
+                i("duct_fit", "Pipe Fitting", "Place an elbow, tee or other fitting"),
+                i("duct_acc", "Pipe Accessory", "Place a valve or other accessory"),
+                i("flex_pipe", "Flex Pipe", "Draw a flexible pipe"),
                 b("plumbing_equipment", "Plumbing Equipment", "Place a water heater or other equipment"),
                 b("plumbing_fixture", "Plumbing Fixture", "Place a sink, toilet or bath"),
                 b("sprinkler", "Sprinkler", "Place a sprinkler"),
@@ -214,8 +214,8 @@ pub const TABS: &[Tab] = &[
                 b("cable_tray", "Cable Tray", "Draw a cable tray (CT)"),
                 b("conduit", "Conduit", "Draw a conduit (CN)"),
                 b("parallel_runs", "Parallel Conduits", "Copy conduits or pipes side by side"),
-                s("duct_fit", "Cable Tray Fitting", "Place a cable tray fitting"),
-                s("duct_fit", "Conduit Fitting", "Place a conduit fitting"),
+                i("duct_fit", "Cable Tray Fitting", "Place a cable tray fitting"),
+                i("duct_fit", "Conduit Fitting", "Place a conduit fitting"),
                 b("elec_equipment", "Electrical Equipment", "Place a panel"),
                 b("dev_fire", "Device", "Place a fire alarm, data, security or other device"),
                 b("light_fixture", "Lighting Fixture", "Place a light"),
@@ -223,9 +223,9 @@ pub const TABS: &[Tab] = &[
             p("Model", &[COMPONENT]),
             p("Work Plane", &[
                 SET_PLANE,
-                s("show_plane", "Show Work Plane", "Show or hide the work plane"),
-                s("ref_plane", "Ref Plane", "Draw a reference plane (RP)"),
-                s("plane_viewer", "Work Plane Viewer", "Look at the work plane in a view of its own"),
+                i("show_plane", "Show Work Plane", "Show or hide the work plane"),
+                i("ref_plane", "Ref Plane", "Draw a reference plane (RP)"),
+                i("plane_viewer", "Work Plane Viewer", "Look at the work plane in a view of its own"),
             ]),
         ],
         more: "MEP Fabrication Ductwork Stiffener",
@@ -304,9 +304,9 @@ pub const TABS: &[Tab] = &[
             ], &[("Tag by Example", "tag_example"), ("Loaded Tags and Symbols", "loaded_tags")]),
             p("", &[b("keynote_elem", "Keynote", "Place an element keynote; the list has material and user keynotes")]),
             p("Color Fill", &[
-                s("legend_ducts", "Duct Legend", "A legend of duct colours"),
-                s("legend_pipes", "Pipe Legend", "A legend of pipe colours"),
-                s("legend_fill", "Color Fill Legend", "A legend of room colours"),
+                i("legend_ducts", "Duct Legend", "A legend of duct colours"),
+                i("legend_pipes", "Pipe Legend", "A legend of pipe colours"),
+                i("legend_fill", "Color Fill Legend", "A legend of room colours"),
             ]),
             p("Symbol", &[
                 b("symbol", "Symbol", "Place a symbol"),
@@ -345,41 +345,41 @@ pub const TABS: &[Tab] = &[
                 s("takeoff", "Material Takeoff", "Total areas and volumes by material"),
             ]),
             p("MEP Connections", &[
-                s("check_ducts", "Check Duct Systems", "Find ducts that belong to no system"),
-                s("check_pipes", "Check Pipe Systems", "Find pipes that belong to no system"),
-                s("check_circuits", "Check Circuits", "Find devices on no circuit"),
-                s("open_ends", "Show Disconnects", "Select ducts, pipes, trays and conduits with an end that meets nothing"),
-                s("system_browser", "System Browser", "List the systems and what is in them"),
+                i("check_ducts", "Check Duct Systems", "Find ducts that belong to no system"),
+                i("check_pipes", "Check Pipe Systems", "Find pipes that belong to no system"),
+                i("check_circuits", "Check Circuits", "Find devices on no circuit"),
+                i("open_ends", "Show Disconnects", "Select ducts, pipes, trays and conduits with an end that meets nothing"),
+                i("system_browser", "System Browser", "List the systems and what is in them"),
             ]),
             p("Color Fill", &[
-                s("legend_ducts", "Duct Legend", "A legend of duct colours"),
-                s("legend_pipes", "Pipe Legend", "A legend of pipe colours"),
-                s("legend_fill", "Color Fill Legend", "A legend of room colours"),
+                i("legend_ducts", "Duct Legend", "A legend of duct colours"),
+                i("legend_pipes", "Pipe Legend", "A legend of pipe colours"),
+                i("legend_fill", "Color Fill Legend", "A legend of room colours"),
             ]),
             p("Sun and Wind", &[
-                s("solar_study", "Solar Study", "Show the sun's path and shadows"),
-                s("sun_settings", "Sun Settings", "Place, date and time of the sun"),
-                s("daylight", "Daylight Potential", "How much daylight reaches the floors"),
-                s("wind_estimate", "Wind Estimate", "A quick estimate of wind round the building"),
-                s("wind_simulation", "Wind Simulation", "Simulate wind round the building"),
-                s("micro_climate", "Micro Climate", "Comfort outside the building"),
-                s("display_styles", "Analysis Display Styles", "Colours and legends of the results"),
+                i("solar_study", "Solar Study", "Show the sun's path and shadows"),
+                i("sun_settings", "Sun Settings", "Place, date and time of the sun"),
+                i("daylight", "Daylight Potential", "How much daylight reaches the floors"),
+                i("wind_estimate", "Wind Estimate", "A quick estimate of wind round the building"),
+                i("wind_simulation", "Wind Simulation", "Simulate wind round the building"),
+                i("micro_climate", "Micro Climate", "Comfort outside the building"),
+                i("display_styles", "Analysis Display Styles", "Colours and legends of the results"),
             ]),
             p("Energy Optimization", &[
-                s("energy_model", "Energy Model", "Make an energy model from the building"),
-                s("energy_settings", "Energy Settings", "Settings of the energy model"),
-                s("systems_analysis", "Systems Analysis", "Work out the energy use of the systems"),
-                s("export_gbxml", "Export gbXML", "Save rooms and spaces as a gbXML file"),
+                i("energy_model", "Energy Model", "Make an energy model from the building"),
+                i("energy_settings", "Energy Settings", "Settings of the energy model"),
+                i("systems_analysis", "Systems Analysis", "Work out the energy use of the systems"),
+                i("export_gbxml", "Export gbXML", "Save rooms and spaces as a gbXML file"),
             ]),
             p("Carbon", &[b("carbon", "Analyze", "Work out the carbon of the building's materials")]),
             p("Route Analysis", &[
-                s("travel", "Path of Travel", "Find the shortest way on foot between two points, round walls and through doors"),
-                s("multiple_paths", "Multiple Paths", "Paths of travel from several points"),
-                s("reveal_obstacles", "Reveal Obstacles", "Show what paths go round"),
-                s("one_way", "One-Way Indicator", "Let paths go through a door one way only"),
-                s("people_content", "People Content", "Place people that paths go round"),
-                s("spatial_grid", "Spatial Grid", "A grid of distances to the nearest exit"),
-                s("route_analysis", "Route Analysis Settings", "Settings of the route analysis"),
+                i("travel", "Path of Travel", "Find the shortest way on foot between two points, round walls and through doors"),
+                i("multiple_paths", "Multiple Paths", "Paths of travel from several points"),
+                i("reveal_obstacles", "Reveal Obstacles", "Show what paths go round"),
+                i("one_way", "One-Way Indicator", "Let paths go through a door one way only"),
+                i("people_content", "People Content", "Place people that paths go round"),
+                i("spatial_grid", "Spatial Grid", "A grid of distances to the nearest exit"),
+                i("route_analysis", "Route Analysis Settings", "Settings of the route analysis"),
             ]),
             WORK_PLANE,
         ],
@@ -522,14 +522,14 @@ pub const TABS: &[Tab] = &[
             p("Phasing", &[b("phases", "Phases", "The phases of the project")]),
             p("Selection", &[b("sel_sets", "Edit", "Keep a selection under a name and choose it again later")]),
             p("Inquiry", &[
-                s("select_by_id", "Select by ID", "Select an element by its id"),
-                s("ids_of_selection", "IDs of Selection", "Show the ids of what is selected"),
+                i("select_by_id", "Select by ID", "Select an element by its id"),
+                i("ids_of_selection", "IDs of Selection", "Show the ids of what is selected"),
                 i("warnings", "Review Warnings", "List problems in the model"),
             ]),
             p("Macros", &[
-                s("macro_manager", "Macro Manager", "Write and run macros"),
-                s("macro_security", "Macro Security", "Which macros may run"),
-                s("ai_assistant", "AI Assistant", "Settings of the AI assistant"),
+                i("macro_manager", "Macro Manager", "Write and run macros"),
+                i("macro_security", "Macro Security", "Which macros may run"),
+                i("ai_assistant", "AI Assistant", "Settings of the AI assistant"),
             ]),
             p("Visual Programming", &[b("visual_prog", "Visual Programming", "Build a script by joining boxes"), b("script_player", "Script Player", "Run a saved script")]),
         ],
@@ -567,49 +567,49 @@ pub const TABS: &[Tab] = &[
                 b("paste", "Paste", "Paste next to the original (Ctrl+V)"),
                 i("cut", "Cut", "Cut the selection (Ctrl+X)"),
                 i("copy_clip", "Copy", "Copy the selection (Ctrl+C)"),
-                s("match_type", "Match Type", "Click a source, then elements to change (MA)"),
+                i("match_type", "Match Type", "Click a source, then elements to change (MA)"),
             ]),
             p("Geometry", &[
                 s("cut_geom", "Cut", "Cut one element by another"),
                 s("join_geom", "Join", "Join elements so they meet cleanly"),
-                s("split_face", "Split Face", "Divide a face to paint parts of it"),
-                s("wall_joins", "Wall Joins", "How walls meet at a corner"),
-                s("beam_joins", "Beam/Column Joins", "Which member runs through at a joint"),
-                s("join_roof", "Join/Unjoin Roof", "Join a roof to a wall or another roof"),
-                s("paint", "Paint", "Paint a face with a material"),
-                s("linework", "Linework", "Change the look of one edge in this view"),
-                s("demolish", "Demolish", "Mark the selection as demolished"),
+                i("split_face", "Split Face", "Divide a face to paint parts of it"),
+                i("wall_joins", "Wall Joins", "How walls meet at a corner"),
+                i("beam_joins", "Beam/Column Joins", "Which member runs through at a joint"),
+                i("join_roof", "Join/Unjoin Roof", "Join a roof to a wall or another roof"),
+                i("paint", "Paint", "Paint a face with a material"),
+                i("linework", "Linework", "Change the look of one edge in this view"),
+                i("demolish", "Demolish", "Mark the selection as demolished"),
             ]),
             p("Modify", &[
                 i("align", "Align", "Click a reference line, then the element to line up (AL)"),
                 i("move", "Move", "Two clicks: from and to (MV)"),
                 i("offset", "Offset", "Click beside a wall or line to copy it at a distance (OF)"),
                 i("copy", "Copy", "Two clicks: from and to (CO)"),
-                s("mirror_pick", "Mirror - Pick Axis", "Click a line to mirror about"),
+                i("mirror_pick", "Mirror - Pick Axis", "Click a line to mirror about"),
                 i("rotate", "Rotate", "Two clicks around the centre, or type an angle (RO)"),
                 i("mirror", "Mirror - Draw Axis", "Draw the mirror line with two clicks (MM)"),
                 i("trim", "Trim/Extend to Corner", "Click two walls or lines to make a corner (TR)"),
                 i("split", "Split Element", "Click a wall or line to cut it in two (SL)"),
-                s("split_gap", "Split with Gap", "Cut a wall in two with a gap"),
+                i("split_gap", "Split with Gap", "Cut a wall in two with a gap"),
                 i("array", "Array", "Two clicks give the spacing (AR)"),
-                s("scale", "Scale", "Make lines, walls, outlines and pictures larger or smaller (RE)"),
-                s("trim_one", "Trim/Extend Single Element", "Click a boundary, then the element to trim or extend"),
-                s("trim_many", "Trim/Extend Multiple Elements", "Click a boundary, then each element"),
+                i("scale", "Scale", "Make lines, walls, outlines and pictures larger or smaller (RE)"),
+                i("trim_one", "Trim/Extend Single Element", "Click a boundary, then the element to trim or extend"),
+                i("trim_many", "Trim/Extend Multiple Elements", "Click a boundary, then each element"),
                 i("pin", "Pin", "Lock in place (PN)"),
                 i("unpin", "Unpin", "Free what is pinned (UP)"),
                 i("delete", "Delete", "Delete the selection (DE)"),
             ]),
             p("View", &[
-                s("hide_elem", "Hide in View", "Hide the selection in this view (EH)"),
-                s("override", "Override Graphics", "Give the selection its own colours and line weight in this view"),
-                s("isolate", "Temporary Hide/Isolate", "Temporarily show only the selection (HI)"),
+                i("hide_elem", "Hide in View", "Hide the selection in this view (EH)"),
+                i("override", "Override Graphics", "Give the selection its own colours and line weight in this view"),
+                i("isolate", "Temporary Hide/Isolate", "Temporarily show only the selection (HI)"),
             ]),
-            p("Measure", &[i("measure", "Measure Between Two References", "Click two points to measure"), s("measure_along", "Measure Along An Element", "Click an element to measure its length")]),
+            p("Measure", &[i("measure", "Measure Between Two References", "Click two points to measure"), i("measure_along", "Measure Along An Element", "Click an element to measure its length")]),
             p("Create", &[
-                s("assembly", "Create Assembly", "Put the selection together as an assembly"),
-                s("parts", "Create Parts", "Divide the layers of the selection into parts"),
-                s("group", "Create Group", "Keep the selected elements together (GP)"),
-                s("create_similar", "Create Similar", "Place more of the selected kind (CS)"),
+                i("assembly", "Create Assembly", "Put the selection together as an assembly"),
+                i("parts", "Create Parts", "Divide the layers of the selection into parts"),
+                i("group", "Create Group", "Keep the selected elements together (GP)"),
+                i("create_similar", "Create Similar", "Place more of the selected kind (CS)"),
             ]),
         ],
         more: "Activate Controls",
@@ -742,13 +742,20 @@ mod tests {
     }
     /// A button shown by its picture alone has a picture of its own (not two letters in a box).
     #[test]
-    fn picture_only_buttons_have_pictures() {
+    fn every_button_has_a_picture() {
+        // the arms of the two picture makers: ui::icon and icons::draw
         let ui = include_str!("ui.rs");
         let start = ui.find("pub fn icon(").expect("the picture maker");
-        let body = &ui[start..start + ui[start..].find("\n}\n").expect("its end")];
-        for b in TABS.iter().flat_map(|t| t.panels).flat_map(|p| p.btns).filter(|b| b.size == Size::Icon) {
-            let arm = body.lines().any(|l| l.trim_start().starts_with('"') && l.contains("=>") && l.split("=>").next().unwrap_or("").contains(&format!("\"{}\"", b.id)));
-            assert!(arm, "{} ({}) is shown by its picture alone but has none", b.label, b.id);
+        let first = &ui[start..start + ui[start..].find("\n}\n").expect("its end")];
+        let more = include_str!("icons.rs");
+        let more = &more[more.find("pub fn draw(").expect("the other picture maker")..];
+        let drawn = |id: &str| {
+            [first, more].iter().any(|body| body.lines().any(|l| l.trim_start().starts_with('"') && l.contains("=>") && l.split("=>").next().unwrap_or("").contains(&format!("\"{id}\""))))
+        };
+        for t in TABS {
+            for b in t.panels.iter().flat_map(|p| p.btns) {
+                assert!(drawn(b.id), "{} ({}) on the {} tab has no picture of its own", b.label, b.id, t.name);
+            }
         }
     }
     /// Every tab starts with Select, and Modify is last (the program moves to it while a tool is in use).

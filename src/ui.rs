@@ -840,6 +840,12 @@ fn arc_pts(c: egui::Pos2, r: f32, a0: f32, a1: f32) -> Vec<egui::Pos2> {
     (0..=16).map(|i| a0 + (a1 - a0) * i as f32 / 16.0).map(|a| egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())).collect()
 }
 
+/// Draws the picture a button shares with another one; true when there is one.
+pub fn icon_drawn(p: &egui::Painter, r: egui::Rect, id: &str) -> bool {
+    icon(p, r, id, "");
+    true
+}
+
 /// Small drawn pictures for the ribbon buttons (original artwork, made of simple shapes).
 pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
     let ink = pick(0x464646, 0xDDE3EA);
@@ -1244,7 +1250,13 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
     // (but never inside a word)
     let font = egui::FontId::proportional(12.0);
     let longest = b.label.split_whitespace().map(|w| ui.painter().layout_no_wrap(w.to_string(), font.clone(), ink()).size().x).fold(0.0f32, f32::max);
-    let galley = ui.painter().layout(b.label.to_string(), font, ink(), longest.max(56.0) + 1.0);
+    // as narrow as the longest word allows, but on two lines at most, as in the original
+    let mut wide = longest.max(56.0) + 1.0;
+    let mut galley = ui.painter().layout(b.label.to_string(), font.clone(), ink(), wide);
+    while galley.rows.len() > 2 {
+        wide += 8.0;
+        galley = ui.painter().layout(b.label.to_string(), font.clone(), ink(), wide);
+    }
     let two_rows = galley.rows.len() > 1;
     let w = (galley.size().x + if drops.is_some() && two_rows { 22.0 } else { 10.0 }).max(48.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 74.0), egui::Sense::click());
