@@ -137,7 +137,7 @@ pub fn camera(c: &mut Ctx, hide: &Hide) {
             let fill = match v.style {
                 0 => None,
                 1 => Some([255, 255, 255, fc.alpha]),
-                2 => Some([(fc.color[0] as f64 * shade) as u8, (fc.color[1] as f64 * shade) as u8, (fc.color[2] as f64 * shade) as u8, fc.alpha]),
+                2 | 4 => Some([(fc.color[0] as f64 * shade) as u8, (fc.color[1] as f64 * shade) as u8, (fc.color[2] as f64 * shade) as u8, fc.alpha]),
                 _ => Some([fc.color[0], fc.color[1], fc.color[2], fc.alpha]),
             };
             for (piece, edges) in split_quad(&fc.pts, fc.edges.as_ref()) {

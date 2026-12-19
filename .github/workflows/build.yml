@@ -167,10 +167,13 @@ jobs:
 
           New in this version:
 
-          - On a Mac, the menus are in the system's menu bar at the top of the screen: BIMCraft, File, Edit, View, Tools, Window and Help, with the usual Command keys. Every button of the ribbon is in the Tools menu, so the search box of Help finds it.
-          - On a Mac, the window has the system's own title bar.
-          - The Mac version comes as a disk image (DMG): open it and drag BIMCraft onto Applications.
-          - The Mac changes were built and checked by machine only; nobody has used them on a real Mac yet.
+          - Save a Revit Copy also writes things that were taken away, and new things made as copies of one in the file, when they stand by themselves (furniture, plants and the like). Resized things, walls, doors, levels set to another height and anything in a group or attached to a wall are still not written; BIMCraft lists them after saving.
+          - Family files: the other sizes of a family show its shape stretched to their own width, depth and height where the sizes tell how. This is not the family's own rules.
+          - Materials show their pictures (brick, wood, tiles) in level 3D views set to the new Realistic style, read from the picture library that comes with Revit when it is installed on the same computer.
+          - New kinds of files can be brought in: DGN version 8 (lines, arcs, words, placed symbols), the flat pages of older DWF files, and SketchUp models saved by SketchUp 2021 or later (faces, groups, components, colours). NWC files, older SketchUp files and the 3D pages of DWF files are still not read.
+          - Opening Revit files: areas and rooms now agree with Revit's own area report to 1% on the sample project (two of 57 rooms differ more), and curtain panels, doors, windows and roofs count as in Revit's own export of it.
+          - Starting values measured in Revit itself: the snap step for each zoom, temporary dimensions from wall centres, the detail level for each scale (1:50 is Coarse, 1:10 Medium), contours every 1000 mm, rebar cover 25 mm, and the five usual phase filters. Other settings stay BIMCraft's own estimates; MECHANICS.md says which.
+          - Nobody has used the Mac version on a real Mac yet.
 
           The README lists what is still missing.
           EOF

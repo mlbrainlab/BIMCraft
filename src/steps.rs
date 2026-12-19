@@ -1152,7 +1152,7 @@ pub fn profile_roof(doc: &Doc, e: &Element) -> Option<(Vec<Solid>, Vec<Face>)> {
 fn rebar(a: &mut App, g: &Got) -> Out {
     let h = a.doc.get(g.ids[0]).cloned().ok_or("It is gone.")?;
     let gap = a.num("Spacing");
-    let cover = mm(h.num("Rebar Cover (mm)", a.doc.setting_num("Rebar Cover", "Usual cover", 1, 40.0)));
+    let cover = mm(h.num("Rebar Cover (mm)", a.doc.setting_num("Rebar Cover", "Rebar Cover 1", 1, a.doc.setting_num("Rebar Cover", "Usual cover", 1, 25.0))));
     let (z0, z1) = a.doc.z_range(&h);
     let base = a.doc.elev(h.level);
     let mut ids = vec![];

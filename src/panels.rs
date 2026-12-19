@@ -44,8 +44,8 @@ pub const DEFS: &[Def] = &[
     f("Callout Tags", SV, &[&["Head radius (mm)", "6"], &["Corner radius (mm)", "3"]], "Sizes on paper."),
     f("Elevation Tags", SV, &[&["Body radius (mm)", "6.35"]], "Sizes on paper."),
     f("Section Tags", SV, &[&["Head radius (mm)", "4"]], "Sizes on paper."),
-    f("Temporary Dimensions", SV, &[&["Show for the selected element (Yes/No)", "Yes"], &["Measure walls from (Faces/Centres)", "Faces"], &["Text size (points)", "12"]], "The blue distances to the nearest walls when one element is selected in a plan."),
-    t("Detail Level Table", &["Detail Level", "For scales up to 1 :"], &[&["Fine", "10"], &["Medium", "50"], &["Coarse", "100000"]], "The detail level a new scale gives a view."),
+    f("Temporary Dimensions", SV, &[&["Show for the selected element (Yes/No)", "Yes"], &["Measure walls from (Faces/Centres)", "Centres"], &["Text size (points)", "12"]], "The blue distances to the nearest walls when one element is selected in a plan."),
+    t("Detail Level Table", &["Detail Level", "For scales larger than 1 :"], &[&["Fine", "10"], &["Medium", "50"], &["Coarse", "100000"]], "The detail level a new scale gives a view: 1:5 is Fine, 1:10 to 1:25 Medium, 1:50 and smaller Coarse."),
     g("Assembly Code", &["Code", "Description"], &[&["A10", "Foundations"], &["A20", "Basement Construction"], &["B10", "Superstructure"], &["B20", "Exterior Enclosure"], &["B30", "Roofing"], &["C10", "Interior Construction"], &["C20", "Stairs"], &["C30", "Interior Finishes"], &["D10", "Conveying"], &["D20", "Plumbing"], &["D30", "HVAC"], &["D40", "Fire Protection"], &["D50", "Electrical"], &["E10", "Equipment"], &["E20", "Furnishings"], &["G10", "Site Preparation"], &["G20", "Site Improvements"]], "Codes to sort building parts by. Give one to what is selected.", "Assembly Code"),
     t("Keynotes", &["Key", "Text"], &[&["03.1", "Cast concrete, see structural drawings"], &["04.1", "Facing brickwork"], &["04.2", "Concrete blockwork"], &["05.1", "Structural steel"], &["06.1", "Timber framing"], &["07.1", "Thermal insulation"], &["07.2", "Waterproof membrane"], &["08.1", "Glazed door"], &["08.2", "Double glazed window"], &["09.1", "Gypsum board, taped and painted"], &["09.2", "Ceramic tile"]], "The keys that keynotes show and the legend explains."),
     t("Keynotes by Type", &["Type or material", "Key"], &[&["Brick", "04.1"], &["Concrete", "03.1"], &["Steel", "05.1"], &["Timber", "06.1"]], "What an element's keynote is when it has none of its own."),
@@ -59,12 +59,12 @@ pub const DEFS: &[Def] = &[
     t("Project Parameters", &["Name", "Kind of value", "Category"], &[&["Department", "Text", "Rooms"], &["Occupants", "Number", "Rooms"], &["Finish", "Text", "Walls"]], "Extra values in the Properties panel. Category: a name from the Visibility list, or empty for everything."),
     t("Browser Organization", SV, &[&["Sort views by (Name/Level/Scale)", "Name"], &["Show only views on sheets (Yes/No)", "No"]], "How the Project Browser lists views."),
     t("Colour Schemes", &["Value", "Colour"], &[], "The colour a value gets in colour fills. Values not here get the next colour of a fixed row."),
-    f("Site Settings", SV, &[&["Contour interval (mm)", "500"]], "Every fifth contour is drawn heavier."),
+    f("Site Settings", SV, &[&["Contour interval (mm)", "1000"]], "Every fifth contour is drawn heavier."),
     t("Load Cases", &["Case", "Nature", "Factor of own weight"], &[&["Dead", "Permanent", "1"], &["Live", "Variable", "0"], &["Snow", "Variable", "0"], &["Wind", "Variable", "0"], &["Earthquake", "Accidental", "0"]], "Loads name the case they belong to in their properties."),
     t("Load Combinations", &["Name", "Dead", "Live", "Snow", "Wind", "Earthquake"], &[&["Strength 1", "1.35", "1.5", "0.75", "0", "0"], &["Strength 2", "1.35", "1.05", "0.75", "1.5", "0"], &["Service", "1", "1", "0.5", "0", "0"]], "How much of each case counts."),
     f("Structural Settings", SV, &[&["Steel strength (N/mm²)", "235"], &["Steel stiffness (N/mm²)", "210000"], &["Largest deflection, span /", "300"], &["Join members closer than (mm)", "300"]], "Used by the member check and the analytical model."),
     f("Reinforcement Settings", SV, &[&["Bar strength (N/mm²)", "500"], &["Lap length, times the diameter", "50"], &["Stock length (mm)", "12000"], &["Bar weight (kg/m³)", "7850"]], "Used by the bar list."),
-    f("Rebar Cover", &["Name", "Cover (mm)"], &[&["Usual cover", "40"], &["Inside, dry", "25"], &["Foundations", "75"]], "The first row is used unless an element has its own."),
+    f("Rebar Cover", &["Name", "Cover (mm)"], &[&["Rebar Cover 1", "25"], &["Foundations", "75"]], "The first row is used unless an element has its own."),
     f("Connection Settings", SV, &[&["Bolt size (mm)", "20"], &["Plate thickness (mm)", "12"]], "Usual sizes."),
     f("Mechanical Settings", SV, &[&["Air density (kg/m³)", "1.2"], &["Duct roughness (mm)", "0.09"], &["Duct friction (Pa/m)", "0.8"], &["Pipe roughness (mm)", "0.0015"], &["Water velocity, at most (m/s)", "1.5"], &["Duct velocity, at most (m/s)", "6"]], "Used for sizing and pressure loss."),
     f("Electrical Settings", SV, &[&["Voltage (V)", "230"], &["Breaker (A)", "16"], &["Circuit load, at most (%)", "80"], &["Ways in a panel", "24"]], "Used by panel schedules and circuit checks."),
@@ -794,7 +794,8 @@ impl App {
                     }
                 });
                 if self.doc.phase_filters.is_empty() && ui.button("Add the usual phase filters").clicked() {
-                    self.doc.phase_filters = vec![("Show All".into(), [1, 2, 2, 2]), ("Show Complete".into(), [1, 1, 0, 0]), ("Show Demo + New".into(), [1, 0, 2, 2]), ("Show New".into(), [1, 0, 0, 0])];
+                    // (the five of the original's own starting project, as its Phasing window lists them)
+                    self.doc.phase_filters = vec![("Show All".into(), [1, 2, 2, 2]), ("Show Complete".into(), [1, 1, 0, 0]), ("Show Demolition".into(), [0, 2, 2, 0]), ("Show New + Existing".into(), [1, 2, 0, 0]), ("Show Only Current Phase".into(), [1, 0, 0, 0])];
                 }
             }
             "Location and Sun" => {

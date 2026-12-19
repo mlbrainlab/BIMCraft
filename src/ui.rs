@@ -808,7 +808,7 @@ pub fn scale_text(s: f64, u: UnitSys) -> String {
     format!("1 : {}", s.round() as i64)
 }
 const DETAIL: [&str; 3] = ["Coarse", "Medium", "Fine"];
-const STYLE: [&str; 4] = ["Wireframe", "Hidden Line", "Shaded", "Consistent Colors"];
+const STYLE: [&str; 5] = ["Wireframe", "Hidden Line", "Shaded", "Consistent Colors", "Realistic"];
 
 pub const QAT: &[(&str, &str, &str)] = &[
     ("new", "New", "Start a new project in millimetres (Ctrl+N)"),
@@ -1738,7 +1738,7 @@ impl App {
                         });
                         ui.end_row();
                         ui.label("Visual Style");
-                        egui::ComboBox::from_id_salt("p_style").width(120.0).selected_text(STYLE[v.style.min(3) as usize]).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("p_style").width(120.0).selected_text(STYLE[v.style.min(4) as usize]).show_ui(ui, |ui| {
                             for (i, n) in STYLE.iter().enumerate() {
                                 ui.selectable_value(&mut v.style, i as u8, *n);
                             }
@@ -1875,7 +1875,7 @@ impl App {
         }
         let mut rows: Vec<(f64, u8)> = self.doc.table("Detail Level Table").iter().filter_map(|r| Some((r.get(1)?.trim().parse().ok()?, match r[0].as_str() { "Fine" => 2, "Medium" => 1, _ => 0 }))).collect();
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        rows.iter().find(|r| scale <= r.0).map(|r| r.1).unwrap_or(0)
+        rows.iter().find(|r| scale < r.0).map(|r| r.1).unwrap_or(0)
     }
 
     fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool) {
@@ -1990,7 +1990,7 @@ impl App {
                             ui.selectable_value(&mut v.detail, i as u8, *n);
                         }
                     });
-                    egui::ComboBox::from_id_salt("vb_style").width(120.0).selected_text(STYLE[v.style.min(3) as usize]).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("vb_style").width(120.0).selected_text(STYLE[v.style.min(4) as usize]).show_ui(ui, |ui| {
                         for (i, n) in STYLE.iter().enumerate() {
                             ui.selectable_value(&mut v.style, i as u8, *n);
                         }

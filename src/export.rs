@@ -65,7 +65,7 @@ pub fn svg(prims: &[Prim], u: UnitSys) -> String {
                 let c = tx(*c);
                 s += &format!("<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{:.2}\" fill=\"{}\" {}/>\n", c.0, c.1, r * k, fill, stroke);
             }
-            Shape::Image { .. } => {}
+            Shape::Image { .. } | Shape::Tex { .. } => {}
             Shape::Text { p: q, s: t, h, center, rot, .. } => {
                 let q = tx(*q);
                 let safe = t.replace('&', "&amp;").replace('<', "&lt;");

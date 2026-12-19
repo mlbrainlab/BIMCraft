@@ -18,6 +18,8 @@ fn sel_color() -> Color32 {
 }
 const PRE: Color32 = Color32::from_rgb(0, 135, 235);
 const SNAP: Color32 = Color32::from_rgb(200, 0, 200);
+/// 2 mm on the screen in points (96 to the inch): snap steps smaller than this are used.
+const SNAP_STEP_PX: f64 = 2.0 * 96.0 / 25.4;
 
 /// What a view with very many pieces paints, kept from frame to frame.
 pub struct FastPaint {
@@ -263,7 +265,7 @@ impl App {
             return out;
         }
         let Some(e) = self.doc.get(self.sel[0]).filter(|e| !e.kind.is_anno()) else { return out };
-        let faces = said("Measure walls from (Faces/Centres)") != "Centres";
+        let faces = said("Measure walls from (Faces/Centres)") == "Faces";
         if e.kind.geo() == Geo::Hosted {
             let Some(h) = e.host.and_then(|h| self.doc.get(h)).filter(|h| h.pts.len() >= 2 && !e.pts.is_empty()) else { return out };
             let d = (h.pts[1] - h.pts[0]).norm();
@@ -487,12 +489,13 @@ impl App {
     // ---------- snapping ----------
     fn len_step(&self, z: f64) -> f64 {
         let steps = &self.doc.snaps.len_steps;
-        // the smallest step that still covers a few pixels at this zoom (pixel threshold estimated)
-        steps.iter().rev().copied().find(|s| s * z >= 5.0).or_else(|| steps.first().copied()).unwrap_or(1.0)
+        // the largest step that takes up less than 2 mm on the screen at this zoom (the rule
+        // the original states in its Snaps window); the smallest when none is that small
+        steps.iter().copied().find(|s| s * z < SNAP_STEP_PX).or_else(|| steps.last().copied()).unwrap_or(1.0)
     }
     fn ang_step(&self, radius_px: f64) -> f64 {
         let steps = &self.doc.snaps.ang_steps;
-        steps.iter().rev().copied().find(|s| s * radius_px >= 10.0).or_else(|| steps.first().copied()).unwrap_or(std::f64::consts::FRAC_PI_2)
+        steps.iter().copied().find(|s| s * radius_px < SNAP_STEP_PX).or_else(|| steps.last().copied()).unwrap_or(std::f64::consts::FRAC_PI_2)
     }
     fn snap_segs(&self, v: &View, skip: &[Id]) -> Vec<(P2, P2)> {
         let mut segs = vec![];
@@ -1561,6 +1564,40 @@ impl App {
             }
             Shape::Circle(c, r) => {
                 painter.circle(s(*c), (*r * cam.z) as f32, fill.unwrap_or(Color32::TRANSPARENT), stroke);
+            }
+            Shape::Tex { pts, uv, pic } => {
+                // a material's picture is read the first time it is drawn, made small enough
+                // to draw fast, and kept; where the file is not on this computer the colour
+                // under it stays
+                let have = self.pic_tex.borrow().contains_key(pic);
+                if !have {
+                    let made = self.doc.mat_pic_file(*pic).and_then(|f| image::open(f).ok()).map(|img| {
+                        let img = if img.width().max(img.height()) > 512 { img.thumbnail(512, 512) } else { img };
+                        let rgba = img.to_rgba8();
+                        let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
+                        painter.ctx().load_texture(format!("material-{}", pic), ci, egui::TextureOptions::LINEAR_REPEAT)
+                    });
+                    self.pic_tex.borrow_mut().insert(*pic, made);
+                }
+                if let Some(Some(tex)) = self.pic_tex.borrow().get(pic) {
+                    let mut mesh = egui::Mesh::with_texture(tex.id());
+                    let light = Color32::from_rgb(p.color[0], p.color[1], p.color[2]);
+                    // (the corners anticlockwise, each with its place on the picture)
+                    let mut both: Vec<(P2, [f32; 2])> = pts.iter().copied().zip(uv.iter().copied()).collect();
+                    if poly_area(pts) < 0.0 {
+                        both.reverse();
+                    }
+                    let outline: Vec<P2> = both.iter().map(|b| b.0).collect();
+                    for (q, t) in &both {
+                        mesh.vertices.push(egui::epaint::Vertex { pos: s(*q), uv: egui::pos2(t[0], t[1]), color: light });
+                    }
+                    if is_convex(&outline) {
+                        (1..outline.len() as u32 - 1).for_each(|i| mesh.add_triangle(0, i, i + 1));
+                    } else {
+                        triangulate(&outline).iter().for_each(|t| mesh.add_triangle(t[0] as u32, t[1] as u32, t[2] as u32));
+                    }
+                    painter.add(egui::Shape::mesh(mesh));
+                }
             }
             Shape::Image { p: q, w, h, rot, pic } => {
                 // the picture's texture is made the first time it is drawn and kept

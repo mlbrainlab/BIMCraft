@@ -30,14 +30,14 @@ pub const ASKS: &[Ask] = &[
     Ask { id: "link_model", title: "Link Building Model", what: "Building Model", link: true, exts: &["bimcraft", "atrium", "rvt", "rte"], unit: false, note: "Shows another project in this one. It cannot be changed here and is not counted in schedules." },
     Ask { id: "link_ifc", title: "Link IFC", what: "IFC", link: true, exts: &["ifc"], unit: false, note: "Walls, slabs, doors and everything else with a shape, where the file puts it." },
     Ask { id: "link_cad", title: "Link CAD", what: "CAD", link: true, exts: &["dwg", "dxf", "dgn"], unit: true, note: "The drawing's lines, arcs and words in the current view. 3D faces and flat-sided solids become shapes." },
-    Ask { id: "import_cad", title: "Import Drawing or 3D Shape", what: "CAD", link: false, exts: &["dwg", "dxf", "dgn", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "Lines come into the current view; 3D shapes into the model. Of solids in DWG and SAT files the flat and simply rounded faces come in. DGN files must be of version 7. Save SKP files as one of these first." },
-    Ask { id: "link_dwf", title: "Link DWF", what: "DWF", link: true, exts: &["dwfx", "xps", "oxps"], unit: false, note: "The lines and words of one page in the current view, as large as the page at this view's scale. Save older DWF files as DWFx first." },
+    Ask { id: "import_cad", title: "Import Drawing or 3D Shape", what: "CAD", link: false, exts: &["dwg", "dxf", "dgn", "skp", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "Lines come into the current view; 3D shapes into the model. Of solids in DWG and SAT files the flat and simply rounded faces come in. DGN files of version 7 and 8 are read. SketchUp files must be saved by SketchUp 2021 or later." },
+    Ask { id: "link_dwf", title: "Link DWF", what: "DWF", link: true, exts: &["dwfx", "dwf", "xps", "oxps"], unit: false, note: "The lines and words of one page in the current view, as large as the page at this view's scale. Both kinds of DWF are read; 3D pages are not." },
     Ask { id: "link_topo", title: "Link Topography", what: "Topography", link: true, exts: &["csv", "txt", "xyz", "dxf", "dwg", "dgn"], unit: true, note: "Points with heights: one on each line (x, y, height), or the points and lines of a DWG or DXF." },
     Ask { id: "ground_import", title: "Ground from Import", what: "Topography", link: false, exts: &["csv", "txt", "xyz", "dxf", "dwg", "dgn"], unit: true, note: "Makes ground from points with heights: one on each line (x, y, height), or the points and lines of a DWG or DXF." },
     Ask { id: "link_pdf", title: "Link PDF", what: "PDF", link: true, exts: &["pdf"], unit: false, note: "The lines of one page in the current view, as large as the page at this view's scale. Scanned pages hold no lines." },
     Ask { id: "import_pdf", title: "Import PDF", what: "PDF", link: false, exts: &["pdf"], unit: false, note: "The lines of one page in the current view, as large as the page at this view's scale. Scanned pages hold no lines." },
     Ask { id: "link_image", title: "Link Image", what: "Image", link: true, exts: &["png", "jpg", "jpeg", "bmp", "tif", "tiff"], unit: false, note: "A picture in the current view. Load it again when the file changes." },
-    Ask { id: "coord_model", title: "Coordination Model", what: "Coordination Model", link: true, exts: &["ifc", "dwg", "dxf", "dgn", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "A model of someone else's to check against, drawn in one pale colour." },
+    Ask { id: "coord_model", title: "Coordination Model", what: "Coordination Model", link: true, exts: &["ifc", "dwg", "dxf", "dgn", "skp", "sat", "fbx", "dae", "glb", "gltf", "obj", "stl"], unit: true, note: "A model of someone else's to check against, drawn in one pale colour." },
     Ask { id: "point_cloud", title: "Point Cloud", what: "Point Cloud", link: true, exts: &["xyz", "pts", "ply", "txt", "csv"], unit: true, note: "Scanned points with or without colours. Very large clouds are thinned out evenly." },
     Ask { id: "import_gbxml", title: "Import gbXML", what: "gbXML", link: false, exts: &["xml", "gbxml"], unit: false, note: "The spaces of an energy model: name, outline and height." },
     Ask { id: "load_component", title: "Load Component File", what: "Component", link: false, exts: &["rfa", "rft", "obj", "stl", "bimcraft"], unit: true, note: "A family file adds its types; a 3D shape becomes a component in the middle of the view; a project adds the types it has and this one lacks." },
@@ -421,6 +421,23 @@ impl Doc {
                     }
                     let n = b.len();
                     (self.add_bodies(b, l.what == "Coordination Model"), format!("{} shape(s)", n))
+                }
+                "skp" => {
+                    let (b, left) = crate::skp::read(&bytes()?)?;
+                    if b.is_empty() {
+                        return Err("No faces were found in it.".into());
+                    }
+                    let (n, faces) = (b.len(), b.iter().map(|b| b.faces.len()).sum::<usize>());
+                    let mut more = String::new();
+                    for (count, what) in [(left.edges, "loose edge(s)"), (left.hidden, "hidden part(s)"), (left.broken, "broken face(s)")] {
+                        if count > 0 {
+                            more += &format!(", without {count} {what}");
+                        }
+                    }
+                    if left.cut {
+                        more += ", cut short because it is very large";
+                    }
+                    (self.add_bodies(b, l.what == "Coordination Model"), format!("{n} shape(s) with {faces} faces{more}"))
                 }
                 "sat" => {
                     let (b, curved) = crate::cad::read_sat(&text()?, k)?;
@@ -1177,8 +1194,10 @@ mod tests {
             ("link_cad", file("p.dxf", crate::export::dxf(&crate::render::view_prims(&d, &plan, &Default::default()), UnitSys::Metric).into_bytes())),
             ("link_pdf", file("p.pdf", crate::files_out::pdf(&d, &[plan.clone()], &Default::default()))),
             ("link_dwf", file("p.dwfx", crate::dwf::write(&d, &[plan.clone()], &Default::default()))),
+            ("link_dwf", file("p.dwf", crate::dwf_old::sample())),
             ("link_cad", file("p.dgn", crate::dgn::flat(&d, &crate::render::view_prims(&d, &plan, &Default::default())))),
             ("import_cad", file("m.dgn", crate::dgn::model(&d))),
+            ("import_cad", file("m.skp", crate::skp::tests::sample())),
             ("link_topo", file("g.csv", b"x,y,z\n0,0,0\n30,0,1\n30,30,4\n0,30,2\n15,15,3\n".to_vec())),
             ("point_cloud", file("c.xyz", b"0 0 0 255 0 0\n1 0 0 0 255 0\n1 1 2 0 0 255\n".to_vec())),
             ("import_gbxml", file("g.xml", d.gbxml().into_bytes())),
@@ -1213,6 +1232,37 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+    /// Only for looking at: with BIMCRAFT_LOOK naming a folder and BIMCRAFT_STUDY_DWF a DWF
+    /// file, writes a project there whose sheet shows one page of that file.
+    #[test]
+    fn look_at_a_dwf_page() {
+        let (Ok(folder), Ok(file)) = (std::env::var("BIMCRAFT_LOOK"), std::env::var("BIMCRAFT_STUDY_DWF")) else { return };
+        let page = std::env::var("BIMCRAFT_STUDY_PAGE").ok().and_then(|p| p.parse().ok()).unwrap_or(0);
+        let mut d = Doc::sample();
+        let v = d.views.iter().find(|v| v.kind == ViewKind::Sheet).unwrap().clone();
+        d.elems.retain(|e| e.view != Some(v.id));
+        d.views.iter_mut().filter(|x| x.id == v.id).for_each(|x| x.placed.clear());
+        let (lines, texts, pages) = crate::dwf::read(&std::fs::read(&file).unwrap(), page).unwrap();
+        println!("{} lines and {} words of page {} of {}", lines.len(), texts.len(), page + 1, pages);
+        d.add_lines(&v, &lines, &texts);
+        std::fs::write(PathBuf::from(folder).join("olddwf.bimcraft"), serde_json::to_vec(&d).unwrap()).unwrap();
+    }
+    /// Only for looking at: with BIMCRAFT_LOOK naming a folder and BIMCRAFT_STUDY_CAD a
+    /// drawing file, writes a project there with that drawing linked into an empty plan.
+    #[test]
+    fn look_at_a_linked_drawing() {
+        let (Ok(folder), Ok(file)) = (std::env::var("BIMCRAFT_LOOK"), std::env::var("BIMCRAFT_STUDY_CAD")) else { return };
+        let mut d = Doc::sample();
+        let plan = d.views.iter().find(|v| v.kind == ViewKind::Plan).unwrap().clone();
+        d.elems.clear();
+        let id = if std::env::var("BIMCRAFT_STUDY_3D").is_ok() { "import_cad" } else { "link_cad" };
+        let mut app = App::with(d, None);
+        app.open_view(plan.id);
+        app.links_cmd(id);
+        app.take_file(ask(id), PathBuf::from(file));
+        println!("LOOK {}", app.status);
+        std::fs::write(PathBuf::from(folder).join("cad.bimcraft"), serde_json::to_vec(&app.doc).unwrap()).unwrap();
     }
     #[test]
     fn spaces_make_the_round_trip_through_gbxml() {

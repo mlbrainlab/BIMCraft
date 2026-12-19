@@ -256,11 +256,57 @@ mod tests {
                 files.push(p);
             }
         }
+        let (mut with_types, mut stretched) = (0, 0);
         for f in files {
             match family_shape(&f) {
-                Ok(s) => println!("{}: {} pieces, {} hollows, {:?}", f.file_name().unwrap().to_string_lossy(), s.pieces, s.hollows, s.shape.map(|s| (s.faces.len(), s.lo.map(|v| (v * 304.8).round()), s.hi.map(|v| (v * 304.8).round())))),
+                Ok(s) => {
+                    println!("{}: {} pieces, {} hollows, {:?}", f.file_name().unwrap().to_string_lossy(), s.pieces, s.hollows, s.shape.as_ref().map(|s| (s.faces.len(), s.lo.map(|v| (v * 304.8).round()), s.hi.map(|v| (v * 304.8).round()))));
+                    let (Some(shape), Some(fam)) = (s.shape, crate::rvt::read(&f).ok().and_then(|r| r.family)) else { continue };
+                    let by = crate::orig::family_stretch(&fam, &shape, crate::units::UnitSys::Imperial);
+                    with_types += (fam.types.len() > 1) as usize;
+                    stretched += by.iter().any(|b| b.iter().any(|x| (x - 1.0).abs() > 1e-9)) as usize;
+                    for ((name, params), by) in fam.types.iter().zip(&by).take(6) {
+                        let sizes: Vec<String> = params.iter().filter(|(k, _)| ["width", "depth", "length", "height", "diameter"].contains(&k.to_lowercase().as_str())).map(|(k, v)| format!("{k} {v}")).collect();
+                        println!("      {name}: {} -> {:?}", sizes.join(", "), by.map(|x| (x * 1000.0).round() / 1000.0));
+                    }
+                }
                 Err(e) => println!("{}: {e}", f.file_name().unwrap().to_string_lossy()),
             }
         }
+        println!("families with several types: {with_types}; with types that stretch the shape: {stretched}");
+    }
+
+    /// The type whose sizes fit the saved shape tells which size runs along which side; the
+    /// other types stretch the shape to their own sizes.
+    #[test]
+    fn sizes_stretch_the_saved_shape() {
+        use crate::model::*;
+        let ft = |mm: f64| mm / 304.8;
+        let flat = |z: f64| crate::rvt_shapes::ShapeFace { pts: [[-300.0, 0.0], [300.0, 0.0], [300.0, 1200.0], [-300.0, 1200.0]].iter().map(|p| [ft(p[0]) as f32, ft(p[1]) as f32, ft(z) as f32]).collect(), ..Default::default() };
+        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)] };
+        let ty = |name: &str, sizes: &[(&str, &str)]| (name.to_string(), sizes.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>());
+        let fam = crate::rvt::RvtFamily {
+            name: "Desk".into(),
+            category: "Furniture".into(),
+            types: vec![ty("Small", &[("Width", "1000 mm"), ("Depth", "500 mm"), ("Height", "750 mm")]), ty("Saved", &[("Width", "1200 mm"), ("Depth", "600 mm"), ("Height", "750 mm")]), ty("Tall", &[("Width", "1200 mm"), ("Depth", "600 mm"), ("Height", "1100 mm")]), ty("Bare", &[])],
+        };
+        let by = crate::orig::family_stretch(&fam, &shape, crate::units::UnitSys::Metric);
+        let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
+        // the width runs along y in this shape (1200), the depth along x (600)
+        assert!(near(by[0], [500.0 / 600.0, 1000.0 / 1200.0, 1.0]) && near(by[1], [1.0; 3]) && near(by[2], [1.0, 1.0, 1100.0 / 750.0]) && near(by[3], [1.0; 3]), "{by:?}");
+        // placed with the small type, the shape is as large as that type says
+        let mut d = Doc::sample();
+        let (n, kind) = crate::orig::add_family_with(&mut d, &fam, Some(&shape));
+        assert_eq!((n, kind), (4, Kind::Furniture));
+        let level = d.levels[0].id;
+        let mut e = d.make(kind, level, Some("Desk Small"));
+        e.pts = vec![crate::geom::p2(10.0, 10.0)];
+        d.elems.push(e.clone());
+        let pts: Vec<[f64; 3]> = crate::render::elem_geometry(&d, &e).1.iter().flat_map(|f| f.pts.clone()).collect();
+        let span = |k: usize| pts.iter().map(|p| p[k]).fold(f64::MIN, f64::max) - pts.iter().map(|p| p[k]).fold(f64::MAX, f64::min);
+        assert!((span(0) * 304.8 - 500.0).abs() < 0.01 && (span(1) * 304.8 - 1000.0).abs() < 0.01, "{} {}", span(0) * 304.8, span(1) * 304.8);
+        // no type fits a shape of quite another size: nothing is stretched
+        let other = RvtShape { lo: [0.0; 3], hi: [ft(333.0), ft(444.0), ft(555.0)], ..shape.clone() };
+        assert!(crate::orig::family_stretch(&fam, &other, crate::units::UnitSys::Metric).iter().all(|b| near(*b, [1.0; 3])));
     }
 }

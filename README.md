@@ -59,7 +59,8 @@ without Revit, with the limits listed below.
   and assistant programs on the computer that speak MCP (Manage, Macros and Scripts, AI
   Assistant).
 - **Link and import:** other BIMCraft or Revit projects, Revit family files (their types and
-  their shape), IFC, DWG, DXF, DGN (version 7), SAT, FBX, COLLADA, glTF, DWFx, PDF line work,
+  their shape), IFC, DWG, DXF, DGN (versions 7 and 8), SketchUp models (saved by SketchUp 2021
+  or later), SAT, FBX, COLLADA, glTF, the flat pages of DWFx and DWF files, PDF line work,
   OBJ, STL, point clouds, ground points, gbXML and pictures.
 - **Export:** PDF, IFC, gbXML, DWG, DXF, DGN (version 7), DWFx, SAT, FBX, COLLADA, glTF, SVG,
   PNG, OBJ, STL, CSV tables, and a 3D web page anyone can open in a browser.
@@ -140,11 +141,14 @@ patterns of materials, phases, views, sheets and most schedules.
 
 A family file (`.rfa`) adds its types to the open project together with the shape the file
 was saved with: whatever is placed with those types shows it. A family file keeps the shape
-of one size only, so every type shows that shape.
+of one size only. Where the sizes of its types (width, depth, length, height, diameter) tell
+which way that shape was measured, the other types show it stretched to their own sizes;
+where they do not, every type shows the saved shape. Stretching is not the same as the
+family's own rules: a table that only gets longer shows thicker legs too.
 
 Save keeps the whole project in a `.bimcraft` file.
 
-## Saving into a Revit file (new, please check the result)
+## Saving into a Revit file (please check the result)
 
 **File > Save a Revit Copy** writes these changes into a copy of the Revit file a project was
 opened from. The opened file is never changed.
@@ -156,22 +160,41 @@ opened from. The opened file is never changed.
 - Furniture, plants and other placed things that were moved or turned, when they stand by
   themselves or on a level floor they stay on: not in a group, not attached to a wall,
   ceiling or work plane, not cut by or connected to anything else.
+- Such things taken away, when they stand by themselves and nothing else in the file refers
+  to them (a tag, a dimension or a view that hides one keeps it in the copy).
+- New things of that kind, written as copies of one in the file: a copy made in BIMCraft,
+  or a thing placed anew that has the same type, size and level as one that stands by
+  itself in the file. The copy carries the mark and other words of the one it was made from.
 
 Everything else that was moved, resized, added or deleted is not written; BIMCraft lists it
-after saving. New settings of a schedule (its columns, filters and sorting) are not written
-either. Tags and dimensions beside moved things stay where they were. The copies
-read back correctly in BIMCraft, and one has been opened in Revit successfully; not every kind
-of change has been checked there. Revit may say that the file was last saved by another
-program.
+after saving. That includes walls, floors, roofs and everything attached to them, things of
+a type the file has none of, another type or size for a thing, and levels set to another
+height: the file keeps the finished shapes of everything on a level, and BIMCraft does not
+work those out anew the way Revit does. New settings of a schedule (its columns, filters and
+sorting) are not written either. Tags and dimensions beside moved things stay where they
+were.
+
+The copies read back correctly in BIMCraft. Copies of one sample project with a thing moved,
+one taken away, two added and a level renamed were opened in Revit 2027: it opened them
+without a notice about the file, and its own check on loading found nothing missing. What
+Revit shows of the changed things in each view was not compared, so look the copy over
+there before you rely on it.
 
 Known gaps when opening Revit files:
 
 - Curved grid lines are read the way curved walls are kept; no file at hand holds one, so
   this could not be checked against a real one.
-- Materials show their colours and line patterns, not their pictures.
+- Materials show their pictures (brick, wood, tiles) in level 3D views set to the new
+  Realistic style, when the picture library that comes with Revit is installed on the same
+  computer: BIMCraft reads the pictures from there and carries none itself. Set the
+  `BIMCRAFT_MATERIAL_PICTURES` environment variable to another folder to use your own.
+  Camera views, printing and exported pictures show the colours only, and so do materials
+  whose picture is not found. Shine, relief and see-through pictures are not used.
 - Views through a camera are drawn without perspective.
 - A curtain wall that leans comes in leaning; its panels keep the shapes the file gives them.
-- Some measured areas differ from Revit's by up to 7% in the sample project used for testing.
+- Measured areas agree with Revit's own area report to 1% in the sample project used for
+  testing; two of its 57 rooms differ more (by 2% and 9%). Curtain panels that are walls are
+  listed under one name instead of their wall's.
 - Very large projects need a lot of memory: about 2 GB for a 183 MB file.
 
 ## What is not built yet
@@ -181,15 +204,22 @@ Known gaps when opening Revit files:
   depends on such a change (a wall under a moved level, the hole a door cuts) and only
   works it out again itself; a copy changed from outside would hold a model that disagrees
   with itself. Keep such changes in the BIMCraft project, or pass them on as IFC.
-- NWC, SKP, DGN version 8 and the older DWF files: their formats are not published. Save
-  those as DWG, DXF, IFC, DGN version 7 or DWFx first.
+- NWC files, SketchUp files saved before SketchUp 2021, and the 3D pages of DWF files: their
+  formats are not published and are not read. Save those as IFC, DWG, COLLADA or a newer
+  SketchUp file first. (DGN version 8, the older DWF and newer SketchUp files are read with
+  BIMCraft's own readers, worked out from sample files: lines, arcs, words and placed symbols
+  of DGN version 8; lines, outlines and words of DWF pages; faces, groups, components and
+  colours of SketchUp models. Solids in DGN version 8 files, pictures on SketchUp faces and
+  SketchUp's words and dimensions are left out. They are not written: BIMCraft writes DGN
+  version 7 and DWFx.)
 - What needs Autodesk's own online services: rendering in the cloud, the online component
   library and the parameters service. Cloud projects and the assistant are replaced by the
   two sections above, not connected to Autodesk's.
 - TypeScript runs, but its types are not checked. Python runs the usual language without
   its add-on libraries.
-- The rules of a family file that reshape it for each of its sizes: every type shows the one
-  shape the file was saved with. Doors and windows from family files keep BIMCraft's symbols.
+- The rules of a family file that reshape it for each of its sizes: other sizes show the
+  saved shape stretched, or unchanged where the sizes do not tell how. Doors and windows
+  from family files keep BIMCraft's symbols.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.
 

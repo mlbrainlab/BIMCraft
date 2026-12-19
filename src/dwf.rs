@@ -1,6 +1,6 @@
 //! Sheets as DWFx: the kind of DWF that is an XPS document, whose layout is a published
 //! standard (ECMA-388). Written and read here with own code. (The older DWF keeps its drawings
-//! in a form of its own; it is told apart and refused.)
+//! in a form of its own; it is told apart and read in `dwf_old`.)
 use crate::geom::*;
 use crate::model::*;
 use crate::read::{xml, Tag};
@@ -19,7 +19,7 @@ const BORDER: f64 = 10.0 / 304.8;
 // ---------- packages ----------
 
 /// A zip file made of named parts.
-fn pack(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub(crate) fn pack(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
     let (mut out, mut list) = (vec![], vec![]);
     for (name, data) in parts {
         let mut crc = flate2::Crc::new();
@@ -56,7 +56,7 @@ fn pack(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 /// The parts of a zip file by name.
-fn unpack(b: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
+pub(crate) fn unpack(b: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
     let w = |i: usize| b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
     let d = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
     let end = (0..=b.len().checked_sub(22)?).rev().take(70_000).find(|i| b[*i..].starts_with(b"PK\x05\x06"))?;
@@ -71,6 +71,9 @@ fn unpack(b: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
         let at = d(i + 42)?;
         let name = String::from_utf8_lossy(b.get(i + 46..i + 46 + long)?).replace('\\', "/");
         i += 46 + long + w(i + 30)? + w(i + 32)?;
+        if !b.get(at..)?.starts_with(b"PK\x03\x04") {
+            return None;
+        }
         let from = at + 30 + w(at + 26)? + w(at + 28)?;
         let data = b.get(from..from + small)?;
         let data = if how == 0 {
@@ -426,7 +429,7 @@ fn walk(t: &Tag, m: M, lines: &mut Vec<(P2, P2)>, words: &mut Vec<Words>) {
 /// The lines and words of one page, in feet on the paper; also how many pages there are.
 pub fn read(b: &[u8], page: usize) -> Result<(Vec<(P2, P2)>, Vec<Words>, usize), String> {
     if b.starts_with(b"(DWF") {
-        return Err("This is an older DWF, whose drawings are in a form of their own. Save it as DWFx or PDF first.".into());
+        return crate::dwf_old::read(b, page);
     }
     let parts = unpack(b).ok_or("This is not a DWFx or XPS file.")?;
     // (a part can be cut into pieces that follow each other)

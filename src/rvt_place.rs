@@ -5,7 +5,7 @@
 //! Each function gives the record's data with the change made, or says what is in the way.
 //! Every one of them reads its result again to the exact last byte before giving it back.
 
-use crate::rvt::{u32le, u64le, Layout, Obj, Rec, Record, Val};
+use crate::rvt::{find_bytes, u32le, u64le, Layout, Obj, Rec, Record, Val};
 use crate::rvt_sheets::{letters, plain_text};
 
 type Changed = Result<Vec<u8>, &'static str>;
@@ -360,7 +360,7 @@ pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3], on
     }
     let drawn = kind == "GElement";
     if !drawn && kind != "FamilyInstance" {
-        return Err("only things that stand by themselves can be moved in the copy yet");
+        return Err("only things that stand by themselves can be moved, copied or taken away in the copy yet");
     }
     let (objs, places) = whole(layout, r)?;
     let turn = to[2] - from[2];
@@ -384,6 +384,9 @@ pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3], on
         let on_its_floor = on > 0 && host == Some(on) && upright;
         if !(host == Some(-1) || on_its_floor) || e.int("m_ownerDBViewId") != Some(-1) {
             return Err(if on > 0 || host == Some(-1) { "it is attached to something else" } else { "it is attached to something else, or would leave the floor it stands on" });
+        }
+        if e.int("m_ownerElemId").unwrap_or(-1) != -1 {
+            return Err("it belongs to something else");
         }
         if ["m_explicitHostIds", "m_extraHostIds"].iter().any(|f| matches!(e.get(f), Some(Val::Rows(v)) if !v.is_empty())) {
             return Err("it is attached to something else");
@@ -432,6 +435,43 @@ pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3], on
     }
     let objs = again(layout, r, &data, &objs)?;
     if objs[k].part_nums("m_Trf", "m_or", 3) == Some(&new_zero[..]) { Ok(data) } else { Err(UNKNOWN) }
+}
+
+/// The box around a thing, as the record that says how it is drawn keeps it.
+pub fn drawn_box(layout: &Layout, r: &Record) -> Option<[f64; 6]> {
+    if name(layout, r.class) != "GElement" {
+        return None;
+    }
+    let (objs, whole) = layout.graph(r);
+    let b = objs.first().filter(|_| whole)?.nums("m_bBox", 6)?;
+    Some([b[0], b[1], b[2], b[3], b[4], b[5]])
+}
+
+/// An element's header with the box around the element set anew. The header keeps the same
+/// six numbers as the drawn record: they must stand in it exactly once.
+pub fn header_box(data: &[u8], was: &[f64; 6], now: &[f64; 6]) -> Option<Vec<u8>> {
+    let old: Vec<u8> = was.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let at = find_bytes(data, &old)?;
+    if find_bytes(&data[at + 1..], &old).is_some() || now.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let mut out = data.to_vec();
+    out[at..at + 48].copy_from_slice(&now.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    Some(out)
+}
+
+/// Data with an element's number replaced by another wherever it stands. None unless it
+/// stands there exactly `times` times.
+pub fn with_number(data: &[u8], old: i64, new: i64, times: usize) -> Option<Vec<u8>> {
+    let key = old.to_le_bytes();
+    let mut out = data.to_vec();
+    let (mut from, mut n) = (0, 0);
+    while let Some(at) = find_bytes(&data[from..], &key).map(|o| o + from) {
+        out[at..at + 8].copy_from_slice(&new.to_le_bytes());
+        n += 1;
+        from = at + 8;
+    }
+    (n == times).then_some(out)
 }
 
 #[cfg(test)]

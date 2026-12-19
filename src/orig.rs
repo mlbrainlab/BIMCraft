@@ -68,7 +68,7 @@ pub struct Extras {
 fn read_linked(path: &std::path::Path) -> Option<(RvtFile, Parts)> {
     let mut parts = Parts::new();
     let f = crate::rvt::read_with(path, &mut |l, r| parts.take(l, r)).ok()?;
-    parts.finish_with(&f.main_options);
+    parts.finish_with(&f.main_options, &f.side_wall_ids);
     Some((f, parts))
 }
 
@@ -86,7 +86,7 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     })?;
     // things inside design options other than the main ones are alternatives, not part of
     // the building: they are left out, as the original leaves them out of its views
-    let side = mep.finish_with(&f.main_options) + parts.finish_with(&f.main_options) + f.side_walls;
+    let side = mep.finish_with(&f.main_options) + parts.finish_with(&f.main_options, &f.side_wall_ids) + f.side_walls;
     if side > 0 {
         mep.notes.push(format!("{side} things that belong to design alternatives other than the main ones were left out."));
     }
@@ -407,6 +407,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             d.paints.insert(name.clone(), *color);
         }
     }
+    for (id, (file, w, h)) in &x.parts.pics {
+        if let Some(name) = x.parts.materials.get(id) {
+            d.mat_pics.insert(name.clone(), crate::pattern::MatPic { file: file.clone(), w: *w, h: *h });
+        }
+    }
     for (id, l) in &x.parts.looks {
         let Some(name) = x.parts.materials.get(id) else { continue };
         let mut named = |id: i64| match x.parts.patterns.get(&id) {
@@ -641,6 +646,19 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             x.shapes.get(&a.id).map(room_outline).unwrap_or_default()
         };
         let size = (poly_area(&outline).abs() - holes.iter().map(|h| poly_area(h).abs()).sum::<f64>()).max(0.0);
+        // (for study: BIMCRAFT_STUDY_OUTLINE = the name of an area prints its outline, what
+        // stands apart inside it, and the boundary lines of its plan)
+        if cfg!(test) && std::env::var("BIMCRAFT_STUDY_OUTLINE").ok().as_deref() == Some(a.name.as_str()) {
+            let row = |p: &Vec<P2>| p.iter().map(|q| format!("{:.2},{:.2}", q.x, q.y)).collect::<Vec<_>>().join(" ");
+            println!("OUTLINE {:?} {} at {:.2},{:.2} size {:.1} of outline {:.1}", a.name, a.number, a.at[0], a.at[1], size, poly_area(&outline).abs());
+            println!("   {}", row(&outline));
+            for h in &holes {
+                println!("   apart inside: {}", row(h));
+            }
+            for l in s.area_lines.iter().filter(|l| l.scheme_id == a.scheme_id && l.level_id == a.level_id) {
+                println!("   LINE {:?} shifts {:?}", l.pts.iter().map(|p| format!("{:.2},{:.2}", p[0], p[1])).collect::<Vec<_>>(), l.shifts);
+            }
+        }
         let around = poly_perimeter(&outline) + holes.iter().map(|h| poly_perimeter(h)).sum::<f64>();
         let mut words: Vec<(i64, String)> = a.texts.iter().filter_map(|(id, raw)| plain_value(*id, raw, &x.parts.defs, &x.parts.materials, d.units, d.area_step).map(|w| (*id, w))).collect();
         if a.scheme_id > 0 {
@@ -792,11 +810,11 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
             if (1..=3).contains(&v.detail) {
                 view.detail = (v.detail - 1) as u8;
             }
-            // (BIMCraft has no realistic style: shaded comes closest)
             view.style = match v.surfaces {
                 1 => 0,
                 2 => 1,
-                3..=6 | 8 => 2,
+                3 | 4 => 2,
+                5 | 6 | 8 => 4,
                 7 => 3,
                 _ => view.style,
             };
@@ -1201,6 +1219,38 @@ pub fn add_family(d: &mut Doc, fam: &RvtFamily) -> (usize, Kind) {
 }
 /// The same, with the shape the family file was saved with: things placed with the new
 /// types show it. (Doors and windows keep BIMCraft's own symbols: theirs have to fit a wall.)
+/// How much each type of a family file stretches the shape the file was saved with, along
+/// x, y and z. A family file keeps the shape of one size only. When the sizes one of its
+/// types lists (width, depth or length, height, diameter) fit the box around that shape,
+/// that type is the one the shape was saved for, and it tells which size runs along which
+/// side: every other type then shows the shape stretched to its own sizes. Sides no listed
+/// size fits stay as they are. (Own rule: the rules inside the family are not followed.)
+pub fn family_stretch(fam: &RvtFamily, shape: &crate::rvt_shapes::RvtShape, units: UnitSys) -> Vec<[f64; 3]> {
+    const SIZES: [&str; 5] = ["Width", "Depth", "Length", "Height", "Diameter"];
+    let sizes: Vec<Vec<Option<f64>>> = fam.types.iter().map(|(_, params)| SIZES.iter().map(|s| params.iter().find(|(n, _)| n.eq_ignore_ascii_case(s)).and_then(|(_, v)| family_len(v, units)).filter(|v| *v > 1e-6 && *v < 1000.0)).collect()).collect();
+    let side = [0, 1, 2].map(|k| shape.hi[k] - shape.lo[k]);
+    let fits = |v: f64, e: f64| e > 1e-6 && (v - e).abs() <= (0.01 * e).max(mm(1.0));
+    // the type that fits best, and for each side the size that runs along it
+    let mut best: Option<(usize, [Option<usize>; 3], usize)> = None;
+    for (t, s) in sizes.iter().enumerate() {
+        let (mut used, mut along, mut n) = ([false; 5], [None; 3], 0);
+        for a in [2, 0, 1] {
+            // (a height runs upward, the others sideways; a diameter runs along both sides)
+            let found = (0..5).find(|p| (*p == 3) == (a == 2) && (!used[*p] || *p == 4) && s[*p].is_some_and(|v| fits(v, side[a])));
+            if let Some(p) = found {
+                used[p] = true;
+                along[a] = Some(p);
+                n += 1;
+            }
+        }
+        if n > best.map(|b| b.2).unwrap_or(0) {
+            best = Some((t, along, n));
+        }
+    }
+    let Some((saved, along, _)) = best else { return vec![[1.0; 3]; fam.types.len()] };
+    sizes.iter().map(|s| [0, 1, 2].map(|a| along[a].and_then(|p| Some((s[p]? / sizes[saved][p]?).clamp(0.02, 50.0))).unwrap_or(1.0))).collect()
+}
+
 pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_shapes::RvtShape>) -> (usize, Kind) {
     let cat = fam.category.to_lowercase();
     let kind = if cat.contains("door") {
@@ -1238,7 +1288,8 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
         let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass, paint: None, soft: vec![] }).collect();
         std::sync::Arc::make_mut(&mut d.shapes.0).insert(def, ShapeDef { plan: vec![], both: false, faces });
     }
-    for (type_name, params) in &fam.types {
+    let stretch = shape.map(|s| family_stretch(fam, s, d.units)).unwrap_or_default();
+    for (k, (type_name, params)) in fam.types.iter().enumerate() {
         let get = |names: &[&str]| -> Option<f64> {
             params.iter().find(|(n, _)| names.iter().any(|x| n.eq_ignore_ascii_case(x))).and_then(|(_, v)| family_len(v, d.units)).filter(|v| *v > 1e-6 && *v < 1000.0)
         };
@@ -1255,7 +1306,9 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
         let depth = if matches!(kind, Kind::Door | Kind::Window) { bd } else { get(&["Depth", "Length"]).unwrap_or(bd) };
         let material = params.iter().find(|(n, _)| n.to_lowercase().contains("material")).map(|(_, v)| v.clone()).unwrap_or_default();
         if let Some(s) = shape {
-            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top: s.hi[2].max(0.0), family: false });
+            // (each size shows the saved shape stretched to its own sizes, from the family's zero point)
+            let f = stretch.get(k).copied().unwrap_or([1.0; 3]);
+            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [f[0], 0.0, 0.0, 0.0, f[1], 0.0, 0.0, 0.0, f[2], 0.0, 0.0, 0.0], top: s.hi[2].max(0.0) * f[2], family: false });
         }
         d.types.push(ElemType { kind, name, w, h, d: depth, material });
         added += 1;
@@ -1434,12 +1487,47 @@ fn kind_of_category(cat: i64) -> Option<Kind> {
 /// linked file (`link` given) only floors and roofs are added, in grey.
 /// The outline of the bottom of a room's shape: the sides of its bottom faces that belong
 /// to one face only, joined end to end; of several rings the largest (the others are
-/// islands inside the room, such as columns).
+/// islands inside the room, such as columns). A room whose floor steps has bottom faces at
+/// several heights: then all faces that look down count, seen from above; and where the
+/// floor is not read whole (a rounded or sloping one), the faces that look up.
 fn room_outline(s: &crate::rvt_shapes::RvtShape) -> (Vec<P2>, Vec<Vec<P2>>) {
     let low = s.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2]).fold(f32::MAX, f32::min);
+    let lowest = room_rings(s.faces.iter().filter(|f| f.pts.len() >= 3 && f.pts.iter().all(|p| (p[2] - low).abs() < 0.02)));
+    // which way a face looks: 1 up, -1 down, 0 to the side (or too steep to count)
+    let looks = |f: &crate::rvt_shapes::ShapeFace| -> i32 {
+        let o = f.pts.first().copied().unwrap_or_default();
+        let mut n = [0.0f64; 3];
+        for (i, a) in f.pts.iter().enumerate() {
+            let b = f.pts[(i + 1) % f.pts.len()];
+            let (a, b) = ([0, 1, 2].map(|k| (a[k] - o[k]) as f64), [0, 1, 2].map(|k| (b[k] - o[k]) as f64));
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        if f.pts.len() < 3 || n[2].abs() < 1e-6 || n[2].abs() < (n[0] * n[0] + n[1] * n[1]).sqrt() {
+            0
+        } else if n[2] > 0.0 {
+            1
+        } else {
+            -1
+        }
+    };
+    let down = room_rings(s.faces.iter().filter(|f| looks(f) < 0));
+    let up = room_rings(s.faces.iter().filter(|f| looks(f) > 0));
+    let size = |r: &(Vec<P2>, Vec<Vec<P2>>)| poly_area(&r.0).abs() - r.1.iter().map(|h| poly_area(h).abs()).sum::<f64>();
+    let mut best = lowest;
+    for other in [down, up] {
+        if size(&other) > size(&best) + 0.5 {
+            best = other;
+        }
+    }
+    best
+}
+/// The rings around faces seen from above: the largest, and those inside it.
+fn room_rings<'a>(faces: impl Iterator<Item = &'a crate::rvt_shapes::ShapeFace>) -> (Vec<P2>, Vec<Vec<P2>>) {
     let key = |p: &[f32; 3]| ((p[0] as f64 * 200.0).round() as i64, (p[1] as f64 * 200.0).round() as i64);
     let mut sides: std::collections::HashMap<((i64, i64), (i64, i64)), (usize, [f32; 3], [f32; 3])> = Default::default();
-    for f in s.faces.iter().filter(|f| f.pts.len() >= 3 && f.pts.iter().all(|p| (p[2] - low).abs() < 0.02)) {
+    for f in faces {
         for i in 0..f.pts.len() {
             let (a, b) = (f.pts[i], f.pts[(i + 1) % f.pts.len()]);
             let (ka, kb) = (key(&a), key(&b));
@@ -1597,23 +1685,54 @@ fn area_faces<'a>(lines: impl Iterator<Item = &'a crate::rvt_sheets::RvtAreaLine
         NEAR + by_how_much[i] + other
     };
     let mut reach: Vec<[f64; 2]> = (0..n).map(|i| [(moved[i].0, before[i].0), (moved[i].1, before[i].1)].map(|(p, was)| if touches(i, p, &moved) { 0.02 } else { room(i, was) })).collect();
-    // two lines that run the same way and whose ends belonged together are joined straight across
+    // two ends that belonged together before their lines were moved are joined again: at the
+    // corner of the two moved lines where both come to it (drawn out, or cut back by less
+    // than their length), else straight across. Such an end is drawn out no further. (As the
+    // original's own area reports show it on the sample's roof terraces.)
     let mut joins: Vec<(P2, P2)> = vec![];
+    // (an end that belongs to several others goes as far as the farthest of them asks)
+    let mut asked: Vec<[Option<f64>; 2]> = vec![[None; 2]; n];
+    let mut ask = |i: usize, side: usize, way: f64| asked[i][side] = Some(asked[i][side].map_or(way, |w: f64| w.max(way)));
     for i in 0..n {
         for j in i + 1..n {
             let (di, dj) = ((moved[i].1 - moved[i].0).norm(), (moved[j].1 - moved[j].0).norm());
-            if di.cross(dj).abs() > 0.2 {
-                continue;
-            }
-            for (pb, pm) in [(before[i].0, moved[i].0), (before[i].1, moved[i].1)] {
-                for (qb, qm) in [(before[j].0, moved[j].0), (before[j].1, moved[j].1)] {
-                    if pb.dist(qb) < NEAR && pm.dist(qm) > 1e-3 && pm.dist(qm) < NEAR + by_how_much[i] + by_how_much[j] {
-                        // (square across from the one end, then along the other line)
-                        let foot = qm + dj * (pm - qm).dot(dj);
-                        joins.push((pm, foot));
-                        joins.push((foot, qm));
+            let (li, lj) = (moved[i].0.dist(moved[i].1), moved[j].0.dist(moved[j].1));
+            let most = NEAR + by_how_much[i] + by_how_much[j];
+            for (si, pb, pm) in [(0, before[i].0, moved[i].0), (1, before[i].1, moved[i].1)] {
+                for (sj, qb, qm) in [(0, before[j].0, moved[j].0), (1, before[j].1, moved[j].1)] {
+                    if !(pb.dist(qb) < NEAR && pm.dist(qm) > 1e-3 && pm.dist(qm) < most) {
+                        continue;
+                    }
+                    // how far each end has to go to the corner (outwards counts up)
+                    let corner = if di.cross(dj).abs() > 0.2 { line_isect(moved[i].0, moved[i].1, moved[j].0, moved[j].1) } else { None };
+                    let ways = corner.map(|(_, t, u)| (if si == 0 { -t * li } else { (t - 1.0) * li }, if sj == 0 { -u * lj } else { (u - 1.0) * lj }));
+                    match ways {
+                        Some((a, b)) if a > -li && b > -lj && a <= most && b <= most => {
+                            ask(i, si, a.max(0.0));
+                            ask(j, sj, b.max(0.0));
+                        }
+                        Some(_) => {
+                            joins.push((pm, qm));
+                            ask(i, si, 0.0);
+                            ask(j, sj, 0.0);
+                        }
+                        None => {
+                            // (square across from the one end, then along the other line)
+                            let foot = qm + dj * (pm - qm).dot(dj);
+                            joins.push((pm, foot));
+                            joins.push((foot, qm));
+                            ask(i, si, 0.0);
+                            ask(j, sj, 0.0);
+                        }
                     }
                 }
+            }
+        }
+    }
+    for i in 0..n {
+        for side in 0..2 {
+            if let Some(way) = asked[i][side] {
+                reach[i][side] = way + 0.02;
             }
         }
     }
@@ -1862,6 +1981,18 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
         if link.is_none() {
             if let Some(s) = shapes.get(&r.id) {
                 (e.outline, e.holes) = room_outline(s);
+                // (for study: BIMCRAFT_STUDY_ROOM = a room's number prints its shape's level faces)
+                if cfg!(test) && std::env::var("BIMCRAFT_STUDY_ROOM").ok().as_deref() == Some(r.number.as_str()) {
+                    println!("ROOMSHAPE {} {}: {} faces, box {:?} {:?}, outline {} corners {:.1}, {} apart inside", r.number, r.name, s.faces.len(), s.lo, s.hi, e.outline.len(), poly_area(&e.outline).abs(), e.holes.len());
+                    for f in &s.faces {
+                        let z: Vec<f32> = f.pts.iter().map(|p| p[2]).collect();
+                        let (lo, hi) = (z.iter().cloned().fold(f32::MAX, f32::min), z.iter().cloned().fold(f32::MIN, f32::max));
+                        let flat: f64 = (0..f.pts.len()).map(|i| { let (a, b) = (f.pts[i], f.pts[(i + 1) % f.pts.len()]); (a[0] as f64 - b[0] as f64) * (a[1] as f64 + b[1] as f64) }).sum::<f64>() * 0.5;
+                        if (hi - lo).abs() < 0.05 || flat.abs() > 1.0 {
+                            println!("   face of {} corners, heights {lo:.2}..{hi:.2}, seen from above {flat:.1}: {}", f.pts.len(), f.pts.iter().take(6).map(|p| format!("{:.1},{:.1}", p[0], p[1])).collect::<Vec<_>>().join(" "));
+                        }
+                    }
+                }
                 if e.outline.len() >= 3 {
                     n.room_outlines += 1;
                 }

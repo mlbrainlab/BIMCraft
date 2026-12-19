@@ -237,6 +237,8 @@ pub fn paint(doc: &Doc, prims: &[Prim], per_mm: f64, width: u32, x: &Extras) -> 
                     s.text((c.0 + dx * cs + dy * sn, c.1 - dx * sn + dy * cs), l, size, *rot, color);
                 }
             }
+            // (pictures of materials are left out here: the colour under them shows)
+            Shape::Tex { .. } => {}
             Shape::Image { p: q, w, h, rot, pic } => {
                 let Some(img) = doc.pictures.iter().find(|x| x.id == *pic).and_then(|x| image::load_from_memory(&from_base64(&x.png)).ok()).map(|i| i.to_rgba8()) else { continue };
                 let (c, half) = (at(*q), (w * w + h * h).sqrt() * 0.5 * k);

@@ -726,7 +726,7 @@ impl Doc {
         out
     }
     pub fn contour_step(&self) -> f64 {
-        mm(self.setting_num("Site Settings", "Contour interval (mm)", 1, 500.0).max(10.0))
+        mm(self.setting_num("Site Settings", "Contour interval (mm)", 1, 1000.0).max(10.0))
     }
 }
 

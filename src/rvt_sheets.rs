@@ -936,6 +936,19 @@ mod tests {
         crate::rvt::scan_records(arch, &mut |l, r| s.take(l, r)).unwrap();
         s.finish();
         println!("{} schedules", s.lists.len());
+        let want = std::env::var("BIMCRAFT_STUDY_SCHED").unwrap_or_default();
+        for l in s.lists.iter().filter(|l| l.name.contains(&want)) {
+            println!("LIST {:?} id {} category {} itemized {} shown rows {} phase {} scheme {}", l.name, l.id, l.category, l.itemized, l.shown_rows, l.phase_id, l.scheme_id);
+            for (i, c) in l.cols.iter().enumerate() {
+                println!("   column {i}: {:?} value {} hidden {} totals {} formula {}", c.heading, c.value, c.hidden, c.totals, c.formula.is_some());
+            }
+            for f in &l.filters {
+                println!("   filter: column {:?} how {} value {:?}", f.col, f.how, f.value);
+            }
+            for by in &l.sort {
+                println!("   sorted by column {} grouping {} downwards {}", by.col, by.grouping, by.downwards);
+            }
+        }
     }
 
     #[test]

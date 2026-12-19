@@ -22,18 +22,18 @@
          "value" : "90; 45; 15; 5; 1"
       },
       {
-         "estimated" : true,
          "group" : "snapping",
          "name" : "length step pixel threshold",
-         "unit" : "px",
-         "value" : 5
+         "source" : "the original's Snaps window (release 2027.4): 'Snaps adjust as views are zoomed. The largest value that represents less than 2mm on screen is used.'",
+         "unit" : "mm on the screen (7.56 points): the largest step that takes up less than this is used, the smallest when none does",
+         "value" : 2
       },
       {
-         "estimated" : true,
          "group" : "snapping",
          "name" : "angle step pixel threshold",
-         "unit" : "px",
-         "value" : 10
+         "source" : "the original's Snaps window (release 2027.4), which states the rule once for both kinds of step",
+         "unit" : "mm on the screen, measured along the arc at the pointer: the same rule as for lengths",
+         "value" : 2
       },
       {
          "estimated" : true,
@@ -43,10 +43,10 @@
          "value" : 9
       },
       {
-         "estimated" : true,
          "group" : "snapping",
          "name" : "object snaps on by default",
-         "value" : "endpoints, midpoints, intersections, nearest"
+         "source" : "the original's Snaps window (release 2027.4) on its metric starting project: every box ticked, 'Snaps Off' not ticked",
+         "value" : "all of them: endpoints, midpoints, nearest, work plane grid, quadrants, intersections, centers, perpendicular, tangents, points, and snapping to remote objects, point clouds and coordination models. BIMCraft has endpoints, midpoints, nearest and intersections, all on"
       },
       {
          "group" : "views",
@@ -65,14 +65,14 @@
       {
          "group" : "views",
          "name" : "detail level bounds, metric",
-         "source" : "function 0x1811b57a0 (table 0x181edf768)",
-         "value" : "coarse above 1:50, fine at 1:10 and below"
+         "source" : "function 0x1811b57a0 (table 0x181edf768) for the two bounds; the original's window 'View scale-to-detail level correspondence' for the side a bound belongs to (1:50 Coarse, 1:10 Medium)",
+         "value" : "coarse at 1:50 and smaller, fine below 1:10"
       },
       {
          "group" : "views",
          "name" : "detail level bounds, imperial",
-         "source" : "function 0x1811b57a0 (table 0x181edf770)",
-         "value" : "coarse above 1:48, fine at 1:12 and below"
+         "source" : "function 0x1811b57a0 (table 0x181edf770) for the two bounds; the side a bound belongs to is taken from the metric table and was not looked at in an imperial project",
+         "value" : "coarse at 1:48 and smaller, fine below 1:12"
       },
       {
          "group" : "views",
@@ -1338,14 +1338,14 @@
       {
          "group" : "files",
          "name" : "area boundary lines",
-         "source" : "the sample's boundary lines; 7 of 14 gross areas within 1 SF and all 87 rentable areas within 7 SF of the original's stored tables",
-         "value" : "each stretch counts after being moved by its shift to the right of its direction"
+         "source" : "the room and area report the original (release 2027.4) writes for its Architectural sample: of the 12 gross areas reported 10 within 1 SF and 2 within 1 in 100; of 87 rentable areas 82 within 1 SF and 4 within 1 in 100",
+         "value" : "each stretch counts after being moved by its shift to the right of its direction; two ends that met before the move stay one corner: both lines are drawn out or cut back to where the moved lines cross, joined straight where they cross outside both stretches, joined square across where they run side by side"
       },
       {
          "estimated" : true,
          "group" : "files",
          "name" : "reach that joins ends of area boundary lines",
-         "unit" : "ft",
+         "unit" : "ft: how close two ends must be before the move to count as one corner",
          "value" : 1.6
       },
       {
@@ -1510,9 +1510,10 @@
          "value" : "twice the size of its drawing"
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "line weights to start with",
+         "source" : "the original's Line Weights window (release 2027.4) on its metric starting project: the same sixteen widths in both the annotation and the perspective table",
+         "unit" : "mm",
          "value" : "1 0.10; 2 0.18; 3 0.25; 4 0.35; 5 0.50; 6 0.70; 7 1.00; 8 1.40; 9 2.00; 10 2.80; 11 4.00; 12 5.00; 13 6.00; 14 7.00; 15 8.00; 16 10.00"
       },
       {
@@ -1540,9 +1541,9 @@
          "value" : "Concrete 170,170,168 2400 1.75 180 300; Reinforced concrete 165,165,163 2500 2.0 320 370; Brick 178,92,70 1800 0.72 420 390; Brick and block 185,110,85 1600 0.6 380 300; Concrete block 175,175,172 1400 0.5 220 190; Gypsum board on studs 238,236,230 300 0.12 260 110; Timber 186,140,92 500 0.13 650 130; Steel 140,148,158 7850 50 14000 12200; Glass 150,200,230 2500 1.0 3200 3600; Galvanised steel 150,156,164 7850 50 16000 20000; Copper 184,115,60 8960 390 75000 36000; Plaster 240,238,232 1200 0.5 300 140; Insulation 245,225,120 30 0.035 150 60"
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "halftone / underlay: Halftone brightness",
+         "source" : "the original's Halftone/Underlay window (release 2027.4): brightness 50, weight and pattern not overridden",
          "unit" : "%",
          "value" : 50
       },
@@ -1581,10 +1582,10 @@
          "value" : "Yes"
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "temporary dimensions: Measure walls from",
-         "value" : "Faces"
+         "source" : "the original's Temporary Dimension Properties window (release 2027.4): walls from centerlines, doors and windows from centerlines",
+         "value" : "Centres"
       },
       {
          "estimated" : true,
@@ -1594,10 +1595,10 @@
          "value" : 12
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "detail level table to start with",
-         "value" : "Fine 10; Medium 50; Coarse 100000"
+         "source" : "the original's window 'View scale-to-detail level correspondence' (release 2027.4) on its metric starting project",
+         "value" : "Fine below 1:10 (1:5, 1:2, 1:1); Medium below 1:50 (1:25, 1:20, 1:10); Coarse 1:50 and smaller (1:50 to 1:5000)"
       },
       {
          "estimated" : true,
@@ -1632,11 +1633,11 @@
          "value" : 110
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "site settings: Contour interval",
-         "unit" : "mm",
-         "value" : 500
+         "source" : "the original's Site Settings window (release 2027.4) on its metric starting project: contours at intervals of 5000 through 0, further contours from 0 to 1,000,000 every 1000; section material Earth, base of the cut ground -3000; angles in degrees from north or south, as degrees minutes seconds",
+         "unit" : "mm between drawn contours, every fifth heavier",
+         "value" : 1000
       },
       {
          "estimated" : true,
@@ -1705,10 +1706,11 @@
          "value" : 7850
       },
       {
-         "estimated" : true,
          "group" : "tool settings",
          "name" : "rebar cover to start with",
-         "value" : "Usual cover 40; Inside, dry 25; Foundations 75"
+         "source" : "the original's Rebar Cover Settings window (release 2027.4) on its metric starting project: one row, Rebar Cover 1, 25.0 mm. The second row is BIMCraft's own",
+         "unit" : "mm",
+         "value" : "Rebar Cover 1 25; Foundations 75"
       },
       {
          "estimated" : true,
@@ -2669,6 +2671,172 @@
          "name" : "the mouse wheel slides a ribbon wider than the window",
          "unit" : "",
          "value" : "yes"
+      },
+      {
+         "group" : "file format",
+         "name" : "element table",
+         "source" : "element tables of the サンプル意匠 and Snowdon Architectural samples; the original's own notice on a copy with a row too many (it named the number 20 bytes into the row)",
+         "value" : "two bytes, a count, then one 40-byte row per element in the order of the elements' numbers: a number that equals the element's own unless it came into the model as a copy (8 bytes), three save counts (made, seen, changed; 4 bytes each), the element's number (8 bytes, 20 bytes into the row), one more number or -1 (8 bytes), four empty bytes. After the rows 24 bytes; the last number handed out stands 12 bytes into them"
+      },
+      {
+         "group" : "file format",
+         "name" : "records of a placed thing",
+         "source" : "partition 95 of the サンプル意匠 sample",
+         "value" : "three in its partition: a header (number, length, data, length; no check value), the thing itself, and how it is drawn. Headers stand before all other records. A header names its element's number once, the thing's record once (m_id), the drawn record twice (m_tag, m_elementId)"
+      },
+      {
+         "group" : "file format",
+         "name" : "box around an element in its header",
+         "source" : "headers and drawn records of things in the サンプル意匠 and Snowdon Architectural samples",
+         "value" : "the same six numbers as m_bBox of the drawn record; a moved or copied thing gets the new box in both"
+      },
+      {
+         "group" : "file format",
+         "name" : "lists by category",
+         "source" : "Global/Latest of the サンプル意匠 and Snowdon Architectural samples",
+         "value" : "in the stream Global/Latest: a category's (negative) number, a count, and elements' numbers in rising order. Not every element stands in one; a copy is put into the list of the one it was made from"
+      },
+      {
+         "group" : "file format",
+         "name" : "shared streams",
+         "source" : "Global streams of the サンプル意匠 sample",
+         "value" : "eight bytes, then one packed block to the end of the stream; stored in pages like the partitions"
+      },
+      {
+         "estimated" : true,
+         "group" : "file format",
+         "name" : "which things can be taken away or copied in a copy",
+         "value" : "those that can be moved (no host, group, parent or nested families, connectors or cuts, not owned by another element), with all three records and their table row found. One is taken away only when its number stands nowhere else in the model's own elements and shared streams (a tag, a dimension or a view that hides it keeps it in place). A copy gets the next number after the last one handed out, and the row of the one it was made from with its own number in both places"
+      },
+      {
+         "group" : "file format",
+         "name" : "copies tried in the original",
+         "source" : "the original's own log (release 2027.4) after opening copies of the サンプル意匠 sample with a thing moved, one taken away, two copied and a level renamed",
+         "value" : "opened without a notice about the file; its check on loading reported nothing missing. With a row for an element without records it reported 'missing elem' and went on"
+      },
+      {
+         "estimated" : true,
+         "group" : "families",
+         "name" : "other sizes of a family read from a file",
+         "source" : "BIMCraft's own rule: the original follows the family's own rules, which are not read",
+         "value" : "the type whose Width, Depth, Length, Height or Diameter fit the sides of the saved shape's box within 1% or 1 mm tells which size runs along which side; other types show the shape stretched by their size over that one, each way kept between 0.02 and 50; where no type fits, every type shows the saved shape"
+      },
+      {
+         "group" : "file format",
+         "name" : "a material's picture",
+         "source" : "own study of the material records of the Snowdon Towers sample (100 of 300 materials name a colour picture) and of the installed picture folders (5,405 files)",
+         "value" : "in the material's record as a flat list of named values: what the picture is used for (UIName), the real width and height one copy covers (texture_RealWorldScaleX and Y, with their unit), and the file as the same name in three sizes joined by | (unifiedbitmap_Bitmap). The pictures are installed once per computer under Common Files, Autodesk Shared, Materials, Textures, in folders 1, 2 and 3"
+      },
+      {
+         "estimated" : true,
+         "group" : "views",
+         "name" : "realistic style",
+         "source" : "the style numbers the original publishes for add-ins; how the picture is laid is BIMCraft's own rule, not compared with the original's picture",
+         "value" : "BIMCraft's style number 4: the original's styles 5, 6 and 8 come in as it. A material's picture is laid on each face in real size, across along the face and up along the face's own upward direction, repeated, lit like the shaded style; in level 3D views only"
+      },
+      {
+         "group" : "file format",
+         "name" : "older DWF pages",
+         "source" : "own study of DWF files the original (release 2027.4) wrote from its sample projects; on a 17-sheet file every page's drawing lies exactly on its paper (1066.8 x 762 mm)",
+         "value" : "twelve letters (DWF V06.00) and a packed folder; each flat page is a stream of commands (words in round brackets, byte groups in curly brackets with their length, single letters with numbers) in which every point is told as the step from the point before; sixteen numbers in the page's description carry stream steps to paper units (mm or in); a turn is counted as 65,536 steps to the full circle; squeezed parts are zlib. Lines, outlines, circles, arcs, ellipses and words are read; pictures, triangles and shaded areas are passed over; 3D pages are refused"
+      },
+      {
+         "group" : "file format",
+         "name" : "DGN version 8",
+         "source" : "own study of DGN files the original (release 2027.4) wrote; checked by eye on an exported plan of 17,791 lines and 117 words, turned words agree with the same sheet's DWF",
+         "value" : "a compound file; each model has a head stream and streams of drawn elements in parts of 1,000 (16-byte head, then zlib). An element: four empty bytes, kind, marks, size and start of attachments in two-byte words, level, number, time, style, weight, colour, a box of six whole numbers, own data from byte 104. Read: kinds 3 line, 4 line string, 6 shape, 11 curve as points, 15 ellipse, 16 arc, 17 words, 35 placed symbol with the parts kept under a kind-34 head in the shared stream. The head stream gives the steps per unit: 304,800 to the foot in the original's exports. Solids and meshes are not read"
+      },
+      {
+         "group" : "file format",
+         "name" : "SketchUp model (2021 and later)",
+         "source" : "own study of the public test files of SketchUp's test collection (MIT licence); seven files compared by eye with the preview picture each carries. The form before 2021 is not read",
+         "value" : "the words SketchUp Model, the version, VFF, then a packed folder; model.dat is a tree of parts, each a two-byte kind, a four-byte length and its data: 1500 entity (1502 number), 2000 drawn thing (2001 material, 2003 marks: 1 hidden, 8 and 16 softened edge), 2500 vertex (2501 three reals in inches), 3000 edge (3001, 3002 its ends), 3500 face (3501 plane, 3502 loops: the first is the outline, the others holes), 4000 edge use (4001 edge, 4002 backwards), 5000 things, 5500 definition (5502 name), 6500 placing (6502 thirteen reals: three rows, a shift, a divisor; 6503 the placed part), 7500 group, 13000 material (13004 name) with its colour in a text file under materials"
+      },
+      {
+         "group" : "files",
+         "name" : "room outline",
+         "source" : "the room and area report the original (release 2027.4) writes for its Architectural sample: of 57 rooms 43 within 1 SF, 12 within 1 in 100, two further off (433 for 440 SF and 5,177 for 5,693 SF)",
+         "value" : "the largest of: the faces at the room's lowest height, all faces that look down, all faces that look up (less steep than 45 degrees)"
+      },
+      {
+         "group" : "files",
+         "name" : "panels and mullions of a design alternative",
+         "source" : "the original's (release 2027.4) exchange-file export of its Architectural sample: 250 glazed, 114 solar, 63 solar wall edge, 31 solid panels and 4 thresholds, the same in BIMCraft",
+         "value" : "they carry no alternative of their own and leave with the wall that holds them"
+      },
+      {
+         "group" : "files",
+         "name" : "sheets in a sheet list of the Architectural sample",
+         "source" : "a new sheet list made in the original (release 2027.4) from the sample and exported as a table; the table of 48 kept in the file is older than its sheets",
+         "unit" : "rows",
+         "value" : 67
+      },
+      {
+         "group" : "files",
+         "name" : "doors, windows and roofs of the Architectural sample",
+         "source" : "the original's (release 2027.4) exchange-file export; the same in BIMCraft without the 5 roofs and 18 windows taken down in a later phase and without bare openings (9 of two door types, 38 of one window type)",
+         "value" : "133 doors, 116 windows, 20 roofs standing in the last phase"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "model line weights by scale in the original",
+         "source" : "the original's Line Weights window (release 2027.4), model table of its metric starting project. BIMCraft uses one width for each weight at every scale",
+         "unit" : "mm",
+         "value" : "at 1:10, 1:20, 1:50, 1:100, 1:200, 1:500: weight 1 0.18 0.18 0.18 0.10 0.10 0.10; 2 0.25 0.25 0.25 0.18 0.10 0.10; 3 0.35 0.35 0.35 0.25 0.18 0.10; 4 0.70 0.50 0.50 0.35 0.25 0.18; 5 1.0 0.7 0.7 0.5 0.35 0.25; 6 1.4 1.0 1.0 0.7 0.5 0.35; 7 2.0 1.4 1.4 1.0 0.7 0.5; 8 2.8 2.0 2.0 1.4 1.0 0.7; 9 4.0 2.8 2.8 2.0 1.4 1.0; 10 5 4 4 2.8 2.0 1.4; 11 6 5 5 4 2.8 2.0; 12 7 6 6 5 4 2.8; 13 8 7 7 6 5 4; 14 9 8 8 7 6 5"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "phase filters of a starting project",
+         "source" : "the original's Phasing window (release 2027.4), Phase Filters, on its metric starting project",
+         "value" : "new, existing, demolished, temporary: Show All as they are, drawn differently x3; Show Complete as they are x2, not shown x2; Show Demolition not shown, drawn differently x2, not shown; Show New + Existing as they are, drawn differently, not shown x2; Show Only Current Phase as they are, not shown x3"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "sun of a starting project in the original",
+         "source" : "the original's Sun Settings window (release 2027.4). BIMCraft places its sun by place, day and hour",
+         "value" : "lighting sun: azimuth 135, altitude 35 degrees, relative to the view, ground plane at Level 1; ready-made: Sunlight from Top Right, Sunlight from Top Left"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "area and volume computations in the original",
+         "source" : "the original's Area and Volume Computations window (release 2027.4) on its metric starting project",
+         "value" : "Areas and Volumes chosen; room areas measured at the wall finish"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "load cases of a starting project in the original",
+         "source" : "the original's Structural Settings window (release 2027.4), Load Cases. BIMCraft's own five cases are kept and remain estimated",
+         "value" : "DL1 1 Dead Loads; LL1 2 Live Loads; WIND1 3 Wind Loads; SNOW1 4 Snow Loads; LR1 5 Roof Live Loads; ACC1 6 Accidental Loads; TEMP1 7 Temperature Loads; SEIS1 8 Seismic Loads"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "structural symbols in the original",
+         "source" : "the original's Structural Settings window (release 2027.4) on its metric starting project",
+         "value" : "cut back at a brace 2.5, a column 1.5, a beam or truss 2.5 mm; a brace in plan as a parallel line 2.5 mm off; load arrows from 0 mm at 0 to 15000 mm at 50"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "hidden lines of ducts, pipes and wiring in the original",
+         "source" : "the original's Mechanical Settings and Electrical Settings windows (release 2027.4). Their other pages (duct, pipe, wiring, voltage tables) could not be read",
+         "value" : "drawn, in thin lines, with gaps of 1.6 mm inside, outside and for single lines; fittings at any angle; loads in spaces worked out, true and reactive power summed"
+      },
+      {
+         "group" : "units",
+         "name" : "units of the metric starting project in the original",
+         "source" : "the original's Project Units window (release 2027.4), discipline Common",
+         "value" : "length in mm without decimals, area in m2 without decimals, angles in degrees with two decimals, distance in cm; digits grouped as 123,456,789.00"
+      },
+      {
+         "group" : "tool settings",
+         "name" : "reminders and journals in the original",
+         "source" : "the original's Options window (release 2027.4), General",
+         "value" : "reminder to save every 30 minutes; journals cleaned up above 10 files, older than 10 days; new views in the Coordination discipline"
+      },
+      {
+         "group" : "files",
+         "name" : "export choices the original starts with",
+         "source" : "the original's export windows (release 2027.4)",
+         "value" : "IFC: set-up 'IFC 2x3 Coordination View 2.0', shared coordinates; DWF: element properties on, room and space boundaries off, standard format, low picture quality, all sheets in one file; room and area report: triangulation or numerical integration"
       }
    ],
    "version" : 1

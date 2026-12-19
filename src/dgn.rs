@@ -1,6 +1,6 @@
 //! MicroStation drawings (DGN) of version 7, whose layout is published: a chain of elements,
 //! each with its kind, level, box and colour. Read and written here with own code. (Version 8
-//! is a different, closed kind of file; it is told apart and refused.)
+//! is a different kind of file; it is told apart and read in `dgn8`.)
 use crate::geom::*;
 use crate::model::*;
 use crate::read::{Drawing, Frame};
@@ -114,8 +114,8 @@ fn named(n: &[u8]) -> Option<f64> {
 /// Reads a version 7 drawing. `k`: its unit in feet when it does not say. Gives also how many
 /// things of kinds not read here were left out.
 pub fn read(b: &[u8], k: f64) -> Result<(Drawing, usize), String> {
-    if b.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-        return Err("This is a DGN of version 8, whose layout is not published. Save it as version 7 or as DWG in MicroStation first.".into());
+    if crate::dgn8::is_one(b) {
+        return crate::dgn8::read(b, k);
     }
     if b.len() < 1540 || b[1] & 127 != 9 || word(b, 2) < 700 {
         return Err("This is not a DGN file of version 7.".into());
@@ -634,5 +634,35 @@ mod tests {
         let v = doc.views.iter().find(|v| v.kind == ViewKind::Plan).unwrap().clone();
         std::fs::write(format!("{dir}/plan.dgn"), flat(&doc, &view_prims(&doc, &v, &Hide::default()))).unwrap();
         std::fs::write(format!("{dir}/house.dgn"), model(&doc)).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod study8 {
+    /// Lists the streams of a version 8 file (BIMCRAFT_STUDY_DGN8 = a file).
+    #[test]
+    fn study_dgn8_streams() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8") else { return };
+        let b = std::fs::read(&file).unwrap();
+        let streams = crate::rvt::read_container(&b).unwrap();
+        for s in &streams {
+            let head: Vec<String> = s.data.iter().take(48).map(|b| format!("{b:02x}")).collect();
+            println!("STREAM {:60} {:8} {}", s.name, s.data.len(), head.join(" "));
+        }
+        // with BIMCRAFT_STUDY_DGN8_OUT naming a folder: every stream unfolded into a file there
+        if let Ok(out) = std::env::var("BIMCRAFT_STUDY_DGN8_OUT") {
+            use std::io::Read;
+            std::fs::create_dir_all(&out).unwrap();
+            for s in &streams {
+                let at = s.data.windows(2).take(24).position(|w| w[0] == 0x78 && (w[1] == 0x5e || w[1] == 0x9c || w[1] == 0xda || w[1] == 0x01));
+                let mut v = vec![];
+                if let Some(at) = at {
+                    let _ = flate2::read::ZlibDecoder::new(&s.data[at..]).read_to_end(&mut v);
+                }
+                let name: String = s.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                println!("UNFOLDED {name}: {} bytes from {} (starting at {:?})", v.len(), s.data.len(), at);
+                std::fs::write(std::path::Path::new(&out).join(name), if v.is_empty() { &s.data } else { &v }).unwrap();
+            }
+        }
     }
 }

@@ -51,6 +51,54 @@ fn stair_follows_riser_rule() {
 
 /// Opening the original program's own files. Each part is skipped quietly on a computer that
 /// does not have the original's sample files.
+/// For study (BIMCRAFT_STUDY_LISTROWS = part of a schedule's name; BIMCRAFT_STUDY_FILE = another
+/// file than the Architectural sample): prints the rows BIMCraft gives, and the file's sheets.
+#[test]
+fn study_list_rows() {
+    let Ok(want) = std::env::var("BIMCRAFT_STUDY_LISTROWS") else { return };
+    let file = std::env::var("BIMCRAFT_STUDY_FILE").unwrap_or(r"C:\ProgramData\Autodesk\Revit 2027\Samples\Snowdon Towers Sample Architectural.rvt".to_string());
+    let (f, extras) = crate::orig::read_all(std::path::Path::new(&file)).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    for v in d.views.iter().filter(|v| v.name.contains(&want) && !v.sched_cols.is_empty()) {
+        let (head, rows) = d.schedule(v);
+        println!("LISTROWS {:?}: {} rows; {:?}", v.name, rows.len(), head);
+        for r in rows.iter().take(400) {
+            println!("   {:?}", r);
+        }
+    }
+    // (how many of each kind, by the phase they were made in and whether they were taken down)
+    let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+    for e in &d.elems {
+        *kinds.entry(format!("{:?} made in {} {}", e.kind, e.phase, if e.gone > 0 { format!("taken down in {}", e.gone) } else { "standing".to_string() })).or_default() += 1;
+    }
+    println!("PHASES {:?}", d.phases);
+    {
+    }
+    for (k, n) in kinds.iter().filter(|(k, _)| ["Door", "Window", "Wall ", "Column", "Railing", "Stair", "Floor", "Roof", "Ceiling", "Furniture", "CurtainWall"].iter().any(|w| k.starts_with(w))) {
+        println!("KIND {k}: {n}");
+    }
+    for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window | Kind::Column | Kind::Roof | Kind::Ceiling)) {
+        let host = e.host.and_then(|h| d.get(h)).map(|h| format!("{} {:?} {} phase {}", h.file_id, h.kind, h.ty, h.phase)).unwrap_or_default();
+        println!("THING\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}", e.kind, e.file_id, e.ty, e.phase, e.gone, e.host.is_some(), host, e.level);
+    }
+    // (curtain panels by type, with the highest numbers they have in the file)
+    let mut panels: std::collections::BTreeMap<&str, Vec<i64>> = Default::default();
+    for e in d.elems.iter().filter(|e| e.cat == PANELS) {
+        panels.entry(e.ty.as_str()).or_default().push(e.file_id);
+    }
+    for (ty, mut ids) in panels {
+        ids.sort();
+        println!("PANELS {ty:?}: {}; highest numbers {:?}; phases {:?}", ids.len(), &ids[ids.len().saturating_sub(12)..], d.elems.iter().filter(|e| e.cat == PANELS && e.ty == ty).map(|e| (e.phase, e.demolished)).collect::<std::collections::BTreeSet<_>>());
+    }
+    for e in d.elems.iter().filter(|e| e.kind == Kind::Room) {
+        println!("ROOM\t{} #{}\t{:.0}", e.text, e.mark, d.area(e));
+    }
+    println!("SHEETS {}", f.sheets.len());
+    for s in &f.sheets {
+        println!("   sheet {:?} {:?} id {} unlisted {} collection {}", s.number, s.name, s.id, s.unlisted, s.collection_id);
+    }
+}
+
 #[test]
 fn original_files_open_as_projects() {
     use std::path::Path;
@@ -419,15 +467,40 @@ fn original_files_open_as_projects() {
         for want in [506.0, 1778.0, 2631.0, 1136.0, 2539.0, 2441.0, 1304.0, 1668.0, 2366.0, 10379.0, 250.0, 6701.0, 88.0] {
             assert!(has(&rentable, want), "no rentable area of {want}: {rentable:?}");
         }
+        // the sizes the original itself reports for this file (its room and area report and its
+        // exchange-file export, release 2027): areas and rooms to 1 in 100 or 1 SF
+        for want in [10220.0, 2486.0, 7747.0, 11696.0, 9215.0, 13054.0, 669.0, 1450.0, 381.0, 399.0, 403.0, 244.0] {
+            assert!(has(&gross, want), "no gross area of {want}: {gross:?}");
+        }
+        for (number, want) in [("106", 953.0), ("108", 2296.0), ("109", 1133.0), ("105", 1492.0), ("108.1", 923.0), ("108.2", 1242.0), ("107", 369.0), ("R101", 735.0)] {
+            let room = d.elems.iter().find(|e| e.kind == Kind::Room && e.mark == number).unwrap_or_else(|| panic!("no room {number}"));
+            assert!((d.area(room) - want).abs() <= (want * 0.01f64).max(1.0), "room {number}: {} for {want}", d.area(room));
+        }
+        // as many panels of each type, doors, windows and roofs as its export lists: the glazed
+        // panels without those of a wall in a design alternative, the roofs and windows
+        // without those taken down in a later phase, the doors without the bare openings
+        let panels = |ty: &str| d.elems.iter().filter(|e| e.cat == PANELS && e.ty == ty).count();
+        assert_eq!(["System Panel : Glazed", "System Panel : Solid"].map(panels), [250, 31]);
+        let standing = |kind: Kind| d.elems.iter().filter(|e| e.kind == kind && e.gone == 0).collect::<Vec<_>>();
+        assert_eq!(standing(Kind::Roof).len(), 20);
+        assert_eq!(d.elems.iter().filter(|e| e.kind == Kind::Roof && e.gone > 0).count(), 5);
+        assert_eq!(standing(Kind::Door).iter().filter(|e| !["32\" x 84\"", "60\" x 84\""].contains(&e.ty.as_str())).count(), 133);
+        assert_eq!(standing(Kind::Window).iter().filter(|e| e.ty != "Schematic Opening Cut").count(), 116);
         // things come in the colours of their materials: the solar panels in their dark grey
         // and solid, the green roof in more than one colour
         let solar = d.elems.iter().find(|e| e.cat == PANELS && e.ty.contains("Solar") && e.shape.is_some()).expect("a solar panel");
         assert!(d.shape_faces(solar).unwrap().iter().any(|f| !f.2 && f.3 == Some([100, 100, 100])), "{:?}", d.shape_faces(solar).unwrap().iter().map(|f| (f.2, f.3)).collect::<Vec<_>>());
         let walls: std::collections::HashSet<[u8; 3]> = d.elems.iter().filter(|e| e.kind == Kind::Wall).map(|e| d.color_of(e)).collect();
         assert!(walls.len() >= 8, "{walls:?}");
+        // materials name the picture their surfaces show, with its real size
+        let walnut = d.mat_pics.get("Walnut").expect("the picture of walnut");
+        assert!(walnut.file == "Mats/wood_walnut_color.jpg" && (walnut.w - 1.5).abs() < 1e-9 && (walnut.h - 3.0).abs() < 1e-9, "{walnut:?}");
+        println!("materials with a picture: {} of {}; such as {:?}", d.mat_pics.len(), d.paints.len(), d.mat_pics.iter().take(8).collect::<Vec<_>>());
+        let odd: Vec<_> = d.mat_pics.iter().filter(|(_, p)| !(p.w > 0.0 && p.h > 0.0) || p.file.contains('|') || p.file.to_lowercase().contains("bump")).collect();
+        assert!(d.mat_pics.len() >= 20 && odd.is_empty(), "{} {:?}", d.mat_pics.len(), odd);
         // views keep their own style, and one through a camera shows whole
         let view = |name: &str| d.views.iter().find(|v| v.name == name).unwrap_or_else(|| panic!("no view {name:?}"));
-        assert_eq!([view("Camera - Exterior Street View (Hidden)").style, view("3D (Shaded) Uncropped").style, view("Camera fr Above (Realistic) wo Point Cloud").style], [1, 3, 2]);
+        assert_eq!([view("Camera - Exterior Street View (Hidden)").style, view("3D (Shaded) Uncropped").style, view("Camera fr Above (Realistic) wo Point Cloud").style], [1, 3, 4]);
         assert!(view("Camera fr Above (Realistic) wo Point Cloud").crop.is_none());
         // doors and windows carry their own type names
         assert!(d.elems.iter().filter(|e| e.kind == Kind::Door).all(|e| e.ty != "Single Door 900 x 2100"));
@@ -521,8 +594,10 @@ fn defaults_from_the_sheet() {
     assert!(i.types.iter().any(|t| t.kind == Kind::Railing && (t.h - 3.0).abs() < 1e-9));
     assert_eq!(m.types.iter().filter(|t| t.kind == Kind::Stair).count(), 3);
     assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 100.0), 0);
-    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 50.0), 1);
-    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 10.0), 2);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 50.0), 0);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 25.0), 1);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 10.0), 1);
+    assert_eq!(crate::app::detail_for_scale(UnitSys::Metric, 5.0), 2);
 }
 
 #[test]

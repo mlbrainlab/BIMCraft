@@ -201,15 +201,17 @@ pub fn next_name(last: &str) -> String {
 }
 
 /// The detail level a drawing gets from its scale. Bounds read from the original:
-/// 1:50 and 1:10 for metric projects, 1:48 and 1:12 for imperial ones.
+/// 1:50 and 1:10 for metric projects, 1:48 and 1:12 for imperial ones. A scale at a bound
+/// belongs to the coarser side, as the original's own table shows for its metric starting
+/// project (1:50 Coarse, 1:25 to 1:10 Medium, 1:5 Fine).
 pub fn detail_for_scale(u: UnitSys, scale: f64) -> u8 {
     let (coarse, fine) = match u {
         UnitSys::Metric => (50.0, 10.0),
         UnitSys::Imperial => (48.0, 12.0),
     };
-    if scale > coarse {
+    if scale >= coarse {
         0
-    } else if scale > fine {
+    } else if scale >= fine {
         1
     } else {
         2
@@ -1391,7 +1393,11 @@ impl App {
                         Some(s) if kind.geo() == Geo::Point => {
                             let size = [0, 1, 2].map(|k| fmt_len(s.hi[k] - s.lo[k], self.doc.units)).join(" x ");
                             lines.push(format!("Its shape came in too: {} faces from {} pieces, {size}. Whatever is placed with these types shows it.", s.faces.len(), made.pieces));
-                            lines.push("Every type shows the shape the file was saved with: a family file keeps the shape of one size only, and the rules that reshape it for the other sizes are not followed.".into());
+                            let stretched = crate::orig::family_stretch(fam, s, self.doc.units).iter().filter(|f| f.iter().any(|x| (x - 1.0).abs() > 1e-9)).count();
+                            lines.push(match stretched {
+                                0 => "Every type shows the shape the file was saved with: a family file keeps the shape of one size only, and the sizes it lists do not tell how the other sizes differ from it.".to_string(),
+                                n => format!("A family file keeps the shape of one size only. {n} of the other types show that shape stretched to their own width, depth and height; the finer rules inside the family (a leg that keeps its thickness, a shelf more) are not followed."),
+                            });
                         }
                         Some(_) => lines.push("Its shape was read, but doors and windows are drawn with BIMCraft's own symbols, which fit their wall.".into()),
                         None => lines.push("The file keeps no solid shape of its own (a family made only of lines, hollows or other families' rules): its types are drawn with BIMCraft's own symbol for that kind.".into()),

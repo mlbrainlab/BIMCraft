@@ -3,7 +3,7 @@
 //! Own code, written from looking at the records of sample files. Lengths are in feet.
 
 use crate::rvt::{Layout, Obj, Record, Val};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A family: its name and the number of the category it belongs to.
 #[derive(Clone, Debug, Default)]
@@ -253,6 +253,9 @@ pub struct Parts {
     /// fill patterns, and for each material its surface pattern, cut pattern and their colours
     pub patterns: BTreeMap<i64, (String, crate::pattern::Pattern)>,
     pub looks: BTreeMap<i64, (i64, i64, [u8; 3], [u8; 3])>,
+    /// the picture a material's appearance shows as its colour: the file as it is named
+    /// inside the folders of material pictures, and the real width and height it covers (feet)
+    pub pics: BTreeMap<i64, (String, f64, f64)>,
     pattern_class: u16,
     /// the material a category (or part of one) is shown in, by the number of its style
     pub style_mats: BTreeMap<i64, i64>,
@@ -446,6 +449,64 @@ pub fn plan_area(pts: &[[f64; 3]]) -> f64 {
     a.abs() * 0.5
 }
 
+/// The picture a material's appearance shows as its colour. The appearance is a list of
+/// named values; a picture hangs on one of them as a list of its own, which names what it
+/// hangs on ("..._opaque_albedo", "..._generic_diffuse", "..._color"), the real size the
+/// picture covers, and the file in up to three sizes ("1/Mats/x.jpg|2/Mats/x.jpg|3/...").
+/// Pictures that only roughen or dent a surface are passed over.
+fn colour_picture(objs: &[Obj]) -> Option<(String, f64, f64)> {
+    let (mut on, mut size) = (String::new(), [0.0f64; 2]);
+    let mut second: Option<(String, f64, f64)> = None;
+    for o in objs {
+        let Some(name) = o.text("m_sName") else { continue };
+        match name {
+            "UIName" => on = o.text("m_value").unwrap_or("").to_lowercase(),
+            "texture_RealWorldScaleX" | "texture_RealWorldScaleY" => {
+                let unit = o.text("m_unitTypeId").unwrap_or("");
+                let feet = if unit.contains("inches") {
+                    1.0 / 12.0
+                } else if unit.contains("millimeters") {
+                    1.0 / 304.8
+                } else if unit.contains("centimeters") {
+                    1.0 / 30.48
+                } else if unit.contains("meters") {
+                    1.0 / 0.3048
+                } else {
+                    1.0
+                };
+                size[(name.ends_with('Y')) as usize] = o.num("m_value").filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0) * feet;
+            }
+            "unifiedbitmap_Bitmap" => {
+                let Some(file) = o.text("m_value").and_then(|v| v.split('|').next()).map(|v| v.replace('\\', "/")).filter(|v| !v.is_empty()) else { continue };
+                // (the same file in three sizes: the size is the folder it starts with)
+                let file = match file.split_once('/') {
+                    Some((size, rest)) if size.len() == 1 && size.chars().all(|c| c.is_ascii_digit()) => rest.to_string(),
+                    _ => file,
+                };
+                let low = file.to_lowercase();
+                let (w, h) = (if size[0] > 0.0 { size[0] } else { 1.0 }, if size[1] > 0.0 { size[1] } else if size[0] > 0.0 { size[0] } else { 1.0 });
+                let colour = ["albedo", "diffuse", "_color", "_colour"].iter().any(|k| on.contains(k));
+                let relief = ["bump", "rough", "refl", "norm", "cutout", "_spec", "pattern", "relief"].iter().any(|k| on.contains(k) || low.contains(k));
+                // (a file named as a relief is never the colour picture, whatever its list is called)
+                let named_relief = ["bump", "_norm", "normal", "rough", "cutout", "_spec"].iter().any(|k| low.contains(k));
+                if colour && !on.contains("bump") && !named_relief {
+                    return Some((file, w, h));
+                }
+                if named_relief {
+                    size = [0.0; 2];
+                    continue;
+                }
+                if !relief && second.is_none() {
+                    second = Some((file, w, h));
+                }
+                size = [0.0; 2];
+            }
+            _ => {}
+        }
+    }
+    second
+}
+
 impl Parts {
     pub fn new() -> Parts {
         Parts::default()
@@ -540,6 +601,9 @@ impl Parts {
                     if let Some(c) = m.int("m_color") {
                         let clear = m.num("m_transparency").filter(|t| t.is_finite()).unwrap_or(0.0).clamp(0.0, 1.0);
                         self.paints.insert(rec.id, ([(c & 255) as u8, (c >> 8 & 255) as u8, (c >> 16 & 255) as u8], clear));
+                    }
+                    if let Some(pic) = colour_picture(&objs) {
+                        self.pics.insert(rec.id, pic);
                     }
                 }
             } else if let Some(name) = e.link("m_symbolInfo").and_then(|i| objs.get(i)).and_then(|o| o.text("m_name")).filter(|n| !n.is_empty()) {
@@ -817,9 +881,18 @@ impl Parts {
 
     /// Ends the reading and leaves out what belongs to design options other than the main
     /// ones (alternatives that are not part of the building). Gives how many were left out.
-    pub fn finish_with(&mut self, main_options: &[i64]) -> usize {
+    pub fn finish_with(&mut self, main_options: &[i64], side_walls: &BTreeSet<i64>) -> usize {
         let side: Vec<i64> = self.options.iter().filter(|(_, o)| !main_options.contains(o)).map(|(id, _)| *id).collect();
         let mut out = 0;
+        // (what sits in a wall or other thing of such an alternative goes with it: the panels
+        // and mullions of a curtain wall carry no alternative of their own)
+        let hosts: BTreeSet<i64> = side.iter().chain(side_walls).copied().collect();
+        for found in self.found_instances.values_mut() {
+            if found.as_ref().is_some_and(|i| hosts.contains(&i.host_id)) {
+                *found = None;
+                out += 1;
+            }
+        }
         for id in side {
             let mut hit = false;
             for found in [self.found_instances.get_mut(&id).map(|x| x.take().is_some()), self.found_slabs.get_mut(&id).map(|x| x.take().is_some()), self.found_others.get_mut(&id).map(|x| x.take().is_some()), self.found_rooms.get_mut(&id).map(|x| x.take().is_some())] {

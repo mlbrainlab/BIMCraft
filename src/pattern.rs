@@ -51,6 +51,57 @@ pub struct MatLook {
     pub cut: String,
     pub cut_ink: [u8; 3],
 }
+/// The picture a material shows on its surfaces in the realistic style: the picture file as
+/// the material names it (a name inside the folders where material pictures are kept, never a
+/// whole path), and the real width and height one picture covers, in feet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatPic {
+    pub file: String,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The number a material picture goes by among the pictures a window keeps ready.
+pub fn pic_key(file: &str) -> Id {
+    (1u64 << 63) | file.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// The folders material pictures are looked for in: the one named by BIMCRAFT_MATERIAL_PICTURES,
+/// then those the original program installs its material pictures into.
+pub fn picture_folders() -> Vec<std::path::PathBuf> {
+    let mut roots: Vec<std::path::PathBuf> = std::env::var_os("BIMCRAFT_MATERIAL_PICTURES").map(std::path::PathBuf::from).into_iter().collect();
+    for var in ["CommonProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)"] {
+        if let Some(r) = std::env::var_os(var) {
+            let p = std::path::PathBuf::from(r).join("Autodesk Shared").join("Materials").join("Textures");
+            if !roots.contains(&p) {
+                roots.push(p);
+            }
+        }
+    }
+    roots
+}
+
+/// Where a material's picture is on this computer, if it is: in one of the picture folders,
+/// or in its parts for small, medium and large pictures. A name that is a whole path or
+/// climbs out of the folder is never followed: a project file must not make BIMCraft open
+/// files anywhere else.
+pub fn picture_file(name: &str) -> Option<std::path::PathBuf> {
+    let name = name.replace('\\', "/");
+    let rel = std::path::Path::new(&name);
+    if name.is_empty() || name.starts_with('/') || name.contains(':') || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+        return None;
+    }
+    picture_folders().into_iter().flat_map(|root| ["1", "2", "3", ""].map(|size| root.join(size).join(rel))).find(|f| f.is_file())
+}
+
+impl Doc {
+    /// The file of the material picture that goes by this number.
+    pub fn mat_pic_file(&self, key: Id) -> Option<std::path::PathBuf> {
+        self.mat_pics.values().find(|p| pic_key(&p.file) == key).and_then(|p| picture_file(&p.file))
+    }
+}
+
 /// A short number for a material's name, kept with the faces made of it (0: none).
 pub fn key(name: &str) -> u32 {
     if name.is_empty() {
@@ -135,6 +186,7 @@ impl<'a> Looks<'a> {
     pub fn new(doc: &'a Doc, scale: f64) -> Looks<'a> {
         let mut by_key: HashMap<u32, String> = doc.mat_looks.keys().map(|n| (key(n), n.clone())).collect();
         by_key.extend(doc.table("Material Assets").iter().filter_map(|r| r.first()).map(|n| (key(n), n.clone())));
+        by_key.extend(doc.mat_pics.keys().map(|n| (key(n), n.clone())));
         Looks { doc, scale: scale.max(1.0), surface: HashMap::new(), by_key, main: HashMap::new(), left: ALL }
     }
     /// A pattern by its name, with its colour, unless its lines would lie too close.
@@ -163,6 +215,33 @@ impl<'a> Looks<'a> {
         let p = self.by_key.get(&mat).and_then(|n| self.doc.mat_look(n)).filter(|l| !l.surface.is_empty()).and_then(|l| self.named(&l.surface, l.ink));
         self.surface.insert(mat, p.clone());
         p
+    }
+    /// The picture of the material on a face, and where the corners of one flat piece of the
+    /// face lie on it (in picture widths and heights; the picture repeats). The picture runs
+    /// level along the surface and upright on it; on a level surface it runs along x and y.
+    pub fn picture(&mut self, e: &Element, f: &Face, piece: &[V3]) -> Option<(Id, Vec<[f32; 2]>)> {
+        if self.doc.mat_pics.is_empty() || f.alpha < 250 || piece.len() < 3 {
+            return None;
+        }
+        let mat = if f.mat != 0 { f.mat } else { key(&self.main(e)) };
+        let pic = self.doc.mat_pics.get(self.by_key.get(&mat)?)?;
+        if !(pic.w > 1e-6 && pic.h > 1e-6) || pic.file.is_empty() {
+            return None;
+        }
+        let n = f.normal();
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if l < 1e-9 {
+            return None;
+        }
+        let n = n.map(|x| x / l);
+        let flat = (n[0] * n[0] + n[1] * n[1]).sqrt();
+        let u = if flat > 1e-3 { [-n[1] / flat, n[0] / flat, 0.0] } else { [1.0, 0.0, 0.0] };
+        let v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+        let dot = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let at = |q: &V3| [dot(*q, u) / pic.w, -dot(*q, v) / pic.h];
+        // (counted from a whole picture near the piece, to keep the numbers small)
+        let first = at(&piece[0]).map(f64::floor);
+        Some((pic_key(&pic.file), piece.iter().map(|q| at(q)).map(|t| [(t[0] - first[0]) as f32, (t[1] - first[1]) as f32]).collect()))
     }
     /// The lines on one flat piece of a surface, in space.
     pub fn on_face(&mut self, e: &Element, f: &Face, piece: &[V3]) -> (Vec<(V3, V3)>, [u8; 3], Option<[u8; 4]>) {
@@ -224,6 +303,9 @@ impl Doc {
         for (k, l) in &o.mat_looks {
             self.mat_looks.entry(k.clone()).or_insert_with(|| l.clone());
         }
+        for (k, p) in &o.mat_pics {
+            self.mat_pics.entry(k.clone()).or_insert_with(|| p.clone());
+        }
     }
     /// A pattern of a file, or one from the table Fill Patterns (with its own colour).
     pub fn pattern(&self, name: &str) -> Option<(Pattern, Option<[u8; 3]>)> {
@@ -276,6 +358,59 @@ mod tests {
         let long: f64 = upright.iter().map(|l| l.0.dist(l.1)).sum();
         assert!((long / m(300.0) - 8.0).abs() < 1.1, "{}", long / m(300.0));
     }
+    /// In the realistic style a material's picture lies on its surfaces, as large as the
+    /// material says; in the other styles it does not show.
+    #[test]
+    fn a_material_shows_its_picture_in_the_realistic_style() {
+        use crate::render::Shape;
+        let mut d = Doc::sample();
+        let ty = d.elems.iter().find(|e| e.kind == Kind::Wall).unwrap().ty.clone();
+        let mat = d.layers.iter().find(|l| l.0 == Kind::Wall && l.1 == ty).and_then(|l| l.2.first().map(|x| x.0.clone())).unwrap_or_else(|| d.find_type(Kind::Wall, &ty).unwrap().material.clone());
+        d.mat_pics.insert(mat.clone(), MatPic { file: "Mats/Brick_Non_Uniform_Running_Red.png".into(), w: 2.0, h: 1.0 });
+        let mut v = d.views.iter().find(|v| v.kind == ViewKind::ThreeD).unwrap().clone();
+        let pictures = |d: &Doc, v: &View| -> Vec<(Id, Vec<P2>, Vec<[f32; 2]>, Id, [u8; 3])> {
+            crate::render::view_prims(d, v, &Default::default()).into_iter().filter_map(|p| if let Shape::Tex { pts, uv, pic } = p.shape { Some((p.id, pts, uv, pic, p.color)) } else { None }).collect()
+        };
+        v.style = 2;
+        assert!(pictures(&d, &v).is_empty());
+        v.style = 4;
+        let shown = pictures(&d, &v);
+        let walls: std::collections::HashSet<Id> = d.elems.iter().filter(|e| e.kind == Kind::Wall && e.ty == ty).map(|e| e.id).collect();
+        assert!(shown.len() >= 4 && shown.iter().all(|p| walls.contains(&p.0) && p.3 == pic_key("Mats/Brick_Non_Uniform_Running_Red.png") && p.1.len() == p.2.len() && p.1.len() >= 3 && p.4[0] >= 158 && p.4[0] == p.4[1]), "{}", shown.len());
+        // on an upright face 4 ft long and 3 ft high the picture of 2 ft by 1 ft lies twice along and three times up
+        let e = d.elems.iter().find(|e| walls.contains(&e.id)).unwrap().clone();
+        let face = Face { id: e.id, pts: vec![[1.0, 5.0, 0.0], [5.0, 5.0, 0.0], [5.0, 5.0, 3.0], [1.0, 5.0, 3.0]], color: [200; 3], alpha: 255, mat: key(&mat), edges: None };
+        let (pic, uv) = Looks::new(&d, 100.0).picture(&e, &face, &face.pts).unwrap();
+        let span = |k: usize| uv.iter().map(|t| t[k]).fold(f32::MIN, f32::max) - uv.iter().map(|t| t[k]).fold(f32::MAX, f32::min);
+        assert!(pic == pic_key("Mats/Brick_Non_Uniform_Running_Red.png") && (span(0) - 2.0).abs() < 1e-5 && (span(1) - 3.0).abs() < 1e-5 && uv.iter().all(|t| t[0].abs() <= 3.0 && t[1].abs() <= 4.0), "{uv:?}");
+        // upward on the wall is upward on the picture (whose rows run downward)
+        assert!(uv[2][1] < uv[1][1]);
+        // a see-through face shows none
+        assert!(Looks::new(&d, 100.0).picture(&e, &Face { alpha: 120, ..face.clone() }, &face.pts).is_none());
+        if let Ok(folder) = std::env::var("BIMCRAFT_LOOK") {
+            if let Some(f) = d.elems.iter().find(|e| e.kind == Kind::Floor) {
+                let floor = d.layers.iter().find(|l| l.0 == Kind::Floor && l.1 == f.ty).and_then(|l| l.2.first().map(|x| x.0.clone())).unwrap_or_else(|| d.find_type(Kind::Floor, &f.ty).unwrap().material.clone());
+                d.mat_pics.insert(floor, MatPic { file: "Mats/Finishes.Flooring.Wood.Parquet.jpg".into(), w: 3.0, h: 3.0 });
+            }
+            d.views.iter_mut().filter(|v| v.kind == ViewKind::ThreeD).for_each(|v| v.style = 4);
+            std::fs::write(std::path::Path::new(&folder).join("pictures.bimcraft"), serde_json::to_string(&d).unwrap()).unwrap();
+        }
+    }
+
+    /// A picture is only ever looked for inside the folders of material pictures.
+    #[test]
+    fn pictures_are_found_only_in_their_folders() {
+        for name in ["C:/Windows/win.ini", "/etc/passwd", "//server/share/a.png", "\\\\server\\share\\a.png", "../a.png", "Mats/../../a.png", "", "C:a.png"] {
+            assert!(picture_file(name).is_none(), "{name}");
+        }
+        // (one that is there, where the original's pictures are installed)
+        if let Some(root) = picture_folders().into_iter().find(|r| r.join("1").join("Mats").is_dir()) {
+            let any = std::fs::read_dir(root.join("1").join("Mats")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).find(|n| n.ends_with(".jpg") || n.ends_with(".png")).unwrap();
+            assert!(picture_file(&format!("Mats/{any}")).is_some_and(|f| f.is_file()), "{any}");
+            assert!(picture_file(&format!("Mats\\{any}")).is_some());
+        }
+    }
+
     #[test]
     fn a_material_shows_its_patterns() {
         let mut d = Doc::sample();

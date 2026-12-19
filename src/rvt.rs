@@ -1930,6 +1930,8 @@ pub struct RvtFile {
     pub main_options: Vec<i64>,
     /// how many walls were left out as parts of such alternatives
     pub side_walls: usize,
+    /// the numbers of those walls: what sits in them goes with them
+    pub side_wall_ids: std::collections::BTreeSet<i64>,
     /// the project's phases of work, earliest first: number and name
     pub phases: Vec<(i64, String)>,
     /// the kinds of view: number, family ("Floor Plan", "Section") and name
@@ -2122,14 +2124,16 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     }
     f.class_count = classes.len();
 
-    // the element table: a count, then one 40-byte row per element that starts with its id
+    // the element table: a count, then one 40-byte row per element. The element's number
+    // stands 20 bytes into its row (the number the row starts with is the same for most
+    // elements, but not for those that came into the model as copies).
     let mut ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
     if let Some(b) = stream("Global/ElemTable").map(|s| stream_blocks(&s.data, 256 << 20)).and_then(|mut v| if v.is_empty() { None } else { Some(v.remove(0)) }) {
         if b.verified {
             if let Some(n) = u32le(&b.data, 2) {
                 if 6 + n as usize * 40 <= b.data.len() {
                     f.element_count = Some(n as usize);
-                    ids = (0..n as usize).filter_map(|k| u64le(&b.data, 6 + k * 40)).map(|v| v as i64).collect();
+                    ids = (0..n as usize).filter_map(|k| u64le(&b.data, 6 + k * 40 + 20)).map(|v| v as i64).collect();
                 }
             }
         }
@@ -2191,6 +2195,7 @@ pub fn read_with(path: &Path, extra: &mut dyn FnMut(&Layout, &Record)) -> Result
     f.rounding = std::mem::take(&mut found.rounding);
     f.phases = found.phase_order.iter().filter_map(|id| found.phase_names.iter().find(|p| p.0 == *id).map(|p| (*id, p.1.clone()))).collect();
     let side = |id: &i64| found.wall_options.get(id).map(|o| !f.main_options.contains(o)).unwrap_or(false);
+    f.side_wall_ids = found.wall_options.iter().filter(|(_, o)| !f.main_options.contains(o)).map(|(id, _)| *id).collect();
     f.side_walls = found.walls.iter().filter(|x| side(&x.0)).map(|x| x.0).collect::<std::collections::BTreeSet<i64>>().len();
     found.curved_ids.retain(|id| !side(id));
     f.walls = found

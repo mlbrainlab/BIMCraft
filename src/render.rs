@@ -14,6 +14,10 @@ pub enum Shape {
     Text { p: P2, s: String, h: f64, center: bool, rot: f64, align: u8 },
     /// A picture: its middle, size, turn and which stored picture it shows.
     Image { p: P2, w: f64, h: f64, rot: f64, pic: Id },
+    /// A flat piece of a surface that shows a material's picture: its corners, where each of
+    /// them lies on the picture (in picture widths and heights; the picture repeats), and
+    /// which picture. The piece's colour is the light it stands in.
+    Tex { pts: Vec<P2>, uv: Vec<[f32; 2]>, pic: Id },
 }
 #[derive(Clone, Debug)]
 pub struct Prim {
@@ -694,6 +698,11 @@ pub fn clip_prims(prims: Vec<Prim>, lo: P2, hi: P2) -> Vec<Prim> {
             }
             Shape::Circle(c, _) | Shape::Text { p: c, .. } | Shape::Image { p: c, .. } => {
                 if inside(*c) {
+                    out.push(p);
+                }
+            }
+            Shape::Tex { pts, .. } => {
+                if pts.iter().all(|q| inside(*q)) {
                     out.push(p);
                 }
             }
@@ -1548,7 +1557,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         let fill = match v.style {
             0 => None,
             1 => Some([255, 255, 255, fc.alpha]),
-            2 => {
+            2 | 4 => {
                 let b = 0.62 + 0.38 * dot3(n, to_light).max(0.0);
                 Some([(fc.color[0] as f64 * b) as u8, (fc.color[1] as f64 * b) as u8, (fc.color[2] as f64 * b) as u8, fc.alpha])
             }
@@ -1559,6 +1568,14 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         let ink = if tinted.contains(&fc.id) { fc.color } else { [40, 40, 40] };
         let mut lined = |piece: &[V3], prims: &mut Vec<Prim>| {
             let Some(e) = at.get(&fc.id).filter(|_| v.style != 0) else { return };
+            // in the realistic style the material's picture lies on the surface, in its light
+            if v.style == 4 {
+                if let Some((pic, uv)) = looks.picture(e, &fc, piece) {
+                    let b = (255.0 * (0.62 + 0.38 * dot3(n, to_light).max(0.0))).min(255.0) as u8;
+                    prims.push(Prim { id: fc.id, shape: Shape::Tex { pts: piece.iter().map(proj).collect(), uv, pic }, pen: 0, color: [b; 3], fill: None, dash: false });
+                    return;
+                }
+            }
             let (lines, ink, mark) = looks.on_face(e, &fc, piece);
             prims.extend(lines.iter().map(|(a, b)| Prim { id: fc.id, shape: Shape::Line(proj(a), proj(b)), pen: 1, color: ink, fill: mark, dash: false }));
         };
@@ -1914,6 +1931,7 @@ fn sheet(c: &mut Ctx) {
                 Shape::Circle(cc, r) => Shape::Circle(tr(cc), r * k),
                 Shape::Text { p, s, h, center, rot, align } => Shape::Text { p: tr(p), s, h: h * k, center, rot, align },
                 Shape::Image { p, w, h, rot, pic } => Shape::Image { p: tr(p), w: w * k, h: h * k, rot, pic },
+                Shape::Tex { pts, uv, pic } => Shape::Tex { pts: pts.into_iter().map(tr).collect(), uv, pic },
             };
             c.out.push(p);
         }
@@ -1959,7 +1977,7 @@ fn schedule_prims(c: &mut Ctx, at: P2) {
 pub fn shape_pts(s: &Shape) -> Vec<P2> {
     match s {
         Shape::Line(a, b) => vec![*a, *b],
-        Shape::Poly(v) | Shape::Open(v) => v.clone(),
+        Shape::Poly(v) | Shape::Open(v) | Shape::Tex { pts: v, .. } => v.clone(),
         Shape::Circle(c, r) => vec![*c - p2(*r, *r), *c + p2(*r, *r)],
         Shape::Image { p, w, h, rot, .. } => {
             // the box around the picture, turned or not
@@ -1996,6 +2014,7 @@ pub fn pick(prims: &[Prim], p: P2, tol: f64, fill_first: bool) -> Option<Id> {
             Shape::Line(a, b) => seg_dist(p, *a, *b) < tol,
             Shape::Poly(v) => pr.pen > 0 && (0..v.len()).any(|i| seg_dist(p, v[i], v[(i + 1) % v.len()]) < tol),
             Shape::Open(v) => v.windows(2).any(|w| seg_dist(p, w[0], w[1]) < tol),
+            Shape::Tex { .. } => false,
             Shape::Circle(c, r) => (c.dist(p) - r).abs() < tol || (pr.fill.is_some() && c.dist(p) < *r),
             Shape::Text { .. } | Shape::Image { .. } => {
                 let b = shape_pts(&pr.shape);

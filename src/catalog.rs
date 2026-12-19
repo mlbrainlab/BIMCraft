@@ -129,7 +129,7 @@ pub const TABS: &[Tab] = &[
     Tab {
         name: "Insert",
         panels: &[SELECT, Panel { name: "Import", btns: &[b("import_dxf", "Import DWG Lines", "Bring the lines of a DWG or DXF drawing into the current view"), b("import_image", "Import Image", "Bring a picture into the current view")] }],
-        more: "Import SKP and DGN Version 8|Load from Online Library",
+        more: "Load from Online Library",
     },
     Tab {
         name: "Annotate",

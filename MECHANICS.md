@@ -17,7 +17,7 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | Length snap steps, metric | 1000, 100, 20, 5 mm | found: default metric snaps, function 0x180959650, table 0x181e07bc0 |
 | Length snap steps, imperial | 4', 6", 1", 1/4" | found: default imperial snaps, function 0x180959610, table 0x181e07ba0 |
 | Angle snap steps | 90, 45, 15, 5, 1 degrees | found: default angle snaps, function 0x1809595d0, table 0x181e07be0 |
-| Which step is used | the smallest step that still covers about 5 pixels at the current zoom (10 pixels of arc for angles) | estimated: the pixel thresholds were not found |
+| Which step is used | the largest step that takes up less than 2 mm on the screen at the current zoom (along the arc for angles); the smallest when none is that small | found: the original's Snaps window states the rule ("The largest value that represents less than 2mm on screen is used") |
 | Object snap reach | 9 pixels | estimated |
 | Object snaps on by default | endpoints, midpoints, intersections, nearest | estimated |
 
@@ -27,8 +27,8 @@ rebuild also stores feet and shows millimetres or feet-and-inches.
 | --- | --- | --- |
 | Default drawing scale, metric | 1 : 100 | found: default view scale, function 0x1811259f0, constant 0x181c0d490 (0.01) |
 | Default drawing scale, imperial | 1 : 96 (1/8" = 1'-0") | found: same function, constant 0x181bea790 (0.0104166) |
-| Detail level from scale, metric | coarser than 1:50 is Coarse, down to 1:10 is Medium, finer is Fine | found: default scale bounds, function 0x1811b57a0, table 0x181edf768 = {50, 10} |
-| Detail level from scale, imperial | bounds 1:48 and 1:12 | found: same function, table 0x181edf770 = {48, 12} |
+| Detail level from scale, metric | 1:50 and smaller is Coarse, 1:25 to 1:10 Medium, finer Fine | found: default scale bounds, function 0x1811b57a0, table 0x181edf768 = {50, 10}; the side a bound belongs to from the original's window "View scale-to-detail level correspondence" (1:50 Coarse, 1:10 Medium) |
+| Detail level from scale, imperial | bounds 1:48 and 1:12, a bound on the coarser side | found: same function, table 0x181edf770 = {48, 12}; the side taken from the metric table, not looked at in an imperial project |
 | Elevation marker body radius | 1/4" on paper (6.35 mm) | found: interior elevation default body radius, function 0x1802a7480, constant 0x180a18d20 (host-objects DLL) |
 | Printed pen widths 1..16 | 0.10 ... 10 mm | estimated: the pen table was not found |
 | Sheet size | A1 (841 x 594 mm) or 36" x 24" | estimated |
@@ -110,8 +110,9 @@ that is not published, is listed under "Not built" on its tab.
 
 ## Numbers of the added tools
 
-All of these are BIMCraft's own choices (estimated), not read from the original. The first
-table holds what the settings windows start with; a project can change every one of them.
+These are BIMCraft's own choices (estimated), not read from the original, except those the
+section "Values measured in the running original" names. The first table holds what the
+settings windows start with; a project can change every one of them.
 
 | Settings window | Starts with |
 | --- | --- |
@@ -124,18 +125,18 @@ table holds what the settings windows start with; a project can change every one
 | Callout Tags | Head radius (mm): 6; Corner radius (mm): 3 |
 | Elevation Tags | Body radius (mm): 6.35 |
 | Section Tags | Head radius (mm): 4 |
-| Temporary Dimensions | Show for the selected element (Yes/No): Yes; Measure walls from (Faces/Centres): Faces; Text size (points): 12 |
-| Detail Level Table | Fine: 10; Medium: 50; Coarse: 100000 |
+| Temporary Dimensions | Show for the selected element (Yes/No): Yes; Measure walls from (Faces/Centres): Centres; Text size (points): 12 |
+| Detail Level Table | for scales larger than 1 : n — Fine: 10; Medium: 50; Coarse: 100000 |
 | Keynotes by Type | Brick: 04.1; Concrete: 03.1; Steel: 05.1; Timber: 06.1 |
 | Dimension Types | Diagonal 2.5 mm: 2.5, Diagonal; Arrow 2.5 mm: 2.5, Arrow; Dot 2.5 mm: 2.5, Dot |
 | Loaded Tags and Symbols | Doors: 2.5; Windows: 2.5; Rooms: 2.5; Walls: 2.5; Everything else: 2.5 |
 | Title Block | Margin (mm): 10; Title strip width (mm): 110 |
-| Site Settings | Contour interval (mm): 500 |
+| Site Settings | Contour interval (mm): 1000 |
 | Load Cases | Dead: Permanent, 1; Live: Variable, 0; Snow: Variable, 0; Wind: Variable, 0; Earthquake: Accidental, 0 |
 | Load Combinations | Strength 1: 1.35, 1.5, 0.75, 0, 0; Strength 2: 1.35, 1.05, 0.75, 1.5, 0; Service: 1, 1, 0.5, 0, 0 |
 | Structural Settings | Steel strength (N/mm²): 235; Steel stiffness (N/mm²): 210000; Largest deflection, span /: 300; Join members closer than (mm): 300 |
 | Reinforcement Settings | Bar strength (N/mm²): 500; Lap length, times the diameter: 50; Stock length (mm): 12000; Bar weight (kg/m³): 7850 |
-| Rebar Cover | Usual cover: 40; Inside, dry: 25; Foundations: 75 |
+| Rebar Cover | Rebar Cover 1: 25; Foundations: 75 |
 | Connection Settings | Bolt size (mm): 20; Plate thickness (mm): 12 |
 | Mechanical Settings | Air density (kg/m³): 1.2; Duct roughness (mm): 0.09; Duct friction (Pa/m): 0.8; Pipe roughness (mm): 0.0015; Water velocity, at most (m/s): 1.5; Duct velocity, at most (m/s): 6 |
 | Electrical Settings | Voltage (V): 230; Breaker (A): 16; Circuit load, at most (%): 80; Ways in a panel: 24 |
@@ -195,12 +196,18 @@ families (no code of the original is used). Every row is "found" in that sense.
 | Detail level of a view | value -1011002: 1 coarse, 2 medium, 3 fine |
 | Display style of a view | m_surfaces of its display settings: 1 wireframe, 2 hidden line, 3 to 6 and 8 shaded or realistic kinds, 7 consistent colours. Shaded is written as 4, the kind the samples use most |
 | Place of a placed thing | kept twice, with the thing and with how it is drawn: zero point m_or and nine numbers m_3x3 (first of the x, y and z directions side by side, then second, then third); with the thing also m_instOrigin and m_RefDir, with the drawing also two boxes |
-| Which things can be moved in a copy | those without a host, group, parent family, nested families, connectors or cuts, with both places alike. The box around a turned thing is the box around its turned old box (own choice) |
+| Which things can be moved in a copy | those without a host, group, parent family, nested families, connectors or cuts, not owned by another element, with both places alike. The box around a turned thing is the box around its turned old box (own choice) |
 | Steps of a stair | StairsElement: number of risers, riser height, tread depth, height, levels and type; a run: width and its first and last riser. In 26 of 26 sample stairs the runs hold as many risers as the stair counts |
 | Rules of a stair type | riser at most, tread at least, run width at least; comfort rule: 2 risers + 1 tread between 1.9167 and 2.125 ft in the sample |
 | Type of a railing | name, height of the top rail, names and heights of the rails below it |
 | Class list | one stream names every kind of object with the name and type of each field; classes are numbered in order of first appearance, starting at 12 |
-| Element table | a count, then one 40-byte row per element that starts with the element's id |
+| Element table | two bytes, a count, then one 40-byte row per element in the order of the elements' numbers: a number that equals the element's own unless it came into the model as a copy (8 bytes), three save counts (made, seen, changed), the element's number (20 bytes into the row), one more number or -1, four empty bytes. After the rows 24 bytes; the last number handed out stands 12 bytes into them. (The original's own log names the number 20 bytes into a row when that element's records are missing) |
+| Records of a placed thing | three in its partition: a header (number, length, data, length; no check value), the thing itself, and how it is drawn. Headers stand before all other records. A header names its element's number once, the thing's record once (m_id), the drawn record twice (m_tag, m_elementId) |
+| Box around an element in its header | the same six numbers as m_bBox of the drawn record; a moved or copied thing gets the new box in both |
+| Lists by category | in the stream Global/Latest: a category's (negative) number, a count, and elements' numbers in rising order. Not every element stands in one; a copy is put into the list of the one it was made from |
+| Shared streams | eight bytes, then one packed block to the end of the stream; stored in pages like the partitions |
+| Which things can be taken away or copied in a copy | those that can be moved, with all three records and their table row found. One is taken away only when its number stands nowhere else in the model's own elements and shared streams (a tag, a dimension or a view that hides it keeps it in place). A copy gets the next number after the last one handed out, and the row of the one it was made from with its own number in both places (own choice) |
+| Copies tried in the original | copies of a sample with a thing moved, one taken away, two copied and a level renamed opened in release 2027.4 without a notice about the file; its check on loading reported nothing missing |
 | Element record | id (8 bytes), check value (4), length (4), data, length again (4). The data is the element's own fields in class-list order (parents first), then the objects it points at, and so on |
 | A record is trusted | only when reading it this way ends exactly at its last byte; anything else is left out and reported |
 | Lengths | feet |
@@ -635,11 +642,22 @@ tables the original last showed, kept in the same file; checked by the test
   stretches with a start, an end and a shift; the stretch counts where it lies after being
   moved by the shift to the right of its direction (onto the face of its wall, say).
 - An area has no size of its own in the file: it is what the moved lines close in around
-  its point, less what is closed in apart inside it. Against the original's tables: 14 of 14
-  gross areas listed, 7 within 1 SF and the others up to 7 in 100 off (11,693 against 11,647
-  SF on Level 3; 1,411 against 1,512 SF outdoors); 87 of 87 rentable areas, all within 7 SF.
-- Estimated: ends up to 1.6 ft apart, and more where a line was moved further, are drawn out
-  or joined; an end that meets no line by being drawn out goes straight to the nearest one.
+  its point, less what is closed in apart inside it.
+- Two ends that met before the lines were moved stay one corner afterwards: both lines are
+  drawn out or cut back to the point where the moved lines cross; where they cross outside
+  both stretches the ends are joined straight; lines that run side by side are joined square
+  across. An end keeps the longest reach any of its partners asks for. (How close two ends
+  must be to count as meeting, 1.6 ft, is estimated.)
+- Measured against the report the original itself writes for this file (its room and area
+  report, release 2027.4; 32 area names): of the 12 gross areas in the report 10 are within
+  1 SF and 2 within 1 in 100 (Level 1 10,220, Level 2 7,747, Level 3 11,696, Level 5 9,215,
+  Parking 13,054, outdoors 2,486, 1,450 and 669 SF); of 87 rentable areas 82 within 1 SF and
+  4 within 1 in 100; one, the roof garden (6,702 SF), has no report of its own. The tables
+  kept in the file were older than its lines (11,647 and 1,512 SF) and are no measure.
+- A room's outline is the largest of three: the faces at its lowest height, all faces that
+  look down, all faces that look up (a face counts when it is less steep than 45 degrees).
+  Against the same report, of 57 rooms 43 are within 1 SF and 12 within 1 in 100; two differ
+  (Café Kitchen 433 for 440 SF, Green Roof 5,177 for 5,693 SF).
 - Spaces are the heating and cooling twins of rooms and take their size from their own shape.
 - A placed group names its type in its list of cells. Its type holds the name and the type
   mark. Groups that belong to a view group only drawings and are not listed. A copy in a row
@@ -657,13 +675,22 @@ tables the original last showed, kept in the same file; checked by the test
 - A varied twin of a family type has no name or values of its own and names the type that
   does. This is how planting (117), parking (18 of type P90) and solar panels (29 of 582 SF
   in all per bay, 2,286 SF in total) list as in the original.
-- A curtain panel's width and height are its own, not those of the box around it. All panels
-  together come to 535 where the original's table last showed 528.
+- A curtain panel's width and height are its own, not those of the box around it. Panels and
+  mullions carry no design alternative of their own: they leave with the wall that holds
+  them. With that the panels count as in the original's own exchange-file export of this
+  file: 250 glazed, 114 solar, 63 solar wall edges, 31 solid, 4 thresholds. The 41 panels
+  that are walls are listed there under their wall's or frame's name (18 and 23); BIMCraft
+  lists them under one name.
+- Against the same export: 133 doors, 116 windows and 20 roofs, the same in BIMCraft once
+  what was taken down in a later phase (5 roofs, 18 windows) and the bare openings (9 of
+  door types, 38 of a window type) are set aside.
 - A door's "from" room is estimated: the one on the side away from the way it faces,
   swapped where the file says so. Entourage without a size stands as a box of 18 x 12 inches
   with its own height (estimated).
-- Not agreeing: "WV_Sheet List" gives 67 sheets where the original's table last showed 48;
-  its parking table also lists 43 spaces in a group "Project" of which the file holds none.
+- "WV_Sheet List" gives 67 sheets, and so does a new sheet list made in the original
+  (release 2027.4) from the same file; the table of 48 kept in the file was older than its
+  sheets. Not agreeing: the kept parking table lists 43 spaces in a group "Project" of which
+  the file holds none.
 
 ### Name, icon and project files (turn 23)
 
@@ -931,8 +958,8 @@ its points.
   no way to files, programs or the network; they work on the project through the same calls
   as JavaScript.
 - DGN files: version 7 is read and written (30,480 steps to the foot in metric files, 12,000
-  in customary ones); version 8 is turned down with a plain message. DWFx files are written
-  as packages of pages and read back as lines and words; the older DWF kind is turned down.
+  in customary ones); version 8 is read but not written. DWFx files are written as packages
+  of pages and read back as lines and words; the flat pages of the older DWF kind are read.
 
 - Cloud and shared folders (in place of the original's online service, which is not used):
   the folders of cloud drives are looked for where their programs put them (OneDrive: the
@@ -983,6 +1010,99 @@ its points.
   themselves, with the floor's number as what they are attached to. Those on a work plane
   keep their place measured in that plane instead, and are not written yet.
 
+## Other programs' files read with own code (older DWF, DGN version 8, SketchUp)
+
+Worked out by looking at files, not from any published layout. The DWF and DGN files were
+written by the original (release 2027.4) from its own sample projects and its default
+template; the SketchUp files are the public test files of SketchUp's own test collection
+(MIT licence). None of these files is part of BIMCraft.
+
+- Older DWF: twelve letters "(DWF V06.00)" and then a packed folder. Its list (manifest)
+  names the pages; a flat page has a drawing stream and a description with the paper size
+  (mm or in) and sixteen numbers that carry stream steps to paper units. The stream is a
+  row of commands: words in round brackets, byte groups in curly brackets with their
+  length, and single letters followed by numbers. Every point is told as the step from the
+  point before, across commands. Read: lines, polylines and outlines of filled areas,
+  circles, arcs, ellipses, words with their height and turn (65,536 steps to the full
+  turn), the clip window of a view, squeezed parts (zlib). Passed over: pictures,
+  triangles, shaded areas, marks. Things drawn in white and hidden things are left out. 3D
+  pages (another stream kind) are refused with a plain message. Checked on a 17-sheet file:
+  every page's drawing lies exactly on its paper (1066.8 × 762 mm).
+- DGN version 8: a compound file (the same container the original's project files use).
+  Each model has a head stream and streams of drawn elements in parts of 1,000, each part a
+  16-byte head and a zlib stream. An element: four empty bytes, then its kind, marks, size
+  and where its attachments start (both counted in two-byte words), level, number, time,
+  style, weight, colour, a box of six whole numbers, then its own data from byte 104. Kinds
+  read: 3 line, 4 line string, 6 shape, 11 curve as its points, 15 ellipse, 16 arc (start,
+  sweep, two radii, a four-number turn, centre), 17 words (one-byte or two-byte letters,
+  height, turn, origin at the top left), 35 placed symbol (a 3×3 matrix and an origin; the
+  symbol's name stands in an attachment, its parts in the shared stream under a kind-34
+  head). Lengths: the head stream says how many steps make a unit; the original writes
+  304,800 steps to the foot. Not read: solids and meshes (the original's own 3D export
+  holds none), dimensions as such, references to other files. Checked by eye on an exported
+  plan (17,791 lines, 117 words): grids, ducts, tags and words in their places; turned
+  words agree with the same sheet's DWF.
+- SketchUp (2021 and later): after the words "SketchUp Model", the version and "VFF", a
+  packed folder (sizes kept in the long form). `model.dat` is a tree of parts, each a
+  two-byte kind, a four-byte length and its data. Kinds are round numbers: 1500 entity
+  (1502 its number), 2000 drawn thing (2001 material, 2003 marks: 1 hidden, 8 and 16
+  softened or smoothed edge), 2500 vertex (2501 three reals, inches), 3000 edge (3001 and
+  3002 its two vertices), 3500 face (3501 plane, 3502 loops), 4500 loop, 4000 edge use
+  (4001 edge, 4002 whether it runs backwards), 5000 the things of a model or part (5001
+  vertices, 5002 edges, 5003 faces), 5500 a part's definition (5502 name), 6500 a placing
+  (6502 thirteen reals: three rows that turn and stretch, a shift, one divisor; 6503 the
+  number of the placed part's things), 7500 group, 8000 picture, 13000 material (13004
+  name). Each material's colour stands in a small text file in the folder `materials`. The
+  first loop of a face is its outline, further loops are holes. Checked on seven sample
+  files against the preview pictures they carry (a figure, a sliding door with glass, a
+  picture standing upright).
+- SketchUp before 2021 keeps everything as one stream of objects without lengths, each
+  class with a layout per version: not read. NWC: no sample could be made (the original's
+  exporter for it is a separate add-in that is not installed) and none was studied.
+
+## Values measured in the running original (release 2027.4)
+
+Read from the original's own settings windows, opened on a copy of its metric starting
+project (and from what it wrote for a copy of its Architectural sample). Nothing was saved
+with it. Each value is also in `mechanics.json` with its source.
+
+- Snaps: every object snap is ticked to start with (endpoints, midpoints, nearest, work
+  plane grid, quadrants, intersections, centers, perpendicular, tangents, points; remote
+  objects, point clouds, coordination models). Length steps 1000 ; 100 ; 20 ; 5 and angle
+  steps 90 ; 45 ; 15 ; 5 ; 1. The step in use is the largest that takes up less than 2 mm on
+  the screen. BIMCraft now follows that rule; it has four of the object snaps.
+- Temporary dimensions measure walls from their centerlines, doors and windows from their
+  centerlines. BIMCraft now starts with centres.
+- Detail level by scale: Coarse 1:5000 to 1:50, Medium 1:25 to 1:10, Fine 1:5 to 1:1.
+  BIMCraft put 1:50 and 1:10 one level too fine before; corrected.
+- Line weights: sixteen, 0.10 to 10.00 mm, the same in the annotation and the perspective
+  table and the same as BIMCraft's. The model table gives each weight a width for each of
+  six scales (1:10 to 1:500; weight 1 is 0.18 mm down to 0.10 mm); BIMCraft uses one width
+  for each weight at every scale.
+- Halftone: brightness 50, the same.
+- Site: contours every 5000 mm through 0 with further ones every 1000 mm; the cut ground is
+  filled down to -3000 mm with the material Earth; angles as degrees from north or south in
+  degrees, minutes and seconds. BIMCraft now draws a contour every 1000 mm and every fifth
+  heavier, which gives the same picture.
+- Rebar cover: one setting, "Rebar Cover 1", 25.0 mm. BIMCraft now starts with it (and
+  keeps one of its own for foundations).
+- Phase filters of a starting project: Show All, Show Complete, Show Demolition, Show New +
+  Existing, Show Only Current Phase. BIMCraft's "Add the usual phase filters" now adds these.
+- Areas and volumes: both are worked out; rooms are measured at the wall finish.
+- Sun: a lighting sun at azimuth 135 and altitude 35 degrees relative to the view. BIMCraft
+  places its sun by place, day and hour instead.
+- Load cases: DL1, LL1, WIND1, SNOW1, LR1, ACC1, TEMP1, SEIS1 (numbers 1 to 8, each with its
+  kind of load). BIMCraft keeps its own five cases, which its load combinations name.
+- Structural symbols are cut back 2.5 mm at braces, 1.5 mm at columns, 2.5 mm at beams and
+  trusses. Hidden lines of ducts, pipes and wiring are drawn thin with gaps of 1.6 mm.
+- Project units of the metric starting project: lengths in mm without decimals, areas in m2,
+  angles with two decimals, digits grouped as 123,456,789.00.
+- Not measured: the tables inside the Mechanical and Electrical Settings windows (duct,
+  pipe, wiring and voltage pages), the contents of the line style, line pattern, fill
+  pattern and object style lists beyond their first rows, the imperial starting project,
+  and how near the pointer must be for an object snap to take hold. The values BIMCraft
+  uses for those stay marked as estimated.
+
 ## Where this rebuild differs
 
 - The original has no version for macOS. On a Mac this program puts its menus in the system's
@@ -1000,5 +1120,21 @@ its points.
   are not written into such a copy: the original keeps the worked-out shape of everything
   that depends on them and only works it out again itself, so a copy changed from outside
   would disagree with itself.
-- Every type of a family read from a family file shows the one shape the file was saved
-  with; the rules that reshape it for each size are not followed.
+- A family file keeps the shape of one size. BIMCraft's own rule for the other sizes (not
+  the original's, which follows the family's rules): the type whose Width, Depth, Length,
+  Height or Diameter fit the sides of the saved shape's box within 1% or 1 mm tells which
+  size runs along which side; every other type shows the shape stretched by its size over
+  that one, each way kept between 0.02 and 50. Where no type fits, every type shows the
+  saved shape. Of the seven sample families with more than one type, two stretch.
+- A material's picture: its record holds the appearance as a flat list of named values; a
+  picture has its own run of them with a name for what it is used for (colour pictures are
+  named with "albedo", "diffuse" or "color"; relief ones with "bump", "norm", "rough"), the
+  real width and height one copy of the picture covers (with their unit), and the file as
+  the same name in three sizes, "1/Mats/x.jpg|2/Mats/x.jpg|3/Mats/x.jpg". The pictures
+  themselves are not in the project: the original installs them once per computer under
+  Common Files, Autodesk Shared, Materials, Textures, in folders 1, 2 and 3 (small to
+  large). 100 of the 300 materials of the sample project name a colour picture.
+- BIMCraft's Realistic style (number 4 of its own; the original's 5, 6 and 8 come in as it)
+  lays the picture on each face in real size: across along the face, up along the face's
+  own upward direction, repeated, and lit like the shaded style. Only names inside the
+  picture folders are followed: no whole paths, drive letters or steps upward.

@@ -537,7 +537,8 @@ pub struct View {
     pub scale: f64,
     /// 0 coarse, 1 medium, 2 fine.
     pub detail: u8,
-    /// 0 wireframe, 1 hidden line, 2 shaded, 3 consistent colours.
+    /// 0 wireframe, 1 hidden line, 2 shaded, 3 consistent colours, 4 realistic (shaded, with
+    /// the pictures of materials on their surfaces).
     pub style: u8,
     pub hidden_kinds: BTreeSet<Kind>,
     pub hidden_elems: BTreeSet<Id>,
@@ -1026,6 +1027,9 @@ pub struct Doc {
     pub patterns: BTreeMap<String, crate::pattern::Pattern>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mat_looks: BTreeMap<String, crate::pattern::MatLook>,
+    /// The pictures materials show on their surfaces in the realistic style.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mat_pics: BTreeMap<String, crate::pattern::MatPic>,
     /// settings kept as tables, filters, findings, links ... (see `kit.rs`)
     #[serde(default)]
     pub kit: crate::kit::DocKit,
@@ -1394,7 +1398,7 @@ impl Doc {
     pub fn new(units: UnitSys) -> Doc {
         let mut d = Doc {
             kit: Default::default(),
-            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], paints: BTreeMap::new(), patterns: BTreeMap::new(), mat_looks: BTreeMap::new(), layers: vec![],
+            next_id: 1, units, levels: vec![], grids: vec![], elems: vec![], types: default_types(), views: vec![], phases: vec![], phase_filters: vec![], area_step: 0.0, areas: vec![], groups: vec![], paints: BTreeMap::new(), patterns: BTreeMap::new(), mat_looks: BTreeMap::new(), mat_pics: BTreeMap::new(), layers: vec![],
             info: ProjectInfo { name: "Project Name".into(), number: "0001".into(), client: "Owner".into(), address: "Enter address here".into(), author: "Author".into(), status: "Project Status".into(), issue_date: "Issue Date".into() },
             from_file: Default::default(),
             snaps: Snaps::for_units(units),

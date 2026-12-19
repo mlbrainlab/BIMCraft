@@ -2,8 +2,9 @@
 //! out from the bytes of sample files; the original's own code was not used.
 //!
 //! What is written, and how:
-//! - Only words change (names, numbers of sheets and rooms, marks, comments, details of the
-//!   project). Everything else in the copy is carried over byte for byte.
+//! - Words change (names, numbers of sheets and rooms, marks, comments, details of the
+//!   project), notes and views in a few ways, and placed things that stand by themselves can
+//!   be moved, taken away or added as copies. Everything else is carried over byte for byte.
 //! - An element's record keeps its check value (Adler-32 of its data) and its length before
 //!   and after the data. Records stand in packed blocks; each block has a frame with the
 //!   number of records, the packed size and the size of the data.
@@ -164,6 +165,11 @@ pub enum Place {
     /// a placed thing moved and turned about the upright: x, y and direction before and
     /// after, and the number of the floor it stands on and stays on (-1: it stands by itself)
     Moved([f64; 3], [f64; 3], i64),
+    /// a placed thing taken away
+    Gone,
+    /// a new thing that is a copy of the placed thing with this number: x, y and direction of
+    /// the one in the file and of the copy, and the floor as for a moved thing
+    Copied([f64; 3], [f64; 3], i64),
 }
 
 /// Things that stand on a floor can move in the copy as long as they stay on that floor: a
@@ -248,6 +254,8 @@ fn change_record(layout: &Layout, class: u16, data: &[u8], c: &Change) -> Result
         Some(Place::Fineness(n)) => return rvt_place::view_fineness(layout, &record, *n),
         Some(Place::Style(n)) => return rvt_place::view_style(layout, &record, *n),
         Some(Place::Moved(from, to, on)) => return rvt_place::thing_moved(layout, &record, *from, *to, *on),
+        // (these change which records there are: the partition's own pass makes them)
+        Some(Place::Gone | Place::Copied(..)) => return Err("the element was not found in the file"),
         _ => {}
     }
     if !writable(&c.to) {
@@ -391,6 +399,12 @@ fn change_place(layout: &Layout, class: u16, data: &[u8], c: &Change, place: &Pl
 /// The words that changed between the project as the file gives it and as it is now, and plain
 /// lines on changes that cannot be written into the file.
 pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Change>, Vec<String>) {
+    find_changes_with(file, now, details, &|_| true)
+}
+
+/// The same; `free` says of an element of the file whether it stands by itself (a thing
+/// placed anew is written as a copy of one like it, and one that stands by itself is best).
+pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free: &dyn Fn(i64) -> bool) -> (Vec<Change>, Vec<String>) {
     let mut out: Vec<Change> = vec![];
     // changes of notes, places and drawings
     let mut other: Vec<Change> = vec![];
@@ -490,7 +504,7 @@ pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Ch
                     other.push(put(*id, Place::Fineness(b.detail.min(2) as i32 + 1), "", "", format!("detail level {name} of {what} \"{}\"", b.name)));
                 }
                 if a.style != b.style {
-                    let (number, name) = [(1, "wireframe"), (2, "hidden line"), (SHADED, "shaded"), (7, "consistent colours")][b.style.min(3) as usize];
+                    let (number, name) = [(1, "wireframe"), (2, "hidden line"), (SHADED, "shaded"), (7, "consistent colours"), (6, "realistic")][b.style.min(4) as usize];
                     other.push(put(*id, Place::Style(number), "", "", format!("display style {name} of {what} \"{}\"", b.name)));
                 }
             }
@@ -533,13 +547,33 @@ pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Ch
         m
     };
     let (was, is) = (own(file), own(now));
+    // (one placed thing, not a note: its records can be taken out of the copy or copied in it)
+    let placed = |a: &[Element]| a.len() == 1 && a[0].pts.len() == 1 && a[0].kind != Kind::Text;
+    let words = |x: &Element, y: &Element| (x.mark != y.mark || x.comments != y.comments || x.text != y.text) as usize;
     for (id, a) in &was {
         let Some(b) = is.get(id) else {
-            lose("elements taken away", 1);
+            if placed(a) {
+                let mark = if a[0].mark.is_empty() { String::new() } else { format!(" {}", a[0].mark) };
+                other.push(put(*id, Place::Gone, "", "", format!("{}{mark} taken away ({})", a[0].kind.label().to_lowercase(), a[0].ty)));
+            } else {
+                lose("elements taken away", 1);
+            }
             continue;
         };
         // (a copy made here keeps the number of what it was copied from: it counts as new)
-        lose("new elements", b.len().saturating_sub(a.len()));
+        for y in b.iter().skip(a.len()) {
+            let x = &a[0];
+            let mut back = y.clone();
+            back.pts = x.pts.clone();
+            back.rot = x.rot;
+            if placed(a) && y.pts.len() == 1 && shape_of(file, x) == shape_of(now, &back) {
+                let (p, q) = (x.pts[0], y.pts[0]);
+                other.push(put(*id, Place::Copied([p.x, p.y, x.rot], [q.x, q.y, y.rot], -1), "", "", format!("new {} ({}), a copy of one in the file", x.kind.label().to_lowercase(), y.ty)));
+                lose("marks, comments and other words of new copies", words(x, y));
+            } else {
+                lose("new elements", 1);
+            }
+        }
         let same = b.len() >= a.len() && a.iter().zip(b).all(|(x, y)| shape_of(file, x) == shape_of(now, y));
         if !same && a.len() == 1 && !b.is_empty() && a[0].pts.len() == 1 && b[0].pts.len() == 1 {
             // only moved (and turned): that can be written
@@ -609,9 +643,30 @@ pub fn find_changes(file: &Doc, now: &Doc, details: &[(i64, String)]) -> (Vec<Ch
         }
         m
     };
+    // a thing placed here anew is written as a copy of one in the file that has the same type,
+    // size and level
+    let bare = |d: &Doc, e: &Element| {
+        let mut b = e.clone();
+        b.pts.clear();
+        b.rot = 0.0;
+        shape_of(d, &b)
+    };
+    let like: Vec<_> = was.iter().filter(|(_, a)| placed(a)).map(|(id, a)| (bare(file, &a[0]), *id, &a[0])).collect();
     let (was, is) = (loose(file), loose(now));
+    let mut anew = 0;
+    for y in now.elems.iter().filter(|e| number(now, e) == 0 && !e.linked && !e.pinned && e.pts.len() == 1 && e.kind != Kind::Text) {
+        if like.is_empty() || was.contains_key(&(y.kind, y.text.clone(), y.pts.iter().map(|p| spot(*p)).collect::<Vec<_>>())) {
+            continue;
+        }
+        let shape = bare(now, y);
+        let Some((_, id, x)) = like.iter().find(|l| l.0 == shape && free(l.1)).or_else(|| like.iter().find(|l| l.0 == shape)) else { continue };
+        let (p, q) = (x.pts[0], y.pts[0]);
+        other.push(put(*id, Place::Copied([p.x, p.y, x.rot], [q.x, q.y, y.rot], -1), "", "", format!("new {} ({}), written as a copy of one in the file", x.kind.label().to_lowercase(), y.ty)));
+        lose("marks, comments and other words of new copies", words(x, y));
+        anew += 1;
+    }
     let more = |a: &HashMap<_, i64>, b: &HashMap<_, i64>| -> usize { a.iter().map(|(k, n)| (n - b.get(k).copied().unwrap_or(0)).max(0) as usize).sum() };
-    lose("new or changed elements, notes and lines", more(&is, &was));
+    lose("new or changed elements, notes and lines", more(&is, &was).saturating_sub(anew));
     lose("notes and lines taken away or changed", more(&was, &is));
 
     // the original keeps names apart: two levels, sheets or views must not end up the same
@@ -658,7 +713,8 @@ pub fn save_copy(source: &std::path::Path, now: &Doc, to: &std::path::Path) -> R
     let (file, _) = crate::orig::to_doc_with(&f, &now.info.name, &extras);
     let mut file = file;
     file.info.name = now.from_file.name.clone();
-    let (mut changes, mut lost) = find_changes(&file, now, &extras.sheets.project);
+    let stands: std::collections::HashSet<i64> = extras.parts.instance_ids.iter().copied().zip(extras.parts.instances.iter().map(|i| i.host_id)).filter(|x| x.1 <= 0).map(|x| x.0).collect();
+    let (mut changes, mut lost) = find_changes_with(&file, now, &extras.sheets.project, &|id| stands.contains(&id));
     // (what carries something else must not move without it)
     let carries: std::collections::HashSet<i64> = extras.parts.instances.iter().map(|i| i.host_id).collect();
     let before = changes.len();
@@ -673,7 +729,7 @@ pub fn save_copy(source: &std::path::Path, now: &Doc, to: &std::path::Path) -> R
     drop(extras);
     let bytes = std::fs::read(source).map_err(|e| format!("Could not read the file: {e}"))?;
     let (copy, done) = changed_copy(&bytes, &changes)?;
-    check_copy(&bytes, &copy, &changes).map_err(|e| format!("The copy was not saved, because {e}."))?;
+    check_made(&bytes, &copy, &changes, Some(&done)).map_err(|e| format!("The copy was not saved, because {e}."))?;
     // (written under another name first, so that a half-written file never carries the name)
     let part = to.with_extension("part");
     std::fs::write(&part, &copy).and_then(|_| std::fs::rename(&part, to)).map_err(|e| format!("Could not save: {e}"))?;
@@ -703,7 +759,10 @@ pub fn save_copy(source: &std::path::Path, now: &Doc, to: &std::path::Path) -> R
         }
         lines.extend(lost.iter().map(|l| format!("   {l}")));
     }
-    lines.push("This way of saving is new and could not be tried in the original program here: open the copy there and look it over before you rely on it. The original may say that the file was last saved by another program. The file you opened was not touched.".to_string());
+    if changes.iter().zip(&done).any(|(c, d)| d.is_ok() && matches!(c.places.first(), Some(Place::Copied(..)))) {
+        lines.push("New things carry the mark and other words of the thing they were copied from, and no tags.".to_string());
+    }
+    lines.push("Copies made this way of a sample project opened in the original program (release 2027) without complaint, but what it shows of the changes in each view was not compared: open the copy there and look it over before you rely on it. The file you opened was not touched.".to_string());
     Ok(lines)
 }
 
@@ -770,8 +829,12 @@ fn into_blocks(partition: &[u8], records: &[Vec<u8>], fixed: usize) -> Vec<u8> {
 
 /// A gzip block as these files keep them.
 fn pack(data: &[u8]) -> Vec<u8> {
+    pack_at(data, 6)
+}
+
+fn pack_at(data: &[u8], level: u32) -> Vec<u8> {
     let out = vec![0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0x0B];
-    let mut enc = flate2::write::DeflateEncoder::new(out, flate2::Compression::new(6));
+    let mut enc = flate2::write::DeflateEncoder::new(out, flate2::Compression::new(level));
     let _ = enc.write_all(data);
     let mut out = enc.finish().unwrap_or_default();
     let mut crc = flate2::Crc::new();
@@ -781,9 +844,412 @@ fn pack(data: &[u8]) -> Vec<u8> {
     out
 }
 
+// ---------------------------------------------------------------------------------------------
+// Things taken away and new copies
+// ---------------------------------------------------------------------------------------------
+//
+// A placed thing has three records in its partition (a header, the thing itself, and how it is
+// drawn), a row in the element table, and its number in the list of its category. Taking it
+// away removes all five; a copy gets all five anew under the next free number, which the end
+// of the element table keeps. A thing is only taken away when nothing else in the model's own
+// data names its number.
+
+/// What is found out about the wanted changes before anything is changed, by going through
+/// the model's own elements once.
+#[derive(Default)]
+struct Plan {
+    /// moved and copied things: the box around them before and after
+    boxes: HashMap<usize, ([f64; 6], [f64; 6])>,
+    /// their headers, to see that the box stands in them
+    headers: HashMap<usize, Vec<u8>>,
+    /// which records of a thing were found: 1 the thing, 2 how it is drawn, 4 its header
+    seen: HashMap<usize, u8>,
+    /// changes that cannot be made, and why
+    refused: HashMap<usize, &'static str>,
+    /// the numbers the copies get
+    new_ids: HashMap<usize, i64>,
+    /// things to take away that something else in the file names
+    named: std::collections::HashSet<i64>,
+    /// true when some of the file could not be looked through
+    unread: bool,
+}
+
+/// Numbers of elements to look for anywhere in the data.
+struct Watch {
+    ids: std::collections::HashSet<u64>,
+    low: Vec<bool>,
+}
+
+impl Watch {
+    fn new(ids: impl Iterator<Item = i64>) -> Watch {
+        let ids: std::collections::HashSet<u64> = ids.map(|i| i as u64).collect();
+        let mut low = vec![false; 1 << 16];
+        for i in &ids {
+            low[(*i & 0xFFFF) as usize] = true;
+        }
+        Watch { ids, low }
+    }
+
+    /// Calls `found` for every watched number that stands in the data, at any place.
+    fn scan(&self, data: &[u8], mut found: impl FnMut(i64)) {
+        if self.ids.is_empty() || data.len() < 8 {
+            return;
+        }
+        for o in 0..=data.len() - 8 {
+            if self.low[data[o] as usize | (data[o + 1] as usize) << 8] {
+                let v = u64le(data, o).unwrap_or(0);
+                if self.ids.contains(&v) {
+                    found(v as i64);
+                }
+            }
+        }
+    }
+}
+
+const ODD_NUMBER: &str = "its own number is kept in a way BIMCraft does not know";
+
+fn structural(c: &Change) -> Option<([[f64; 3]; 2], i64, u8)> {
+    match c.places.first() {
+        Some(Place::Moved(f, t, on)) => Some(([*f, *t], *on, 0)),
+        Some(Place::Copied(f, t, on)) => Some(([*f, *t], *on, 1)),
+        Some(Place::Gone) => Some(([[0.0; 3]; 2], -1, 2)),
+        _ => None,
+    }
+}
+
+/// Goes through a partition's own elements for what the plan needs to know.
+fn look_ahead(layout: &Layout, header: u16, content: &[u8], changes: &[Change], watch: &Watch, plan: &mut Plan) -> Option<()> {
+    let (blocks, _) = first_run(content)?;
+    let kind_of = |k: usize| u32le(content, blocks[k].0 + 2).unwrap_or(0);
+    let unpack = |k: usize| gzip_blocks(&content[blocks[k].0 + FRAME..blocks[k].1], 1 << 30).pop().filter(|b| b.verified);
+    let mut next = 0;
+    while next < blocks.len() {
+        let kind = kind_of(next);
+        let b = unpack(next);
+        next += 1;
+        let Some(mut b) = b else {
+            plan.unread = true;
+            continue;
+        };
+        if kind == 6 {
+            // (a large element goes on over the blocks that follow)
+            while next < blocks.len() && matches!(kind_of(next), 5 | 7) {
+                let last = kind_of(next) == 5;
+                match unpack(next) {
+                    Some(more) => b.data.extend(more.data),
+                    None => plan.unread = true,
+                }
+                next += 1;
+                if last {
+                    break;
+                }
+            }
+        } else if kind != 4 {
+            watch.scan(&b.data, |w| drop(plan.named.insert(w)));
+            continue;
+        }
+        let mut o = 0;
+        while o < b.data.len() {
+            let Frame::Whole { id, start, end, header: head } = frame(&b.data, o, header, layout.limit) else {
+                watch.scan(&b.data[o..], |w| drop(plan.named.insert(w)));
+                break;
+            };
+            let data = &b.data[start..end];
+            let mut own = 0;
+            watch.scan(data, |w| {
+                if w == id {
+                    own += 1;
+                } else {
+                    plan.named.insert(w);
+                }
+            });
+            for (i, c) in changes.iter().enumerate().filter(|(_, c)| c.id == id && end - start >= 2) {
+                let Some((by, on, kind)) = structural(c) else { continue };
+                let class = u16le(data, 0).unwrap_or(0);
+                let bit = if head { 4 } else if rvt_place::is_drawn(layout, class) { 2 } else { 1 };
+                let seen = plan.seen.entry(i).or_insert(0);
+                let twice = *seen & bit != 0;
+                *seen |= bit;
+                if twice && kind != 0 {
+                    plan.refused.insert(i, "it stands in the file more than once");
+                }
+                if head {
+                    if kind == 1 && own != 1 {
+                        plan.refused.insert(i, ODD_NUMBER);
+                    }
+                    if kind != 2 {
+                        plan.headers.insert(i, data.to_vec());
+                    }
+                    continue;
+                }
+                let r = Record { id, class, data, header: false };
+                match rvt_place::thing_moved(layout, &r, by[0], by[1], on) {
+                    Err(why) => drop(plan.refused.insert(i, why)),
+                    Ok(new) => {
+                        let wanted = match bit {
+                            2 if data.len() <= 2 => 0,
+                            2 => 2,
+                            _ => 1,
+                        };
+                        if kind == 1 && own != wanted {
+                            plan.refused.insert(i, ODD_NUMBER);
+                        }
+                        if bit == 2 {
+                            let moved = Record { id, class, data: &new, header: false };
+                            if let (Some(was), Some(now)) = (rvt_place::drawn_box(layout, &r), rvt_place::drawn_box(layout, &moved)) {
+                                plan.boxes.insert(i, (was, now));
+                            }
+                        }
+                    }
+                }
+            }
+            o = end + 4;
+        }
+    }
+    Some(())
+}
+
+/// Decides which of the changes that move, add or take away things can be made, and gives
+/// the copies their numbers.
+fn settle(plan: &mut Plan, changes: &[Change], streams: &[Stream], shared: Option<&Shared>, watch: &Watch) {
+    for s in streams.iter().filter(|s| s.name.starts_with("Global/") && s.name != TABLE && s.name != LISTS) {
+        if watch.ids.is_empty() {
+            break;
+        }
+        let blocks = stream_blocks(&s.data, 1 << 30);
+        plan.unread |= blocks.is_empty() || blocks.iter().any(|b| !b.verified);
+        for b in &blocks {
+            watch.scan(&b.data, |w| drop(plan.named.insert(w)));
+        }
+    }
+    let mut next = shared.map(|s| s.next()).unwrap_or(0);
+    for (i, c) in changes.iter().enumerate() {
+        let Some((_, _, kind)) = structural(c) else { continue };
+        let seen = plan.seen.get(&i).copied().unwrap_or(0);
+        if plan.refused.contains_key(&i) || seen == 0 {
+            continue;
+        }
+        let no_box = matches!((plan.boxes.get(&i), plan.headers.get(&i)), (Some((was, now)), Some(h)) if rvt_place::header_box(h, was, now).is_none());
+        let why = if kind == 0 && seen & 3 != 3 {
+            Some("only a part of it could be moved")
+        } else if kind != 0 && seen != 7 {
+            Some("it is kept in a way BIMCraft cannot copy or take away yet")
+        } else if no_box {
+            Some("the box around it is kept in a way BIMCraft does not know")
+        } else if kind != 0 && !shared.is_some_and(|s| s.knows(c.id)) {
+            Some("this file lists its elements in a way BIMCraft cannot change yet")
+        } else if kind == 2 && plan.unread {
+            Some("part of the file could not be read, so it is not known what else refers to it")
+        } else if kind == 2 && plan.named.contains(&c.id) {
+            Some("other things in the file refer to it")
+        } else {
+            None
+        };
+        match why {
+            Some(why) => drop(plan.refused.insert(i, why)),
+            None if kind == 1 => {
+                next += 1;
+                plan.new_ids.insert(i, next);
+            }
+            None => {}
+        }
+    }
+}
+
+/// A record of a copy: the data of the one in the file with the copy's own number in it,
+/// standing at the copy's place. `bit`: 1 the thing, 2 how it is drawn, 4 its header.
+fn copy_of(layout: &Layout, ids: (i64, i64), old: &[u8], bit: u8, by: [[f64; 3]; 2], on: i64, boxes: Option<&([f64; 6], [f64; 6])>) -> Result<Vec<u8>, &'static str> {
+    let (id, new) = ids;
+    if bit == 4 {
+        let d = rvt_place::with_number(old, id, new, 1).ok_or(ODD_NUMBER)?;
+        return match boxes {
+            Some((was, now)) => rvt_place::header_box(&d, was, now).ok_or(ODD_NUMBER),
+            None => Ok(d),
+        };
+    }
+    let times = match bit {
+        2 if old.len() <= 2 => 0,
+        2 => 2,
+        _ => 1,
+    };
+    let d = rvt_place::with_number(old, id, new, times).ok_or(ODD_NUMBER)?;
+    let class = u16le(&d, 0).unwrap_or(0);
+    let r = Record { id: new, class, data: &d, header: false };
+    if bit == 1 && layout.graph(&r).0.first().and_then(|o| o.int("m_id")) != Some(new) {
+        return Err(ODD_NUMBER);
+    }
+    rvt_place::thing_moved(layout, &r, by[0], by[1], on)
+}
+
+const TABLE: &str = "Global/ElemTable";
+const LISTS: &str = "Global/Latest";
+/// A row of the element table: a number that is the element's own unless it came into the
+/// model as a copy, three numbers of saves (made, seen, changed), the element's number (the
+/// rows stand in its order), one more number, and four empty bytes.
+const ROW: usize = 40;
+/// Where the element's number stands in its row.
+const ROW_ID: usize = 20;
+/// What follows the rows; the last number handed out stands 12 bytes into it.
+const TABLE_TAIL: usize = 24;
+
+/// The two shared parts of the file that list its elements: the element table with a row for
+/// each, and the lists of elements by category.
+struct Shared {
+    table_head: Vec<u8>,
+    table: Vec<u8>,
+    rows: usize,
+    /// the row of each element, and how many rows it has (a few elements have two)
+    index: HashMap<i64, (usize, usize)>,
+    lists_head: Vec<u8>,
+    lists: Vec<u8>,
+}
+
+impl Shared {
+    fn read(streams: &[Stream]) -> Option<Shared> {
+        // eight bytes, then one packed block that ends the stream
+        let part = |name: &str| -> Option<(Vec<u8>, Vec<u8>)> {
+            let s = streams.iter().find(|s| s.name == name)?;
+            let content = from_pages(&s.data)?;
+            let mut blocks = stream_blocks(&s.data, 1 << 30);
+            if blocks.len() != 1 {
+                return None;
+            }
+            let b = blocks.remove(0);
+            let n = content.len();
+            let fits = n > 26 && content[8..11] == [0x1F, 0x8B, 0x08] && b.verified && b.offset == 8 && u32le(&content, n - 4) == Some(b.data.len() as u32) && into_pages(&content) == s.data;
+            fits.then(|| (content[..8].to_vec(), b.data))
+        };
+        let (table_head, table) = part(TABLE)?;
+        let (lists_head, lists) = part(LISTS)?;
+        let rows = u32le(&table, 2)? as usize;
+        if rows == 0 || table.len() != 6 + rows * ROW + TABLE_TAIL {
+            return None;
+        }
+        let mut s = Shared { table_head, table, rows, index: HashMap::new(), lists_head, lists };
+        for k in 0..rows {
+            s.index.entry(s.id(k)).or_insert((k, 0)).1 += 1;
+        }
+        // (the rows stand in the order of the elements' numbers, and no number is above the
+        // last one handed out)
+        let first = |k: usize| u64le(&s.table, 6 + k * ROW).unwrap_or(0) as i64;
+        let fits = (1..rows).all(|k| s.id(k - 1) < s.id(k)) && s.id(rows - 1) <= s.next() && (0..rows).all(|k| first(k) <= s.next());
+        fits.then_some(s)
+    }
+
+    fn id(&self, row: usize) -> i64 {
+        u64le(&self.table, 6 + row * ROW + ROW_ID).unwrap_or(0) as i64
+    }
+
+    /// The last number handed out to an element.
+    fn next(&self) -> i64 {
+        u64le(&self.table, 6 + self.rows * ROW + 12).unwrap_or(0) as i64
+    }
+
+    fn row(&self, id: i64) -> Option<usize> {
+        self.index.get(&id).filter(|r| r.1 == 1).map(|r| r.0)
+    }
+
+    /// True when the element has its row and, if a list by category names it, stands in it
+    /// in the way BIMCraft knows.
+    fn knows(&self, id: i64) -> bool {
+        self.row(id).is_some() && listed(&self.lists, id).is_some()
+    }
+
+    /// Both parts as the file stores them, without the elements taken away and with the
+    /// copies (the number copied from, the copy's number).
+    fn changed(&self, gone: &[i64], copies: &[(i64, i64)]) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+        let mut table = self.table[..6].to_vec();
+        let mut n = 0u32;
+        for k in (0..self.rows).filter(|k| !gone.contains(&self.id(*k))) {
+            table.extend_from_slice(&self.table[6 + k * ROW..6 + (k + 1) * ROW]);
+            n += 1;
+        }
+        for (from, new) in copies {
+            let k = self.row(*from)?;
+            let mut row = self.table[6 + k * ROW..6 + (k + 1) * ROW].to_vec();
+            row[..8].copy_from_slice(&new.to_le_bytes());
+            row[ROW_ID..ROW_ID + 8].copy_from_slice(&new.to_le_bytes());
+            table.extend(row);
+            n += 1;
+        }
+        table[2..6].copy_from_slice(&n.to_le_bytes());
+        let mut tail = self.table[6 + self.rows * ROW..].to_vec();
+        if let Some(most) = copies.iter().map(|c| c.1).max() {
+            tail[12..20].copy_from_slice(&most.to_le_bytes());
+        }
+        table.extend(tail);
+        let mut lists = self.lists.clone();
+        let count = |lists: &mut Vec<u8>, at: usize, by: i64| -> Option<usize> {
+            let n = u32le(lists, at)? as i64;
+            lists[at..at + 4].copy_from_slice(&((n + by) as u32).to_le_bytes());
+            Some(n as usize)
+        };
+        for id in gone {
+            let Some((at, k)) = listed(&lists, *id)? else { continue };
+            count(&mut lists, at, -1)?;
+            lists.drain(at + 4 + k * 8..at + 12 + k * 8);
+        }
+        // (a copy stands in a list when the one it was made from does)
+        for (from, new) in copies {
+            let Some((at, _)) = listed(&lists, *from)? else { continue };
+            let n = count(&mut lists, at, 1)?;
+            let k = (0..n).find(|k| u64le(&lists, at + 4 + k * 8).is_some_and(|v| v as i64 > *new)).unwrap_or(n);
+            let o = at + 4 + k * 8;
+            lists.splice(o..o, new.to_le_bytes());
+        }
+        let lists = if lists == self.lists { None } else { Some(shared_part(&self.lists_head, &lists)?) };
+        Some((shared_part(&self.table_head, &table)?, lists))
+    }
+}
+
+/// Where an element stands in the lists by category: Some(None) when no list names it (not
+/// every element stands in one), None when it is named in a way BIMCraft does not know.
+fn listed(data: &[u8], id: i64) -> Option<Option<(usize, usize)>> {
+    if find_bytes(data, &id.to_le_bytes()).is_none() {
+        return Some(None);
+    }
+    list_place(data, id).map(Some)
+}
+
+/// A shared part as the file stores it: its first bytes as they were, the data packed, all
+/// in pages. (Packed a little harder or softer when the length is one no sample showed.)
+fn shared_part(head: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    [6, 7, 5, 8, 4, 9].into_iter().map(|level| [head, &pack_at(data, level)[..]].concat()).find(|c| !unsure(c.len() % PAGE_DATA)).map(|c| into_pages(&c))
+}
+
+/// Where an element stands in the lists by category: the place of its list's count, and its
+/// place in the list. Each list is a category's (negative) number, a count, and the elements'
+/// numbers in rising order. None unless the element stands in exactly one such list and
+/// nowhere else in the data.
+fn list_place(data: &[u8], id: i64) -> Option<(usize, usize)> {
+    let key = id.to_le_bytes();
+    let hit = find_bytes(data, &key)?;
+    if find_bytes(&data[hit + 1..], &key).is_some() {
+        return None;
+    }
+    let at = |o: usize| u64le(data, o).map(|v| v as i64);
+    let mut start = hit;
+    for k in 0.. {
+        if start < 12 {
+            return None;
+        }
+        let count = u32le(data, start - 4)? as usize;
+        let category = at(start - 12)?;
+        if count > k && count <= (data.len() - start) / 8 && (-9_999_999..-1_000_000).contains(&category) && (1..count).all(|n| at(start + (n - 1) * 8) < at(start + n * 8)) {
+            return Some((start - 4, k));
+        }
+        // (the numbers rise: a list cannot begin before a number that is not smaller)
+        if start < 20 || !at(start - 8).is_some_and(|p| p > 0 && p < at(start).unwrap_or(0)) {
+            return None;
+        }
+        start -= 8;
+    }
+    None
+}
+
 /// Makes the changes in one partition's content. `done` gets a line for each change made or
 /// not made, by its place in `changes`. None when nothing in it changed.
-fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Change], done: &mut [Option<Result<(), &'static str>>], halves: &mut [u8]) -> Option<Vec<u8>> {
+fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Change], plan: &Plan, done: &mut [Option<Result<(), &'static str>>], halves: &mut [u8]) -> Option<Vec<u8>> {
     // the model's own elements come first, down to the first mark
     let (blocks, first_mark) = first_run(content)?;
     let mut new_blocks: Vec<(usize, usize, Vec<u8>)> = vec![];
@@ -821,44 +1287,97 @@ fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Cha
         }
         // the records of the block, with those to change
         let mut out: Vec<Vec<u8>> = vec![];
-        let (mut o, mut any) = (0, false);
+        let (mut o, mut any, mut read) = (0, false, 0);
+        // (the changes made in this block)
+        let mut here: Vec<usize> = vec![];
         while o < b.data.len() {
+            read += 1;
             match frame(&b.data, o, header, layout.limit) {
-                Frame::Whole { id, start, end, header: false } => {
-                    let mut data = b.data[start..end].to_vec();
-                    let mut touched = false;
+                Frame::Whole { id, start, end, header: head } => {
+                    let old = &b.data[start..end];
+                    let bit = if head {
+                        4
+                    } else if rvt_place::is_drawn(layout, u16le(old, 0).unwrap_or(0)) {
+                        2
+                    } else {
+                        1
+                    };
+                    // a record in its frame (headers carry no check value)
+                    let in_frame = |id: i64, data: &[u8]| -> Vec<u8> {
+                        let mut rec = id.to_le_bytes().to_vec();
+                        if !head {
+                            rec.extend_from_slice(&adler32(data).to_le_bytes());
+                        }
+                        rec.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                        rec.extend_from_slice(data);
+                        rec.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                        rec
+                    };
+                    let mut data = old.to_vec();
+                    let (mut touched, mut gone) = (false, false);
+                    let mut copies: Vec<Vec<u8>> = vec![];
                     for (i, c) in changes.iter().enumerate().filter(|(_, c)| c.id == id && end - start >= 2) {
-                        let r = change_record(layout, u16le(&data, 0).unwrap_or(0), &data, c);
-                        match r {
-                            Ok(new) => {
-                                data = new;
-                                touched = true;
-                                // (a move must succeed in every record: one failure stays a failure)
-                                if !(matches!(c.places.first(), Some(Place::Moved(..))) && matches!(done[i], Some(Err(_)))) {
-                                    done[i] = Some(Ok(()));
-                                }
-                                halves[i] |= if rvt_place::is_drawn(layout, u16le(&data, 0).unwrap_or(0)) { 2 } else { 1 };
+                        let place = c.places.first();
+                        if let (Some(_), Some(why)) = (structural(c), plan.refused.get(&i)) {
+                            done[i] = Some(Err(why));
+                            continue;
+                        }
+                        match place {
+                            Some(Place::Gone) => {
+                                gone = true;
+                                halves[i] |= bit;
+                                done[i].get_or_insert(Ok(()));
+                                here.push(i);
                             }
-                            // (the same element can stand in another part with other data)
-                            Err(why) => {
-                                if matches!(c.places.first(), Some(Place::Moved(..))) {
-                                    done[i] = Some(Err(why));
+                            Some(Place::Copied(from, to, on)) => {
+                                // (made from the record as the file has it, whatever else changes in it)
+                                let made = plan.new_ids.get(&i).ok_or("the element was not found in the file").and_then(|new| copy_of(layout, (id, *new), old, bit, [*from, *to], *on, plan.boxes.get(&i)).map(|d| in_frame(*new, &d)));
+                                match made {
+                                    Ok(rec) => {
+                                        copies.push(rec);
+                                        halves[i] |= bit;
+                                        done[i].get_or_insert(Ok(()));
+                                        here.push(i);
+                                    }
+                                    Err(why) => done[i] = Some(Err(why)),
                                 }
-                                done[i].get_or_insert(Err(why));
                             }
+                            Some(Place::Moved(..)) if head => {
+                                // the box around it, which its header keeps too
+                                if let Some(new) = plan.boxes.get(&i).and_then(|(was, now)| rvt_place::header_box(&data, was, now)) {
+                                    data = new;
+                                    touched = true;
+                                    halves[i] |= 4;
+                                    here.push(i);
+                                }
+                            }
+                            _ if head => {}
+                            _ => match change_record(layout, u16le(&data, 0).unwrap_or(0), &data, c) {
+                                Ok(new) => {
+                                    data = new;
+                                    touched = true;
+                                    // (a move must succeed in every record: one failure stays a failure)
+                                    if !(matches!(place, Some(Place::Moved(..))) && matches!(done[i], Some(Err(_)))) {
+                                        done[i] = Some(Ok(()));
+                                    }
+                                    halves[i] |= bit;
+                                    here.push(i);
+                                }
+                                // (the same element can stand in another part with other data)
+                                Err(why) => {
+                                    if matches!(place, Some(Place::Moved(..))) {
+                                        done[i] = Some(Err(why));
+                                    }
+                                    done[i].get_or_insert(Err(why));
+                                }
+                            },
                         }
                     }
-                    if touched {
-                        let mut rec = b.data[o..o + 8].to_vec();
-                        rec.extend_from_slice(&adler32(&data).to_le_bytes());
-                        rec.extend_from_slice(&(data.len() as u32).to_le_bytes());
-                        rec.extend_from_slice(&data);
-                        rec.extend_from_slice(&(data.len() as u32).to_le_bytes());
-                        out.push(rec);
-                        any = true;
-                    } else {
-                        out.push(b.data[o..end + 4].to_vec());
+                    any |= gone || touched || !copies.is_empty();
+                    if !gone {
+                        out.push(if touched { in_frame(id, &data) } else { b.data[o..end + 4].to_vec() });
                     }
+                    out.extend(copies);
                     o = end + 4;
                 }
                 _ => {
@@ -871,11 +1390,9 @@ fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Cha
             continue;
         }
         // (every record was understood: the frame's own count says so)
-        if out.len() != count {
-            for (i, c) in changes.iter().enumerate() {
-                if done[i] == Some(Ok(())) && gives_id(&out, c.id) {
-                    done[i] = Some(Err("the elements beside it are stored in a way BIMCraft does not know"));
-                }
+        if read != count {
+            for i in here {
+                done[i] = Some(Err("the elements beside it are stored in a way BIMCraft does not know"));
             }
             continue;
         }
@@ -900,10 +1417,6 @@ fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Cha
     out.extend_from_slice(&[0; 8]);
     out.extend_from_slice(&content[first_mark + 10 + mark + words..]);
     Some(out)
-}
-
-fn gives_id(records: &[Vec<u8>], id: i64) -> bool {
-    records.iter().any(|r| u64le(r, 0) == Some(id as u64))
 }
 
 /// How many bytes the mark and the words after it take (0 and 0 where they are empty).
@@ -1124,8 +1637,14 @@ pub fn changed_copy(bytes: &[u8], changes: &[Change]) -> Result<(Vec<u8>, Vec<Re
         let (out, done, halves) = changed_once(bytes, &some)?;
         let before = failed.len();
         for (k, i) in keep.iter().enumerate() {
-            if matches!(changes[*i].places.first(), Some(Place::Moved(..))) && halves[k] != 0 && (halves[k] != 3 || done[k].is_err()) {
-                failed.insert(*i, done[k].err().unwrap_or("only a part of it could be moved"));
+            // (a thing taken away or copied stands in three records, its header being the third)
+            let part = match changes[*i].places.first() {
+                Some(Place::Moved(..)) => halves[k] & 3 != 0 && (halves[k] & 3 != 3 || done[k].is_err()),
+                Some(Place::Gone | Place::Copied(..)) => halves[k] != 0 && (halves[k] != 7 || done[k].is_err()),
+                _ => false,
+            };
+            if part {
+                failed.insert(*i, done[k].err().unwrap_or("only a part of it could be changed"));
             }
         }
         if failed.len() == before {
@@ -1154,6 +1673,18 @@ fn changed_once(bytes: &[u8], changes: &[Change]) -> Result<Outcome, String> {
     let mut new: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut parts: Vec<&Stream> = streams.iter().filter(|s| s.name.starts_with("Partitions/")).collect();
     parts.sort_by_key(|s| partition_number(&s.name));
+    // things moved, added or taken away: what the file says of them is looked up first
+    let mut plan = Plan::default();
+    let lists = changes.iter().any(|c| matches!(structural(c), Some((_, _, 1 | 2))));
+    let shared = if lists { Shared::read(&streams) } else { None };
+    if changes.iter().any(|c| structural(c).is_some()) {
+        let watch = Watch::new(changes.iter().filter(|c| matches!(structural(c), Some((_, _, 1 | 2)))).map(|c| c.id));
+        for s in &parts {
+            let read = from_pages(&s.data).and_then(|content| look_ahead(&layout, header, &content, changes, &watch, &mut plan));
+            plan.unread |= read.is_none();
+        }
+        settle(&mut plan, changes, &streams, shared.as_ref(), &watch);
+    }
     for s in parts {
         // only a stream that can be written back exactly as it was is changed at all
         let Some(content) = from_pages(&s.data) else {
@@ -1165,11 +1696,22 @@ fn changed_once(bytes: &[u8], changes: &[Change]) -> Result<Outcome, String> {
         if into_pages(&content) != s.data {
             return Err("Part of this file is laid out in a way BIMCraft cannot write.".into());
         }
-        if let Some(changed) = change_partition(&layout, header, &content, changes, &mut done, &mut halves) {
+        if let Some(changed) = change_partition(&layout, header, &content, changes, &plan, &mut done, &mut halves) {
             new.insert(s.name.clone(), into_pages(&changed));
             if unsure(changed.len() % PAGE_DATA) {
                 return Err("The changed data came out at a length BIMCraft cannot write yet. Change one more name by a letter and try again.".into());
             }
+        }
+    }
+    // the element table and the lists by category, for what was taken away or added whole
+    let made = |i: usize, kind: u8| matches!(structural(&changes[i]), Some((_, _, k)) if k == kind) && done[i] == Some(Ok(())) && halves[i] == 7;
+    let gone: Vec<i64> = (0..changes.len()).filter(|i| made(*i, 2)).map(|i| changes[i].id).collect();
+    let copies: Vec<(i64, i64)> = (0..changes.len()).filter(|i| made(*i, 1)).filter_map(|i| Some((changes[i].id, *plan.new_ids.get(&i)?))).collect();
+    if !gone.is_empty() || !copies.is_empty() {
+        let (table, lists) = shared.as_ref().and_then(|s| s.changed(&gone, &copies)).ok_or("The file's list of elements could not be written anew.")?;
+        new.insert(TABLE.to_string(), table);
+        if let Some(lists) = lists {
+            new.insert(LISTS.to_string(), lists);
         }
     }
     let out = rewrite_container(bytes, &new)?;
@@ -1179,17 +1721,77 @@ fn changed_once(bytes: &[u8], changes: &[Change]) -> Result<Outcome, String> {
 /// Reads a finished copy again and compares it with the file it was made from: the same
 /// streams, the same elements, and no other element changed. The plain-words reason when not.
 pub fn check_copy(before: &[u8], after: &[u8], changes: &[Change]) -> Result<(), String> {
+    check_made(before, after, changes, None)
+}
+
+/// The same, knowing which of the changes were made: things taken away must be gone from the
+/// partitions, the element table and the lists by category, and every copy must stand in all
+/// of them, whole, under a new number.
+pub fn check_made(before: &[u8], after: &[u8], changes: &[Change], done: Option<&[Result<(), &'static str>]>) -> Result<(), String> {
+    use std::collections::HashSet;
     let (a, b) = (read_container(before)?, read_container(after)?);
     if a.len() != b.len() || a.iter().zip(&b).any(|(x, y)| x.name != y.name) {
         return Err("the copy does not hold the same parts".into());
     }
-    let may: std::collections::HashSet<i64> = changes.iter().map(|c| c.id).collect();
+    let may: HashSet<i64> = changes.iter().map(|c| c.id).collect();
+    let made = |i: usize, kind: u8| matches!(structural(&changes[i]), Some((_, _, k)) if k == kind) && done.is_none_or(|d| d.get(i).is_some_and(|r| r.is_ok()));
+    let gone: HashSet<i64> = (0..changes.len()).filter(|i| made(*i, 2)).map(|i| changes[i].id).collect();
+    let copies = (0..changes.len()).filter(|i| made(*i, 1)).count();
+    let lists_change = !gone.is_empty() || copies > 0;
+    let mut new_ids: HashSet<i64> = HashSet::new();
+    if lists_change {
+        let odd = || "the list of elements does not hold what it should".to_string();
+        let unpacked = |st: &[Stream], name: &str| st.iter().find(|s| s.name == name).and_then(|s| stream_blocks(&s.data, 1 << 30).into_iter().next()).filter(|b| b.verified).map(|b| b.data);
+        let rows = |t: &[u8]| -> Option<(Vec<Vec<u8>>, Vec<u8>)> {
+            let n = u32le(t, 2)? as usize;
+            (t.len() == 6 + n * ROW + TABLE_TAIL).then(|| ((0..n).map(|k| t[6 + k * ROW..6 + (k + 1) * ROW].to_vec()).collect(), t[6 + n * ROW..].to_vec()))
+        };
+        let id_of = |r: &Vec<u8>| u64le(r, ROW_ID).unwrap_or(0) as i64;
+        let (p, p_tail) = unpacked(&a, TABLE).and_then(|t| rows(&t)).ok_or_else(odd)?;
+        let (q, q_tail) = unpacked(&b, TABLE).and_then(|t| rows(&t)).ok_or_else(odd)?;
+        let kept: Vec<&Vec<u8>> = p.iter().filter(|r| !gone.contains(&id_of(r))).collect();
+        let last = u64le(&p_tail, 12).unwrap_or(0) as i64;
+        if p.len() - kept.len() != gone.len() || q.len() != kept.len() + copies || kept.iter().zip(&q).any(|(x, y)| *x != y) {
+            return Err(odd());
+        }
+        let added: Vec<i64> = q[kept.len()..].iter().map(id_of).collect();
+        if added.iter().zip(added.iter().skip(1)).any(|(x, y)| x >= y) || added.first().is_some_and(|x| *x <= last) {
+            return Err(odd());
+        }
+        let mut tail = p_tail.clone();
+        if let Some(most) = added.last() {
+            tail[12..20].copy_from_slice(&most.to_le_bytes());
+        }
+        if tail != q_tail {
+            return Err(odd());
+        }
+        new_ids = added.into_iter().collect();
+        let (l, m) = (unpacked(&a, LISTS).ok_or_else(odd)?, unpacked(&b, LISTS).ok_or_else(odd)?);
+        let times = |d: &[u8], id: &i64| {
+            let key = id.to_le_bytes();
+            let (mut from, mut n) = (0, 0);
+            while let Some(at) = find_bytes(&d[from..], &key) {
+                n += 1;
+                from += at + 8;
+            }
+            n
+        };
+        // (not every element stands in a list: those that did are out of it, and no copy stands twice)
+        let (out, put): (usize, usize) = (gone.iter().map(|g| times(&l, g)).sum(), new_ids.iter().map(|n| times(&m, n)).sum());
+        if m.len() + 8 * out != l.len() + 8 * put || gone.iter().any(|g| times(&m, g) != 0) || new_ids.iter().any(|n| times(&m, n) > 1) {
+            return Err("the lists by category do not hold what they should".into());
+        }
+    }
+    let mut new_seen: HashMap<i64, usize> = HashMap::new();
     let classes = a.iter().find(|s| s.name == "Formats/Latest").map(|s| stream_blocks(&s.data, 64 << 20)).unwrap_or_default();
     let (classes, _) = read_classes(&classes.first().ok_or("the class list could not be read")?.data);
     let layout = Layout::new(&classes);
     let header = layout.number("ElementHeader");
     for (x, y) in a.iter().zip(&b) {
         if x.data == y.data {
+            continue;
+        }
+        if lists_change && (x.name == TABLE || x.name == LISTS) {
             continue;
         }
         if !x.name.starts_with("Partitions/") {
@@ -1209,12 +1811,20 @@ pub fn check_copy(before: &[u8], after: &[u8], changes: &[Change]) -> Result<(),
             (walk.unknown_blocks == 0).then(|| (list, c[mark + 10 + m + w..].to_vec()))
         };
         let (p, q) = (look(&x.data).ok_or("a part could not be read")?, look(&y.data).ok_or("a changed part does not read back")?);
-        if p.1 != q.1 || p.0.len() != q.0.len() {
+        for r in q.0.iter().filter(|r| new_ids.contains(&r.0)) {
+            *new_seen.entry(r.0).or_insert(0) += 1;
+        }
+        let (was, is): (Vec<_>, Vec<_>) = (p.0.iter().filter(|r| !gone.contains(&r.0)).collect(), q.0.iter().filter(|r| !new_ids.contains(&r.0)).collect());
+        if p.1 != q.1 || was.len() != is.len() {
             return Err("a part holds other elements than before".into());
         }
-        if p.0.iter().zip(&q.0).any(|(m, n)| (m.0, m.1) != (n.0, n.1) || (m != n && !may.contains(&m.0))) {
+        if was.iter().zip(&is).any(|(m, n)| (m.0, m.1) != (n.0, n.1) || (m != n && !may.contains(&m.0))) {
             return Err("an element changed that should not have".into());
         }
+    }
+    // (a copy has a header, the thing itself, and how it is drawn)
+    if new_ids.iter().any(|n| new_seen.get(n) != Some(&3)) {
+        return Err("a new element is not whole".into());
     }
     Ok(())
 }
@@ -1516,6 +2126,384 @@ mod tests {
         }
     }
 
+    /// For study: the placed things that stand by themselves, with the numbers their records
+    /// hold (`BIMCRAFT_STUDY_PLAIN=file`), to find two of one family with different types.
+    #[test]
+    fn study_plain() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_PLAIN") else { return };
+        let st = read_streams(std::path::Path::new(&what)).unwrap();
+        let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+        let (classes, _) = read_classes(&blocks[0].data);
+        let layout = Layout::new(&classes);
+        let header = layout.number("ElementHeader");
+        let fam = layout.number("FamilyInstance");
+        let name = |c: u16| layout.by_index(c).map(|c| c.name.clone()).unwrap_or_default();
+        let plain = ["FamilyInstance", "ParamValueSetAString", "ParamValueSetDouble", "ParamValueSetInt", "ParamValueSetElementId", "GeomTable", "CellList", "InstanceInfo", "FamilyParams", "FamInstDesignPropertyManager", "FamilyInstancePatternHelper", "ElectricalFamInstDesignPropertyManager", "AnalyticalSpaceBoundingCell", "AnalyticalElementParametersCell"];
+        let table = stream_blocks(&st.iter().find(|s| s.name == "Global/ElemTable").unwrap().data, 1 << 30);
+        let d = &table[0].data;
+        let listed: std::collections::HashSet<i64> = (0..u32le(d, 2).unwrap() as usize).filter_map(|k| u64le(d, 6 + k * 40)).map(|v| v as i64).collect();
+        let mut rows: Vec<(i64, i64, String)> = vec![];
+        for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+            for_each_record(&stream_blocks(&s.data, 1 << 30), header, layout.limit, |r| {
+                if r.header || r.class != fam || !listed.contains(&r.id) {
+                    return;
+                }
+                let (objs, whole) = layout.graph(r);
+                let e = &objs[0];
+                if !whole || e.int("m_ownerDBViewId") != Some(-1) || objs.iter().any(|o| !plain.contains(&name(o.class).as_str())) {
+                    return;
+                }
+                let ints: Vec<String> = e.vals.iter().filter_map(|v| if let Val::Int(n) = v.1 { Some(format!("{}={n}", v.0)) } else { None }).filter(|t| !t.ends_with("=-1") && !t.ends_with("=0")).collect();
+                let sym = e.vals.iter().find_map(|v| if let Val::Int(n) = v.1 { (v.0.to_lowercase().contains("symbol")).then_some(n) } else { None }).unwrap_or(0);
+                rows.push((sym, r.id, format!("len {} host {:?} {}", r.data.len(), e.int("m_hostId"), ints.join(" "))));
+            });
+        }
+        rows.sort();
+        println!("{} plain things", rows.len());
+        for r in rows.iter().take(60) {
+            println!("PLAIN type {} id {} {}", r.0, r.1, r.2.chars().take(300).collect::<String>());
+        }
+    }
+
+    /// For study: how the records of a partition are laid out in blocks, whether they stand in
+    /// the order of their numbers, and where else the numbers of some elements are named
+    /// (`BIMCRAFT_STUDY_BLOCKS=file|number|number`).
+    #[test]
+    fn study_blocks() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_BLOCKS") else { return };
+        let a: Vec<&str> = what.split('|').collect();
+        let want: Vec<i64> = a[1..].iter().filter_map(|t| t.parse().ok()).collect();
+        let st = read_streams(std::path::Path::new(a[0])).unwrap();
+        let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+        let (classes, _) = read_classes(&blocks[0].data);
+        let layout = Layout::new(&classes);
+        let header = layout.number("ElementHeader");
+        let name = |c: u16| layout.by_index(c).map(|c| c.name.clone()).unwrap_or_default();
+        for s in st.iter().filter(|s| !s.name.starts_with("Partitions/") && s.name.starts_with("Global/")) {
+            let data: Vec<u8> = stream_blocks(&s.data, 1 << 30).into_iter().flat_map(|b| b.data).collect();
+            for id in &want {
+                let n = (0..data.len().saturating_sub(8)).filter(|o| u64le(&data, *o) == Some(*id as u64)).count();
+                println!("GLOBAL {} names {id} {n} time(s)", s.name);
+            }
+        }
+        for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+            let content = from_pages(&s.data).unwrap();
+            let (run, mark) = first_run(&content).unwrap();
+            println!("PART {} blocks in the first run {} mark at {} of {}", s.name, run.len(), mark, content.len());
+            let mut last = [i64::MIN; 2];
+            let mut sorted = [true; 2];
+            let mut lines = vec![];
+            for (k, (at, end)) in run.iter().enumerate() {
+                let kind = u32le(&content, at + 2).unwrap();
+                let count = u32le(&content, at + 6).unwrap();
+                let size = u32le(&content, at + 14).unwrap();
+                let Some(b) = gzip_blocks(&content[at + FRAME..*end], 1 << 30).pop() else { continue };
+                let mut ids: Vec<(i64, bool, u16, usize)> = vec![];
+                let mut o = 0;
+                while o < b.data.len() {
+                    match frame(&b.data, o, header, layout.limit) {
+                        Frame::Whole { id, start, end, header: h } => {
+                            ids.push((id, h, u16le(&b.data, start).unwrap_or(0), end - start));
+                            let rec = &b.data[start..end];
+                            for w in &want {
+                                let n = (0..rec.len().saturating_sub(7)).filter(|o| u64le(rec, *o) == Some(*w as u64)).count();
+                                if n > 0 {
+                                    println!("NAMED {w} in record of {id} header {h} class {} {n} time(s), block {k}", name(u16le(rec, 0).unwrap_or(0)));
+                                }
+                            }
+                            o = end + 4;
+                        }
+                        _ => break,
+                    }
+                }
+                for (id, h, _, _) in &ids {
+                    let i = *h as usize;
+                    if *id < last[i] {
+                        sorted[i] = false;
+                    }
+                    last[i] = *id;
+                }
+                lines.push(format!("block {k} kind {kind} count {count} size {size} data {} read {} headers {} first {:?} last {:?} frame {:02x?}", b.data.len(), ids.len(), ids.iter().filter(|i| i.1).count(), ids.first().map(|i| i.0), ids.last().map(|i| i.0), &content[at + 18..at + FRAME]));
+            }
+            println!("   elements in order {} headers in order {}", sorted[0], sorted[1]);
+            for l in lines.iter().take(8).chain(lines.iter().rev().take(6).rev()) {
+                println!("   {l}");
+            }
+        }
+    }
+
+    /// For study: the picture files a project names, and where (`BIMCRAFT_STUDY_PICTURES=file`).
+    #[test]
+    fn study_pictures() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_PICTURES") else { return };
+        let st = read_streams(std::path::Path::new(&what)).unwrap();
+        let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+        let (classes, _) = read_classes(&blocks[0].data);
+        let layout = Layout::new(&classes);
+        let header = layout.number("ElementHeader");
+        let name = |c: u16| layout.by_index(c).map(|c| c.name.clone()).unwrap_or_default();
+        let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+        let mut shown = 0;
+        fn texts(v: &Val, out: &mut Vec<String>) {
+            match v {
+                Val::Text(t) => out.push(t.clone()),
+                Val::Rows(rows) => rows.iter().flatten().for_each(|(_, v)| texts(v, out)),
+                _ => {}
+            }
+        }
+        for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+            for_each_record(&stream_blocks(&s.data, 1 << 30), header, layout.limit, |r| {
+                if r.header || r.class == 0 {
+                    return;
+                }
+                // (cheap look first: the letters of a picture file's ending, two bytes each)
+                let has = |e: &str| {
+                    let k: Vec<u8> = e.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+                    find_bytes(r.data, &k).is_some()
+                };
+                if ![".png", ".jpg", ".PNG", ".JPG", ".bmp", ".tif", ".jpeg"].iter().any(|e| has(e)) {
+                    return;
+                }
+                let (objs, whole) = layout.graph(r);
+                *seen.entry(format!("{} whole {whole}", name(r.class))).or_insert(0) += 1;
+                for o in &objs {
+                    for (k, v) in &o.vals {
+                        let mut t = vec![];
+                        texts(v, &mut t);
+                        for t in t.iter().filter(|t| t.to_lowercase().contains(".png") || t.to_lowercase().contains(".jpg") || t.to_lowercase().contains(".bmp") || t.to_lowercase().contains(".tif")) {
+                            if shown < 60 {
+                                shown += 1;
+                                println!("PICTURE {} {}.{k} = {:?}", r.id, name(o.class), t.chars().take(200).collect::<String>());
+                            }
+                        }
+                    }
+                }
+                if shown < 60 && !whole {
+                    println!("PICTURE {} {} not read whole, {} bytes, {} objects", r.id, name(r.class), r.data.len(), objs.len());
+                }
+            });
+        }
+        for s in &seen {
+            println!("SEEN {s:?}");
+        }
+    }
+
+    /// For study: how the shared parts of a file are stored, and what stands around the
+    /// numbers of some elements in them (`BIMCRAFT_STUDY_GLOBAL=file|number|number`).
+    #[test]
+    fn study_global() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_GLOBAL") else { return };
+        let a: Vec<&str> = what.split('|').collect();
+        let want: Vec<i64> = a[1..].iter().filter_map(|t| t.parse().ok()).collect();
+        let st = read_streams(std::path::Path::new(a[0])).unwrap();
+        for s in st.iter().filter(|s| !s.name.starts_with("Partitions/")) {
+            let paged = from_pages(&s.data);
+            let content = paged.clone().unwrap_or_else(|| s.data.clone());
+            let starts: Vec<usize> = (0..content.len().saturating_sub(3)).filter(|o| content[*o..*o + 3] == [0x1F, 0x8B, 0x08]).take(6).collect();
+            let blocks = stream_blocks(&s.data, 1 << 30);
+            println!("STREAM {} stored {} paged {:?} same again {} gzip at {starts:?} blocks {} sizes {:?} verified {:?}", s.name, s.data.len(), paged.as_ref().map(|c| c.len()), paged.as_ref().is_some_and(|c| into_pages(c) == s.data), blocks.len(), blocks.iter().map(|b| b.data.len()).take(6).collect::<Vec<_>>(), blocks.iter().map(|b| b.verified).take(6).collect::<Vec<_>>());
+            println!("   first bytes {:02x?}", &content[..content.len().min(40)]);
+            println!("   last bytes {:02x?}", &content[content.len().saturating_sub(24)..]);
+            if s.name == "Global/ElemTable" {
+                // is the packed data the whole stream, and does packing it again give the same bytes?
+                if let (Some(at), Some(b)) = (starts.first(), blocks.first()) {
+                    let again = pack(&b.data);
+                    println!("   packed again: {} bytes, stream after the start {}; the same {}", again.len(), content.len() - at, content[*at..].starts_with(&again));
+                }
+            }
+            if !s.name.starts_with("Global/") || s.name == "Global/ElemTable" {
+                continue;
+            }
+            let data: Vec<u8> = blocks.into_iter().flat_map(|b| b.data).collect();
+            // lists of rising numbers: where each starts, how many, what stands before and after
+            if s.name == "Global/Latest" {
+                let table = stream_blocks(&st.iter().find(|s| s.name == "Global/ElemTable").unwrap().data, 1 << 30);
+                let t = &table[0].data;
+                let rows = u32le(t, 2).unwrap() as usize;
+                let listed: std::collections::HashSet<i64> = (0..rows).filter_map(|k| u64le(t, 6 + k * 40).map(|v| v as i64)).collect();
+                println!("   the element table has {rows} rows; its first bytes {:02x?}; its tail {:02x?}", &t[..6], &t[6 + rows * 40..]);
+                let mut o = 0;
+                let mut total = 0;
+                while o + 16 <= data.len() {
+                    let mut n = 1;
+                    let v = |k: usize| u64le(&data, o + k * 8).map(|v| v as i64);
+                    while let (Some(a), Some(b)) = (v(n - 1), v(n)) {
+                        if a > 0 && b > a && b < 1 << 40 {
+                            n += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if n >= 24 {
+                        let known = (0..n).filter(|k| listed.contains(&v(*k).unwrap())).count();
+                        println!("   LIST at {o}: {n} numbers {}..{} ({known} of them in the element table); before {:02x?}; after {:02x?}", v(0).unwrap(), v(n - 1).unwrap(), &data[o.saturating_sub(24)..o], &data[o + n * 8..(o + n * 8 + 24).min(data.len())]);
+                        total += n;
+                        o += n * 8;
+                    } else {
+                        o += 1;
+                    }
+                }
+                println!("   numbers in lists: {total}");
+            }
+            for id in &want {
+                for o in (0..data.len().saturating_sub(8)).filter(|o| u64le(&data, *o) == Some(*id as u64)) {
+                    let from = o.saturating_sub(48);
+                    let near: Vec<i64> = (0..14).filter_map(|k| u64le(&data, from + k * 8).map(|v| v as i64)).collect();
+                    println!("   {id} at {o} of {}: {near:?}", data.len());
+                }
+            }
+        }
+    }
+
+    /// For study: a changed copy of a file, to try in the original
+    /// (`BIMCRAFT_STUDY_MAKE=file|copy to write|move:number:x:y:turn|level:word`).
+    #[test]
+    fn study_make() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_MAKE") else { return };
+        let a: Vec<&str> = what.split('|').collect();
+        let bytes = std::fs::read(a[0]).unwrap();
+        let mut changes: Vec<Change> = vec![];
+        for op in &a[2..] {
+            let p: Vec<&str> = op.split(':').collect();
+            let num = |i: usize| p.get(i).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
+            let id = p.get(1).and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
+            match p[0] {
+                "move" => changes.push(Change { id, places: vec![Place::Moved([0.0; 3], [num(2), num(3), num(4)], -1)], from: String::new(), to: String::new(), what: op.to_string() }),
+                "copy" => changes.push(Change { id, places: vec![Place::Copied([0.0; 3], [num(2), num(3), num(4)], -1)], from: String::new(), to: String::new(), what: op.to_string() }),
+                "gone" => changes.push(Change { id, places: vec![Place::Gone], from: String::new(), to: String::new(), what: op.to_string() }),
+                "level" => {
+                    let st = read_container(&bytes).unwrap();
+                    let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+                    let (classes, _) = read_classes(&blocks[0].data);
+                    let layout = Layout::new(&classes);
+                    let (header, level) = (layout.number("ElementHeader"), layout.number("Level"));
+                    let mut found: Option<(i64, String)> = None;
+                    for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+                        for_each_record(&stream_blocks(&s.data, 1 << 30), header, layout.limit, |r| {
+                            if !r.header && r.class == level && found.is_none() {
+                                found = layout.graph(r).0.first().and_then(|o| o.text("m_text")).map(|t| (r.id, t.to_string()));
+                            }
+                        });
+                    }
+                    let (id, name) = found.unwrap();
+                    changes.push(Change { id, places: vec![Place::Own("m_text")], from: name.clone(), to: format!("{name} {}", p[1]), what: format!("level {id} {name}") });
+                }
+                _ => panic!("unknown: {op}"),
+            }
+        }
+        {
+            let st = read_container(&bytes).unwrap();
+            for name in [TABLE, LISTS] {
+                let s = st.iter().find(|s| s.name == name).unwrap();
+                let content = from_pages(&s.data).unwrap();
+                let blocks = stream_blocks(&s.data, 1 << 30);
+                println!("SHARED {name}: blocks {} offset {} verified {} size at the end {:?} data {} gzip {:02x?}", blocks.len(), blocks[0].offset, blocks[0].verified, u32le(&content, content.len() - 4), blocks[0].data.len(), &content[8..11]);
+            }
+            let shared = Shared::read(&st);
+            println!("SHARED read {}", shared.is_some());
+            if let Some(s) = &shared {
+                for c in &changes {
+                    println!("SHARED {} row {:?} list {:?} last number {}", c.id, s.row(c.id), list_place(&s.lists, c.id), s.next());
+                }
+            } else {
+                let t = stream_blocks(&st.iter().find(|s| s.name == TABLE).unwrap().data, 1 << 30).remove(0).data;
+                let rows = u32le(&t, 2).unwrap() as usize;
+                let id = |k: usize| u64le(&t, 6 + k * ROW).unwrap() as i64;
+                let unsorted: Vec<(usize, i64, i64)> = (1..rows).filter(|k| id(k - 1) >= id(*k)).map(|k| (k, id(k - 1), id(k))).take(5).collect();
+                println!("SHARED table {} rows {rows} wanted {} unsorted {unsorted:?} last number {:?} last row {}", t.len(), 6 + rows * ROW + TABLE_TAIL, u64le(&t, 6 + rows * ROW + 12), id(rows - 1));
+            }
+        }
+        let (copy, done) = changed_copy(&bytes, &changes).unwrap();
+        for (c, d) in changes.iter().zip(&done) {
+            println!("MADE {} {:?}: {d:?}", c.what, c.places[0]);
+        }
+        println!("CHECK {:?}", check_made(&bytes, &copy, &changes, Some(&done)));
+        // what BIMCraft itself reads from the copy
+        let ids = |bytes: &[u8]| -> Vec<i64> {
+            let st = read_container(bytes).unwrap();
+            let t = stream_blocks(&st.iter().find(|s| s.name == TABLE).unwrap().data, 1 << 30).remove(0).data;
+            (0..u32le(&t, 2).unwrap() as usize).filter_map(|k| u64le(&t, 6 + k * ROW + ROW_ID).map(|v| v as i64)).collect()
+        };
+        {
+            let st = read_container(&bytes).unwrap();
+            let t = stream_blocks(&st.iter().find(|s| s.name == TABLE).unwrap().data, 1 << 30).remove(0).data;
+            let rows = u32le(&t, 2).unwrap() as usize;
+            let col = |k: usize, o: usize| u64le(&t, 6 + k * ROW + o).unwrap() as i64;
+            let word = |k: usize, o: usize| u32le(&t, 6 + k * ROW + o).unwrap();
+            let want = [55476747i64, 55477272, 55477522, 55477572, 54341724, 42482285, 42493001];
+            for k in (0..rows).filter(|k| want.contains(&col(*k, 0)) || want.contains(&col(*k, 20)) || want.contains(&col(*k, 28))) {
+                println!("WANT ROW {k}: {} saves {} {} {} second {} third {} last {}", col(k, 0), word(k, 8), word(k, 12), word(k, 16), col(k, 20), col(k, 28), word(k, 36));
+            }
+            let firsts: std::collections::HashSet<i64> = (0..rows).map(|k| col(k, 0)).collect();
+            let seconds: std::collections::HashSet<i64> = (0..rows).map(|k| col(k, 20)).collect();
+            println!("SETS first numbers that are no second number {}; second numbers that are no first number {}", firsts.iter().filter(|v| !seconds.contains(v)).count(), seconds.iter().filter(|v| !firsts.contains(v)).count());
+            let distinct: std::collections::HashSet<i64> = (0..rows).map(|k| col(k, 0)).collect();
+            println!("DISTINCT {} of {rows}; highest number {:?}; highest second number {:?}; last handed out {:?}", distinct.len(), distinct.iter().max(), (0..rows).map(|k| col(k, 20)).max(), u64le(&t, 6 + rows * ROW + 12));
+            println!("ORDER rows {rows}: not rising by number {}, by the second number {}, by the first save {}; second number other than the number {}", (1..rows).filter(|k| col(k - 1, 0) >= col(*k, 0)).count(), (1..rows).filter(|k| col(k - 1, 20) >= col(*k, 20)).count(), (1..rows).filter(|k| word(k - 1, 8) > word(*k, 8)).count(), (0..rows).filter(|k| col(*k, 0) != col(*k, 20)).count());
+            for k in (0..rows).filter(|k| changes.iter().any(|c| c.id == col(*k, 0))).chain(rows - 3..rows).chain(2955..2959) {
+                println!("ROW {k}: {} saves {} {} {} second {} third {} last {}", col(k, 0), word(k, 8), word(k, 12), word(k, 16), col(k, 20), col(k, 28), word(k, 36));
+            }
+        }
+        let (was, is) = (ids(&bytes), ids(&copy));
+        println!("ROWS {} then {}; new {:?}; gone {:?}", was.len(), is.len(), is.iter().filter(|i| !was.contains(i)).collect::<Vec<_>>(), was.iter().filter(|i| !is.contains(i)).collect::<Vec<_>>());
+        std::fs::write(a[1], &copy).unwrap();
+        println!("WROTE {} bytes to {} (the file was {})", copy.len(), a[1], bytes.len());
+    }
+
+    /// For study: the parts of a file with their sizes, and the rows of the element table
+    /// beside where each element's records stand (`BIMCRAFT_STUDY_TABLE=file|number|number`).
+    #[test]
+    fn study_table() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_TABLE") else { return };
+        let a: Vec<&str> = what.split('|').collect();
+        let want: Vec<i64> = a[1..].iter().filter_map(|t| t.parse().ok()).collect();
+        let st = read_streams(std::path::Path::new(a[0])).unwrap();
+        for s in &st {
+            let blocks = stream_blocks(&s.data, 1 << 30);
+            println!("STREAM {} stored {} blocks {} unpacked {} verified {}", s.name, s.data.len(), blocks.len(), blocks.iter().map(|b| b.data.len()).sum::<usize>(), blocks.iter().filter(|b| b.verified).count());
+        }
+        let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+        let (classes, _) = read_classes(&blocks[0].data);
+        let layout = Layout::new(&classes);
+        let header = layout.number("ElementHeader");
+        // where each element's records stand: partition, how many records, their sizes
+        let mut at: HashMap<i64, Vec<(u64, bool, u16, usize)>> = HashMap::new();
+        for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+            let n = partition_number(&s.name);
+            for_each_record(&stream_blocks(&s.data, 1 << 30), header, layout.limit, |r| at.entry(r.id).or_default().push((n, r.header, r.class, r.data.len())));
+        }
+        let t = stream_blocks(&st.iter().find(|s| s.name == "Global/ElemTable").unwrap().data, 1 << 30);
+        for (k, b) in t.iter().enumerate() {
+            println!("TABLE block {k} len {} verified {} head {:02x?}", b.data.len(), b.verified, &b.data[..b.data.len().min(24)]);
+        }
+        let d = &t[0].data;
+        let n = u32le(d, 2).unwrap() as usize;
+        println!("rows {n}, bytes after the rows {}", d.len() as i64 - 6 - n as i64 * 40);
+        println!("tail {:02x?}", &d[(6 + n * 40).min(d.len())..d.len().min(6 + n * 40 + 64)]);
+        // each column of four bytes: how many different values, the least and the most
+        for col in 0..10 {
+            let mut vals: Vec<u32> = (0..n).filter_map(|k| u32le(d, 6 + k * 40 + col * 4)).collect();
+            vals.sort();
+            let (lo, hi) = (vals.first().copied().unwrap_or(0), vals.last().copied().unwrap_or(0));
+            vals.dedup();
+            println!("column {col}: {} different, {lo}..{hi}, some {:?}", vals.len(), &vals[..vals.len().min(8)]);
+        }
+        let mut ids: Vec<i64> = (0..n).filter_map(|k| u64le(d, 6 + k * 40)).map(|v| v as i64).collect();
+        println!("ids sorted in the table: {}, least {:?}, most {:?}", ids.windows(2).all(|w| w[0] < w[1]), ids.first(), ids.last());
+        let in_table: std::collections::HashSet<i64> = ids.iter().copied().collect();
+        println!("elements with records but no row: {}, rows without records: {}", at.keys().filter(|i| !in_table.contains(i)).count(), ids.iter().filter(|i| !at.contains_key(i)).count());
+        ids.truncate(6);
+        for id in ids.iter().chain(&want) {
+            let Some(k) = (0..n).find(|k| u64le(d, 6 + k * 40) == Some(*id as u64)) else {
+                println!("ROW {id}: none; records {:?}", at.get(id));
+                continue;
+            };
+            let row = &d[6 + k * 40..6 + k * 40 + 40];
+            let cols: Vec<u32> = (2..10).filter_map(|c| u32le(row, c * 4)).collect();
+            println!("ROW {id} (row {k}): {cols:?}; records {:?}", at.get(id));
+        }
+    }
+
     #[test]
     fn study_pages() {
         let Ok(dir) = std::env::var("BIMCRAFT_STUDY_PAGES") else { return };
@@ -1769,6 +2757,103 @@ mod tests {
             assert!(!things || on_floor == 0 || floor_ok > 0, "{on_floor} {floor_ok}");
             println!("   on a floor: {on_floor} allowed, {floor_ok} written");
         }
+    }
+
+    /// Furniture taken away, copied and placed anew: what can be written is gone from the
+    /// copy or stands in it under a new number, and everything else is as it was.
+    #[test]
+    fn things_are_taken_away_and_added() {
+        let mut total = (0, 0);
+        for file in ["Snowdon Towers Sample Architectural.rvt", "サンプル意匠.rvt"] {
+            let (gone, added) = taken_away_and_added(file);
+            total = (total.0 + gone, total.1 + added);
+        }
+        assert!(total.0 > 0 && total.1 > 0, "{total:?}");
+    }
+
+    fn taken_away_and_added(file: &str) -> (usize, usize) {
+        let source = std::path::Path::new(SAMPLES).join(file);
+        if !source.is_file() {
+            return (1, 1);
+        }
+        let (f, extras) = crate::orig::read_all(&source).unwrap();
+        let (mut d, _) = crate::orig::to_doc_with(&f, "Project", &extras);
+        d.from_file = FromFile { file: file.into(), size: 0, name: "Project".into() };
+        let same = d.clone();
+        let ids: Vec<Id> = d.elems.iter().filter(|e| e.file_id != 0 && !e.linked && e.pts.len() == 1 && (e.kind == Kind::Furniture || matches!(e.cat, -2001360 | -2001160))).map(|e| e.id).collect();
+        let mut placed = 0;
+        for (n, id) in ids.iter().enumerate() {
+            let k = d.elems.iter().position(|e| e.id == *id).unwrap();
+            match n % 4 {
+                0 => drop(d.elems.remove(k)),
+                1 => {
+                    let mut y = d.elems[k].clone();
+                    y.id = d.new_id();
+                    y.pts[0] = y.pts[0] + crate::geom::p2(0.75, 0.5);
+                    y.rot += 0.25;
+                    d.elems.push(y);
+                }
+                2 if placed < 60 => {
+                    let mut y = d.elems[k].clone();
+                    y.id = d.new_id();
+                    y.file_id = 0;
+                    y.pts[0] = y.pts[0] + crate::geom::p2(-0.5, 0.75);
+                    d.elems.push(y);
+                    placed += 1;
+                }
+                _ => {}
+            }
+        }
+        let stands: std::collections::HashSet<i64> = extras.parts.instance_ids.iter().copied().zip(extras.parts.instances.iter().map(|i| i.host_id)).filter(|x| x.1 <= 0).map(|x| x.0).collect();
+        let (all, lost) = find_changes_with(&same, &d, &extras.sheets.project, &|id| stands.contains(&id));
+        println!("{file}: {} things; {} changes, {lost:?}", ids.len(), all.len());
+        let bytes = std::fs::read(&source).unwrap();
+        let (copy, done) = changed_copy(&bytes, &all).unwrap();
+        check_made(&bytes, &copy, &all, Some(&done)).unwrap();
+        drop(bytes);
+        let mut why: BTreeMap<(String, &str), usize> = BTreeMap::new();
+        for (c, r) in all.iter().zip(&done) {
+            let kind = format!("{:?}", c.places[0]).split('(').next().unwrap_or("").to_string();
+            *why.entry((kind, r.err().unwrap_or("written"))).or_insert(0) += 1;
+        }
+        for w in &why {
+            let some: Vec<i64> = all.iter().zip(&done).filter(|(c, r)| format!("{:?}", c.places[0]).starts_with(&w.0 .0) && r.err().unwrap_or("written") == w.0 .1).map(|(c, _)| c.id).take(4).collect();
+            println!("   {w:?} {some:?}");
+        }
+        let to = std::env::temp_dir().join(format!("bimcraft-test-things-{}-{}", std::process::id(), file));
+        std::fs::write(&to, &copy).unwrap();
+        drop(copy);
+        let (f, extras) = crate::orig::read_all(&to).unwrap();
+        let (again, _) = crate::orig::to_doc_with(&f, "Project", &extras);
+        std::fs::remove_file(&to).unwrap();
+        let own = |d: &Doc| -> HashMap<i64, Element> { d.elems.iter().filter(|e| e.file_id != 0 && !e.linked).map(|e| (e.file_id, e.clone())).collect() };
+        let (before, after) = (own(&same), own(&again));
+        let mut new: Vec<&Element> = after.iter().filter(|(id, _)| !before.contains_key(id)).map(|(_, e)| e).collect();
+        let (mut gone, mut added) = (0, 0);
+        for (c, r) in all.iter().zip(&done) {
+            match c.places[0] {
+                Place::Gone => {
+                    assert_eq!(after.contains_key(&c.id), r.is_err(), "{}", c.what);
+                    gone += r.is_ok() as usize;
+                }
+                Place::Copied(_, to, _) if r.is_ok() => {
+                    // the copy stands where it was put, is of the same type, and the one it was made from stayed
+                    let k = new.iter().position(|e| e.pts[0].dist(crate::geom::p2(to[0], to[1])) < 1e-5 && e.ty == before[&c.id].ty && ((e.rot - to[2]).sin().abs() < 1e-6));
+                    assert!(k.is_some(), "{} {to:?}", c.what);
+                    new.remove(k.unwrap());
+                    assert!(after[&c.id].pts[0].dist(before[&c.id].pts[0]) < 1e-6);
+                    added += 1;
+                }
+                _ => {}
+            }
+        }
+        println!("   taken away {gone}, added {added}");
+        assert!(new.is_empty(), "elements nobody asked for: {}", new.len());
+        assert_eq!(after.len() + gone, before.len() + added);
+        // nothing else moved or went
+        let still = before.iter().filter(|(id, a)| !all.iter().any(|c| c.id == **id && matches!(c.places[0], Place::Gone)) && after.get(id).is_none_or(|b| a.pts.len() != b.pts.len() || a.pts.iter().zip(&b.pts).any(|(p, q)| p.dist(*q) > 1e-6))).count();
+        assert_eq!(still, 0, "things that should have stayed");
+        (gone, added)
     }
 
     /// A large project with rooms: names, numbers and finishes of rooms, and a level's name.
