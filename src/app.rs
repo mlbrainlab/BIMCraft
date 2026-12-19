@@ -1139,6 +1139,23 @@ impl App {
                     self.status = "Showing only the selection. Reset Temporary brings everything back.".into();
                 }
             }
+            "isolate_anno" => {
+                // the annotations only; with a selection, it and the annotations that point at it
+                let picked = self.sel.clone();
+                let keep: Vec<Id> = self.doc.elems.iter().filter(|e| {
+                    if picked.is_empty() {
+                        e.kind.is_anno()
+                    } else {
+                        picked.contains(&e.id) || (e.kind.is_anno() && e.host.is_some_and(|h| picked.contains(&h)))
+                    }
+                }).map(|e| e.id).collect();
+                if keep.is_empty() {
+                    self.status = "There are no annotations to show.".into();
+                } else {
+                    self.hides.entry(self.active).or_default().isolate = keep;
+                    self.status = if picked.is_empty() { "Showing the annotations only. Reset Temporary brings everything back.".into() } else { "Showing the selection and its annotations. Reset Temporary brings everything back.".into() };
+                }
+            }
             "temp_hide" => {
                 if !self.sel.is_empty() {
                     let ids = self.sel.clone();

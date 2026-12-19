@@ -292,6 +292,7 @@ pub const TABS: &[Tab] = &[
             pd("Tag", &[
                 b("tag", "Tag", "Click an element to tag it (TG)"),
                 b("tag_all", "Tag All", "Tag every door, window and room in this view"),
+                b("isolate_anno", "Isolate Annotations", "For a moment show only the annotations, or the selection and the annotations that point at it (Reset Temporary brings everything back)"),
                 s("beam_note", "Beam Annotations", "Place notes at the ends and middle of beams"),
                 s("tag", "Multi- Category", "Tag elements of any category"),
                 s("material_tag", "Material Tag", "Tag the material of a layer"),
@@ -315,7 +316,7 @@ pub const TABS: &[Tab] = &[
                 s("bending", "Rebar Bending Detail", "Draw the shape of a bar"),
             ]),
         ],
-        more: "Isolate Annotations|Beam System Symbol|Area Reinforcement Symbol|Path Reinforcement Symbol|Fabric Reinforcement Symbol",
+        more: "Beam System Symbol|Area Reinforcement Symbol|Path Reinforcement Symbol|Fabric Reinforcement Symbol",
     },
     Tab {
         name: "Analyze",

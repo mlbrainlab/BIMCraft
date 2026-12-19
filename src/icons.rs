@@ -1648,6 +1648,13 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.rect((0.24, 0.3), (0.56, 0.7), sand, s);
             pen.tick((0.74, 0.5), 0.14, green);
         }
+        "isolate_anno" => {
+            pen.rect((0.06, 0.06), (0.94, 0.94), paper, thin);
+            pen.dashed(&[(0.14, 0.7), (0.86, 0.7)], Stroke::new(1.0, pale));
+            pen.rect((0.22, 0.2), (0.6, 0.46), Color32::TRANSPARENT, Stroke::new(1.4, blue));
+            pen.line((0.6, 0.46), (0.76, 0.62), Stroke::new(1.2, blue));
+            pen.circle((0.78, 0.64), 0.05, blue, Stroke::NONE);
+        }
         _ => return false,
     }
     true
