@@ -252,7 +252,8 @@ follows the original as well:
 - **The drawing's upper right**: the navigation wheel and zoom (to fit, in and out).
 - **View tabs**: a small picture of the kind of view, and at the right end the list of open
   views with Close Inactive Views.
-- **Status bar**, at the right: the active workset (what you make from then on belongs to it),
+- **Status bar**, at the right: the active workset and, in a project with design options, the
+  active option ("Main Model" for none); what you make from then on belongs to them. Then
   the switch that lets pinned things be picked or not, and the filter with the number
   selected; click it to keep only some kinds of them.
 - **The ribbon** folds to its tabs with the small button after them; folded, a tab shows its

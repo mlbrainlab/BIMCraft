@@ -2105,6 +2105,21 @@ impl App {
                             }
                         }).response.on_hover_text("Active Workset: what you make from now on belongs to it");
                     }
+                    // the active design option ("Main Model" when none), where the project has some
+                    let opts: Vec<String> = self.doc.table("Design Options").into_iter().map(|r| format!("{}: {}", r[0], r[1])).collect();
+                    if !opts.is_empty() {
+                        if !self.active_opt.is_empty() && !opts.contains(&self.active_opt) {
+                            self.active_opt.clear();
+                        }
+                        let shown = if self.active_opt.is_empty() { "Main Model".to_string() } else { self.active_opt.clone() };
+                        ui.separator();
+                        egui::ComboBox::from_id_salt("active option").width(150.0).selected_text(shown).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.active_opt, String::new(), "Main Model");
+                            for o in &opts {
+                                ui.selectable_value(&mut self.active_opt, o.clone(), o);
+                            }
+                        }).response.on_hover_text("Active Design Option: what you make from now on belongs to it (Main Model: to no option)");
+                    }
                     ui.separator();
                     ui.label(if self.doc.units == UnitSys::Metric { "Millimetres" } else { "Feet and inches" });
                     ui.separator();
@@ -3377,6 +3392,12 @@ mod browser_tests {
         app.active_ws = "Nobody's".into();
         let third = add(&mut app);
         assert_eq!(app.doc.get(third).unwrap().prop("Workset"), "");
+        // the same for the active design option
+        app.doc.kit.tables.insert("Design Options".into(), vec![vec!["Entry".into(), "Canopy".into(), "No".into()]]);
+        app.active_opt = "Entry: Canopy".into();
+        let fourth = add(&mut app);
+        assert_eq!(app.doc.get(fourth).unwrap().prop("Option"), "Entry: Canopy");
+        assert_eq!(app.doc.get(third).unwrap().prop("Option"), "");
     }
     #[test]
     fn pinned_things_are_picked_only_while_allowed() {

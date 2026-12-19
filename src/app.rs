@@ -145,6 +145,8 @@ pub struct App {
     pub ribbon_peek: bool,
     /// The active workset (empty: none): what is made here belongs to it, as in the original.
     pub active_ws: String,
+    /// The active design option, as "Set: Option" (empty: the main model).
+    pub active_opt: String,
     /// The first id a change since the last picture of the window may have given out.
     pub ws_mark: Option<Id>,
     pub show_browser: bool,
@@ -308,6 +310,7 @@ impl App {
             ribbon_folded: false,
             ribbon_peek: false,
             active_ws: String::new(),
+            active_opt: String::new(),
             ws_mark: None,
             show_browser: true,
             browse: 0,
@@ -387,16 +390,21 @@ impl App {
         self.redo.clear();
         self.dirty = true;
     }
-    /// Things made by a change since the last picture of the window go into the active workset.
+    /// Things made by a change since the last picture of the window go into the active workset
+    /// and the active design option.
     pub fn to_active_workset(&mut self) {
         let Some(mark) = self.ws_mark.take() else { return };
         // (another project may have been opened since: its numbers say nothing)
-        if self.active_ws.is_empty() || self.doc.next_id < mark || !self.doc.table("Worksets").iter().any(|r| r[0] == self.active_ws) {
+        if self.doc.next_id < mark {
             return;
         }
-        let ws = self.active_ws.clone();
-        for e in self.doc.elems.iter_mut().filter(|e| e.id >= mark && e.prop("Workset").is_empty()) {
-            e.set_prop("Workset", &ws);
+        let ws = Some(self.active_ws.clone()).filter(|w| !w.is_empty() && self.doc.table("Worksets").iter().any(|r| r[0] == *w));
+        let opt = Some(self.active_opt.clone()).filter(|o| !o.is_empty() && self.doc.table("Design Options").iter().any(|r| format!("{}: {}", r[0], r[1]) == *o));
+        for (name, give) in [("Workset", ws), ("Option", opt)] {
+            let Some(give) = give else { continue };
+            for e in self.doc.elems.iter_mut().filter(|e| e.id >= mark && e.prop(name).is_empty()) {
+                e.set_prop(name, &give);
+            }
         }
     }
     pub fn do_undo(&mut self) {

@@ -533,7 +533,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Visual Programming", &[b("visual_prog", "Visual Programming", "Build a script by joining boxes"), b("script_player", "Script Player", "Run a saved script")]),
         ],
-        more: "Parameters Service|Panel Schedule Templates|Add to Set|Pick to Edit|Active Design Option",
+        more: "Parameters Service|Panel Schedule Templates|Add to Set|Pick to Edit",
     },
     // Extra tools that come with the original as separate add-ins (seen in its install folder).
     Tab {
