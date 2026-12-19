@@ -134,6 +134,8 @@ pub struct App {
     pub frame: u64,
     pub thin: bool,
     pub show_props: bool,
+    /// With things of several kinds selected: the kind whose properties show (None: what they share).
+    pub prop_kind: Option<Kind>,
     pub show_browser: bool,
     /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
     pub browse: usize,
@@ -289,6 +291,7 @@ impl App {
             frame: 0,
             thin: false,
             show_props: true,
+            prop_kind: None,
             show_browser: true,
             browse: 0,
             browse_find: String::new(),

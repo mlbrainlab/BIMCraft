@@ -246,6 +246,147 @@ fn bar(fill: Color32) -> egui::Frame {
     egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(6.0, 1.0)).stroke(Stroke::new(1.0, c3()))
 }
 
+/// The picture of a kind of element, as its ribbon button has it (None: several kinds).
+fn kind_picture(k: Option<Kind>) -> &'static str {
+    let Some(k) = k else { return "sel_sets" };
+    match k {
+        Kind::Wall => "wall",
+        Kind::CurtainWall => "curtain_grid",
+        Kind::Door => "door",
+        Kind::Window => "window",
+        Kind::Floor => "floor",
+        Kind::Roof => "roof",
+        Kind::Ceiling => "ceiling",
+        Kind::Column => "column",
+        Kind::StructColumn => "struct_column",
+        Kind::Beam => "beam",
+        Kind::Brace => "brace",
+        Kind::Foundation => "found_isolated",
+        Kind::WallFooting => "found_wall",
+        Kind::Stair => "stair",
+        Kind::Ramp => "ramp",
+        Kind::Railing => "railing",
+        Kind::Room => "room",
+        Kind::RoomSep => "room_sep",
+        Kind::Plumbing => "plumbing_fixture",
+        Kind::MechEquip => "mech_equipment",
+        Kind::AirTerminal => "air_terminal",
+        Kind::Sprinkler => "sprinkler",
+        Kind::Light => "light_fixture",
+        Kind::ElecFixture => "dev_control",
+        Kind::ElecEquip => "elec_equipment",
+        Kind::Duct => "duct",
+        Kind::Pipe => "pipe",
+        Kind::CableTray => "cable_tray",
+        Kind::Conduit => "conduit",
+        Kind::Shaft => "shaft",
+        Kind::Topo => "toposolid",
+        Kind::PropertyLine => "property_line",
+        Kind::SiteComp => "site_component",
+        Kind::ModelLine => "model_line",
+        Kind::ModelText => "model_text",
+        Kind::RefPlane => "ref_plane",
+        Kind::SectionMark => "section",
+        Kind::Text => "text",
+        Kind::DetailLine => "detail_line",
+        Kind::Dim => "dim_aligned",
+        Kind::AngDim => "dim_angular",
+        Kind::SpotElev => "spot_elev",
+        Kind::Tag => "tag",
+        Kind::Region => "filled_region",
+        Kind::Cloud => "rev_cloud",
+        Kind::Mass => "place_mass",
+        Kind::Rebar => "rebar",
+        Kind::RebarArea => "area_rebar",
+        Kind::Steel => "steel_plate",
+        Kind::Fitting => "duct_fit",
+        Kind::Space => "space",
+        Kind::SpaceSep => "space_sep",
+        Kind::Area => "area",
+        Kind::AreaLine => "area_line",
+        Kind::PointLoad | Kind::LineLoad | Kind::AreaLoad => "load_point",
+        Kind::Support => "support",
+        Kind::AnaMember => "ana_member",
+        Kind::AnaPanel => "ana_panel",
+        Kind::Decal => "decal",
+        _ => "component",
+    }
+}
+/// The picture of a kind of view, for the box at the top of the Properties pane.
+fn view_picture(k: ViewKind) -> &'static str {
+    match k {
+        ViewKind::ThreeD => "view3d",
+        ViewKind::Elevation => "new_elevation",
+        ViewKind::Section => "section",
+        ViewKind::Schedule => "schedule",
+        ViewKind::Sheet => "new_sheet",
+        ViewKind::Legend => "legend",
+        ViewKind::Drafting => "drafting_view",
+        _ => "plan_view",
+    }
+}
+/// The box at the top of the Properties pane, as in the original: a large picture, the family
+/// and type names, and (where there are types to pick) the list of types.
+fn type_box(ui: &mut egui::Ui, picture: &str, family: &str, ty: &str, names: &[String], pick_ty: &mut String) {
+    let w = ui.available_width() - 6.0;
+    let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 66.0), if names.is_empty() { egui::Sense::hover() } else { egui::Sense::click() });
+    let p = ui.painter();
+    p.rect(r, 2.0, if resp.hovered() { hover() } else { c2() }, Stroke::new(1.0, c3()));
+    let pic = egui::Rect::from_min_size(r.min + egui::vec2(4.0, 4.0), egui::vec2(58.0, 58.0));
+    p.rect(pic, 1.0, c1(), Stroke::new(1.0, c3()));
+    icon(p, pic.shrink(12.0), picture, family);
+    let left = pic.right() + 8.0;
+    let room = (r.right() - 20.0 - left).max(20.0);
+    let font = egui::FontId::proportional(12.5);
+    let rows: Vec<&str> = [family, ty].into_iter().filter(|t| !t.is_empty()).collect();
+    let mut y = r.center().y - rows.len() as f32 * 8.0;
+    for (i, t) in rows.iter().enumerate() {
+        let g = p.layout(t.to_string(), if i == 1 { egui::FontId::proportional(12.5) } else { font.clone() }, ink(), room);
+        let g = if g.rows.len() > 1 { p.layout_no_wrap(t.to_string(), font.clone(), ink()) } else { g };
+        p.with_clip_rect(egui::Rect::from_min_max(egui::pos2(left, r.top()), egui::pos2(left + room, r.bottom()))).galley(egui::pos2(left, y), g, ink());
+        y += 16.0;
+    }
+    if !names.is_empty() {
+        let c = egui::pos2(r.right() - 11.0, r.center().y);
+        p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)], ink(), Stroke::NONE));
+        let pid = ui.make_persistent_id("type box list");
+        if resp.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(pid));
+        }
+        egui::popup::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(w - 8.0);
+            ui.label(RichText::new(family).strong());
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for n in names {
+                    ui.selectable_value(pick_ty, n.clone(), format!("   {n}"));
+                }
+            });
+        });
+    }
+    ui.add_space(3.0);
+}
+/// The row under the type box when there is nothing to pick: what is shown, and Edit Type (unused).
+fn shown_row(ui: &mut egui::Ui, shown: &str) {
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add_space(4.0);
+        let _ = picture_button(ui, false, "type_props", "Edit Type");
+        egui::ComboBox::from_id_salt("prop_kind").width((ui.available_width() - 14.0).max(60.0)).selected_text(shown).show_ui(ui, |_| {});
+    });
+    ui.add_space(2.0);
+}
+/// A button with a small picture before its name.
+fn picture_button(ui: &mut egui::Ui, enabled: bool, picture: &str, label: &str) -> egui::Response {
+    let r = ui.add_enabled(enabled, egui::Button::new(format!("      {label}")));
+    let pic = egui::Rect::from_center_size(egui::pos2(r.rect.left() + 13.0, r.rect.center().y), egui::vec2(14.0, 14.0));
+    if enabled {
+        icon(ui.painter(), pic, picture, label);
+    } else {
+        let mut faded = ui.painter().clone();
+        faded.set_opacity(0.4);
+        icon(&faded, pic, picture, label);
+    }
+    r
+}
 /// A small picture button of the row under the drawing; drawn pressed while `on`.
 fn bar_picture(ui: &mut egui::Ui, id: &str, tip: &str, on: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
@@ -1825,33 +1966,53 @@ impl App {
         let u = self.doc.units;
         egui::ScrollArea::vertical().id_salt("props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::none().inner_margin(egui::Margin { left: 6.0, right: 4.0, top: 3.0, bottom: 6.0 }).show(ui, |ui| {
-            let ids = self.sel.clone();
+            let all = self.sel.clone();
+            // as in the original: with several kinds selected, a list picks whose properties show
+            let mut kinds: Vec<(Kind, usize)> = vec![];
+            for e in all.iter().filter_map(|i| self.doc.get(*i)) {
+                match kinds.iter_mut().find(|(k, _)| *k == e.kind) {
+                    Some(x) => x.1 += 1,
+                    None => kinds.push((e.kind, 1)),
+                }
+            }
+            if self.prop_kind.is_some_and(|k| !kinds.iter().any(|(x, _)| *x == k)) {
+                self.prop_kind = None;
+            }
+            let ids: Vec<Id> = match self.prop_kind {
+                Some(k) if kinds.len() > 1 => all.iter().copied().filter(|i| self.doc.get(*i).is_some_and(|e| e.kind == k)).collect(),
+                _ => all.clone(),
+            };
             let elems: Vec<Element> = ids.iter().filter_map(|i| self.doc.get(*i)).cloned().collect();
             if let Some(e0) = elems.first().cloned() {
                 let same = elems.iter().all(|e| e.kind == e0.kind);
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(if same { format!("{} ({})", e0.kind.label(), elems.len()) } else { format!("Common ({})", elems.len()) }).strong());
-                });
                 let mut e = e0.clone();
-                if same {
-                    let names: Vec<String> = self.doc.types_of(e0.kind).iter().map(|t| t.name.clone()).collect();
-                    if !names.is_empty() {
-                        ui.horizontal(|ui| {
-                            ui.add_space(4.0);
-                            egui::ComboBox::from_id_salt("type_sel").width(165.0).selected_text(e.ty.clone()).show_ui(ui, |ui| {
-                                for n in &names {
-                                    ui.selectable_value(&mut e.ty, n.clone(), n);
-                                }
-                            });
-                            if ui.button("Edit Type").clicked() {
-                                self.type_kind = e0.kind;
-                                self.type_name = e0.ty.clone();
-                                self.dlg = Dlg::TypeProps;
+                let names: Vec<String> = if same { self.doc.types_of(e0.kind).iter().map(|t| t.name.clone()).collect() } else { vec![] };
+                let family = if same { e0.kind.label().to_string() } else { "Multiple Categories Selected".to_string() };
+                let ty = if same { e.ty.clone() } else { String::new() };
+                type_box(ui, kind_picture(if same { Some(e0.kind) } else { None }), &family, &ty, &names, &mut e.ty);
+                // (the button is laid out first, from the right, so the list takes what is left)
+                ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(4.0);
+                    if picture_button(ui, same && !names.is_empty(), "type_props", "Edit Type").clicked() {
+                        self.type_kind = e0.kind;
+                        self.type_name = e0.ty.clone();
+                        self.dlg = Dlg::TypeProps;
+                    }
+                    let shown = if same { format!("{} ({})", e0.kind.label(), elems.len()) } else { format!("Common ({})", all.len()) };
+                    let w = (ui.available_width() - 14.0).max(60.0);
+                    if kinds.len() > 1 {
+                        let mut pk = self.prop_kind;
+                        egui::ComboBox::from_id_salt("prop_kind").width(w).selected_text(shown).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut pk, None, format!("Common ({})", all.len()));
+                            for (k, n) in &kinds {
+                                ui.selectable_value(&mut pk, Some(*k), format!("{} ({n})", k.label()));
                             }
                         });
+                        self.prop_kind = pk;
+                    } else {
+                        egui::ComboBox::from_id_salt("prop_kind").width(w).selected_text(shown).show_ui(ui, |_| {});
                     }
-                }
+                });
                 if matches!(e0.kind, Kind::Dim | Kind::RadDim) && ids.len() == 1 && e0.pts.len() == 3 {
                     self.dim_edit(ui, e0.id, false);
                     // (its points may have gone along)
@@ -1880,8 +2041,8 @@ impl App {
                     }
                 }
             } else if let Some(gi) = ids.first().and_then(|i| self.doc.grids.iter().position(|g| g.id == *i)) {
-                ui.label(RichText::new("  Grids (1)").strong());
-                ui.separator();
+                type_box(ui, "grid", "Grid", "", &[], &mut String::new());
+                shown_row(ui, "Grids (1)");
                 egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
                     sect(ui, "Identity Data");
                     text_row(ui, "Name", &mut self.doc.grids[gi].name);
@@ -1893,8 +2054,8 @@ impl App {
                     }
                 });
             } else if let Some(li) = ids.first().and_then(|i| self.doc.levels.iter().position(|l| l.id == *i)) {
-                ui.label(RichText::new("  Levels (1)").strong());
-                ui.separator();
+                type_box(ui, "level", "Level", "", &[], &mut String::new());
+                shown_row(ui, "Levels (1)");
                 egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
                     sect(ui, "Identity Data");
                     let old = self.doc.levels[li].name.clone();
@@ -1911,15 +2072,15 @@ impl App {
                 });
                 self.doc.levels.sort_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap());
             } else if let Some(vw) = ids.first().and_then(|i| self.doc.view(*i)).cloned() {
-                ui.label(RichText::new("  Views (1)").strong());
-                ui.separator();
+                type_box(ui, view_picture(vw.kind), vw.kind.one(), "", &[], &mut String::new());
+                shown_row(ui, "Views (1)");
                 ui.label(format!("  {} : {}", vw.kind.group(), vw.name));
                 if ui.button("Go to View").clicked() {
                     self.open_view(vw.id);
                 }
             } else if let Some(pl) = ids.first().and_then(|i| self.doc.views.iter().flat_map(|v| v.placed.iter()).find(|p| p.id == *i)).cloned() {
-                ui.label(RichText::new("  Viewports (1)").strong());
-                ui.separator();
+                type_box(ui, "place_view", "Viewport", "", &[], &mut String::new());
+                shown_row(ui, "Viewports (1)");
                 let name = self.doc.view(pl.view).map(|v| v.name.clone()).unwrap_or_default();
                 ui.label(format!("  Shows: {}", name));
                 ui.horizontal(|ui| {
@@ -1934,8 +2095,8 @@ impl App {
             } else {
                 let v0 = self.av();
                 let mut v = v0.clone();
-                ui.label(RichText::new(format!("  {}", v.kind.one())).strong());
-                ui.separator();
+                type_box(ui, view_picture(v.kind), v.kind.one(), "", &[], &mut String::new());
+                shown_row(ui, &format!("{}: {}", v.kind.one(), v.name));
                 egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
                     if !matches!(v.kind, ViewKind::Schedule | ViewKind::Sheet) {
                         sect(ui, "Graphics");
