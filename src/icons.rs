@@ -1582,6 +1582,21 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
                 pen.line(a, b, thin);
             }
         }
+        // ---- the order of the Properties pane's rows ----
+        "pp_grouped" => {
+            for y in [0.12, 0.56] {
+                pen.rect((0.06, y), (0.94, y + 0.14), blue, Stroke::NONE);
+                pen.line((0.2, y + 0.26), (0.94, y + 0.26), thin);
+            }
+            pen.line((0.2, 0.92), (0.94, 0.92), thin);
+        }
+        "pp_az" | "pp_za" => {
+            let (a, b) = if id == "pp_az" { ("A", "Z") } else { ("Z", "A") };
+            pen.text((0.3, 0.24), a, 0.36, ink);
+            pen.text((0.3, 0.74), b, 0.36, ink);
+            pen.line((0.74, 0.1), (0.74, 0.8), Stroke::new(1.6, blue));
+            pen.shape(&[(0.74, 0.96), (0.6, 0.76), (0.88, 0.76)], blue, Stroke::NONE);
+        }
         _ => return false,
     }
     true

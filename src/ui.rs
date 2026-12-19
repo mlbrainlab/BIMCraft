@@ -415,7 +415,53 @@ pub fn len_edit(ui: &mut egui::Ui, v: &mut f64, u: UnitSys) -> egui::Response {
     let speed = if u == UnitSys::Metric { mm(10.0) } else { 1.0 / 12.0 };
     ui.add(egui::DragValue::new(v).speed(speed).custom_formatter(move |x, _| fmt_len(x, u)).custom_parser(move |s| parse_len(s, u)))
 }
+// ---------- the order of the Properties pane's rows ----------
+// As in the original, the rows show in their groups, or by name from A to Z or from Z to A. The
+// rows are drawn by many small functions; in an order by name each of them asks `want` whether
+// its row is the one to draw now, and the list is drawn once for each name (see `rows_in_order`).
+thread_local! {
+    /// 0: every row as it comes; 1: only note the names; 2: only the row named `.1`
+    static ROWS: std::cell::RefCell<(u8, String, Vec<String>)> = const { std::cell::RefCell::new((0, String::new(), Vec::new())) };
+}
+/// Whether the row with this name is drawn now.
+fn want(label: &str) -> bool {
+    ROWS.with(|r| {
+        let mut r = r.borrow_mut();
+        match r.0 {
+            0 => true,
+            1 => {
+                r.2.push(label.to_string());
+                false
+            }
+            _ => r.1 == label,
+        }
+    })
+}
+/// Draws the rows `body` gives in the order chosen: 0 in their groups, 1 from A to Z, 2 from Z to A.
+fn rows_in_order(ui: &mut egui::Ui, order: u8, mut body: impl FnMut(&mut egui::Ui)) {
+    if order == 0 {
+        body(ui);
+        return;
+    }
+    ROWS.with(|r| *r.borrow_mut() = (1, String::new(), Vec::new()));
+    body(ui);
+    let mut names = ROWS.with(|r| std::mem::take(&mut r.borrow_mut().2));
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    if order == 2 {
+        names.reverse();
+    }
+    for n in names {
+        ROWS.with(|r| *r.borrow_mut() = (2, n, Vec::new()));
+        body(ui);
+    }
+    ROWS.with(|r| *r.borrow_mut() = (0, String::new(), Vec::new()));
+}
 fn sect(ui: &mut egui::Ui, name: &str) {
+    // (no groups in an order by name)
+    if ROWS.with(|r| r.borrow().0 != 0) {
+        return;
+    }
     // a grey band across the panel, like a group heading
     let top = ui.cursor().top();
     let clip = ui.clip_rect();
@@ -425,26 +471,41 @@ fn sect(ui: &mut egui::Ui, name: &str) {
     ui.end_row();
 }
 fn ro(ui: &mut egui::Ui, label: &str, val: String) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     ui.label(RichText::new(val).color(grey_text()));
     ui.end_row();
 }
 fn len_row(ui: &mut egui::Ui, label: &str, v: &mut f64, u: UnitSys) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     len_edit(ui, v, u);
     ui.end_row();
 }
 fn text_row(ui: &mut egui::Ui, label: &str, s: &mut String) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     ui.add(egui::TextEdit::singleline(s).desired_width(130.0));
     ui.end_row();
 }
 fn check_row(ui: &mut egui::Ui, label: &str, b: &mut bool) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     ui.checkbox(b, "");
     ui.end_row();
 }
 fn deg_row(ui: &mut egui::Ui, label: &str, rad: &mut f64) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     let mut d = rad.to_degrees();
     if ui.add(egui::DragValue::new(&mut d).speed(1.0).suffix("°")).changed() {
@@ -453,6 +514,9 @@ fn deg_row(ui: &mut egui::Ui, label: &str, rad: &mut f64) {
     ui.end_row();
 }
 fn level_row(ui: &mut egui::Ui, label: &str, doc: &Doc, id: &mut Id) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     egui::ComboBox::from_id_salt(("lvl", label)).width(120.0).selected_text(doc.level_name(*id)).show_ui(ui, |ui| {
         for l in &doc.levels {
@@ -463,7 +527,7 @@ fn level_row(ui: &mut egui::Ui, label: &str, doc: &Doc, id: &mut Id) {
 }
 /// A choice among the project's phases of work (nothing is shown in a project without phases).
 fn phase_row(ui: &mut egui::Ui, label: &str, phases: &[String], n: &mut u8, none: &str) {
-    if phases.is_empty() {
+    if phases.is_empty() || !want(label) {
         return;
     }
     ui.label(label);
@@ -477,6 +541,9 @@ fn phase_row(ui: &mut egui::Ui, label: &str, phases: &[String], n: &mut u8, none
     ui.end_row();
 }
 fn top_row(ui: &mut egui::Ui, label: &str, doc: &Doc, top: &mut Option<Id>, base: Id) {
+    if !want(label) {
+        return;
+    }
     ui.label(label);
     let text = top.map(|t| format!("Up to level: {}", doc.level_name(t))).unwrap_or_else(|| "Unconnected".into());
     egui::ComboBox::from_id_salt(("top", label)).width(120.0).selected_text(text).show_ui(ui, |ui| {
@@ -537,11 +604,13 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             check_row(ui, "Room Bounding", &mut e.room_bounding);
             // (a wall that leans: 0 stands upright, more leans to its outer side)
             let mut lean = e.num(crate::lean::ANGLE, 0.0);
-            ui.label(crate::lean::ANGLE);
-            if ui.add(egui::DragValue::new(&mut lean).speed(0.5).range(-crate::lean::MOST..=crate::lean::MOST).suffix("°")).on_hover_text("0 stands upright; more leans the wall over to its outer side, less than 0 to its inner side.").changed() {
-                e.set_prop(crate::lean::ANGLE, format!("{}", (lean * 100.0).round() / 100.0));
+            if want(crate::lean::ANGLE) {
+                ui.label(crate::lean::ANGLE);
+                if ui.add(egui::DragValue::new(&mut lean).speed(0.5).range(-crate::lean::MOST..=crate::lean::MOST).suffix("°")).on_hover_text("0 stands upright; more leans the wall over to its outer side, less than 0 to its inner side.").changed() {
+                    e.set_prop(crate::lean::ANGLE, format!("{}", (lean * 100.0).round() / 100.0));
+                }
+                ui.end_row();
             }
-            ui.end_row();
             sect(ui, "Structural");
             check_row(ui, "Structural", &mut e.structural);
             sect(ui, "Dimensions");
@@ -721,7 +790,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 if left != was {
                     e.pts[2] = e.pts[0] * 2.0 - e.pts[2];
                 }
-            } else if e.pts.len() > 2 {
+            } else if e.pts.len() > 2 && want("At the Turns") {
                 ui.label("At the Turns");
                 let mut now = if e.prop("Turns") == "Winders" { "Winders" } else { "Landing" }.to_string();
                 let was = now.clone();
@@ -792,9 +861,11 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
         }
         Text | ModelText => {
             sect(ui, "Text");
-            ui.label("Text");
-            ui.add(egui::TextEdit::multiline(&mut e.text).desired_rows(2).desired_width(130.0));
-            ui.end_row();
+            if want("Text") {
+                ui.label("Text");
+                ui.add(egui::TextEdit::multiline(&mut e.text).desired_rows(2).desired_width(130.0));
+                ui.end_row();
+            }
             len_row(ui, if k == Text { "Text Size (on paper)" } else { "Text Height" }, &mut e.h, u);
             deg_row(ui, "Rotation", &mut e.rot);
         }
@@ -874,6 +945,9 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 check_row(ui, &name, &mut on);
                 t = if on { "Yes".into() } else if t.is_empty() { t } else { "No".into() };
             } else if !list.is_empty() {
+                if !want(&name) {
+                    continue;
+                }
                 ui.label(&name);
                 egui::ComboBox::from_id_salt(("own", &name)).width(120.0).selected_text(t.clone()).show_ui(ui, |ui| {
                     for n in list {
@@ -2052,6 +2126,18 @@ impl App {
         (kinds, ids)
     }
     fn properties(&mut self, ui: &mut egui::Ui) {
+        // at the bottom, as in the original: the rows in their groups, or by name from A to Z or Z to A
+        egui::TopBottomPanel::bottom("props_order").frame(egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(4.0, 2.0))).show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 1.0;
+                for (k, (id, tip)) in [("pp_grouped", "In their groups"), ("pp_az", "By name, from A to Z"), ("pp_za", "By name, from Z to A")].into_iter().enumerate() {
+                    if bar_picture(ui, id, tip, self.prop_order == k as u8).clicked() {
+                        self.prop_order = k as u8;
+                    }
+                }
+            });
+        });
+        let order = self.prop_order;
         let now = ui.input(|i| i.time);
         let before = self.doc.clone();
         let u = self.doc.units;
@@ -2098,7 +2184,7 @@ impl App {
                     }
                 }
                 ui.separator();
-                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
+                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| rows_in_order(ui, order, |ui| {
                     if same {
                         elem_rows(ui, &self.doc, &mut e, u);
                     } else {
@@ -2107,7 +2193,7 @@ impl App {
                         sect(ui, "Other");
                         check_row(ui, "Pinned", &mut e.pinned);
                     }
-                });
+                }));
                 if e != e0 {
                     apply_diff(&mut self.doc, &ids, &e0, &e);
                 }
@@ -2120,7 +2206,7 @@ impl App {
             } else if let Some(gi) = ids.first().and_then(|i| self.doc.grids.iter().position(|g| g.id == *i)) {
                 type_box(ui, "grid", "Grid", "", &[], &mut String::new());
                 shown_row(ui, "Grids (1)");
-                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
+                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| rows_in_order(ui, order, |ui| {
                     sect(ui, "Identity Data");
                     text_row(ui, "Name", &mut self.doc.grids[gi].name);
                     sect(ui, "Dimensions");
@@ -2129,11 +2215,11 @@ impl App {
                     if let Some(r) = g.radius() {
                         ro(ui, "Radius", fmt_len(r, u));
                     }
-                });
+                }));
             } else if let Some(li) = ids.first().and_then(|i| self.doc.levels.iter().position(|l| l.id == *i)) {
                 type_box(ui, "level", "Level", "", &[], &mut String::new());
                 shown_row(ui, "Levels (1)");
-                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
+                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| rows_in_order(ui, order, |ui| {
                     sect(ui, "Identity Data");
                     let old = self.doc.levels[li].name.clone();
                     text_row(ui, "Name", &mut self.doc.levels[li].name);
@@ -2146,7 +2232,7 @@ impl App {
                     }
                     sect(ui, "Constraints");
                     len_row(ui, "Elevation", &mut self.doc.levels[li].elev, u);
-                });
+                }));
                 self.doc.levels.sort_by(|a, b| a.elev.partial_cmp(&b.elev).unwrap());
             } else if let Some(vw) = ids.first().and_then(|i| self.doc.view(*i)).cloned() {
                 type_box(ui, view_picture(vw.kind), vw.kind.one(), "", &[], &mut String::new());
@@ -2174,29 +2260,35 @@ impl App {
                 let mut v = v0.clone();
                 type_box(ui, view_picture(v.kind), v.kind.one(), "", &[], &mut String::new());
                 shown_row(ui, &format!("{}: {}", v.kind.one(), v.name));
-                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| {
+                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| rows_in_order(ui, order, |ui| {
                     if !matches!(v.kind, ViewKind::Schedule | ViewKind::Sheet) {
                         sect(ui, "Graphics");
-                        ui.label("View Scale");
-                        ui.horizontal(|ui| {
-                            ui.label("1 :");
-                            ui.add(egui::DragValue::new(&mut v.scale).speed(1.0).range(1.0..=5000.0));
-                        });
-                        ui.end_row();
-                        ui.label("Detail Level");
-                        egui::ComboBox::from_id_salt("p_detail").width(120.0).selected_text(DETAIL[v.detail.min(2) as usize]).show_ui(ui, |ui| {
-                            for (i, n) in DETAIL.iter().enumerate() {
-                                ui.selectable_value(&mut v.detail, i as u8, *n);
-                            }
-                        });
-                        ui.end_row();
-                        ui.label("Visual Style");
-                        egui::ComboBox::from_id_salt("p_style").width(120.0).selected_text(STYLE[v.style.min(4) as usize]).show_ui(ui, |ui| {
-                            for (i, n) in STYLE.iter().enumerate() {
-                                ui.selectable_value(&mut v.style, i as u8, *n);
-                            }
-                        });
-                        ui.end_row();
+                        if want("View Scale") {
+                            ui.label("View Scale");
+                            ui.horizontal(|ui| {
+                                ui.label("1 :");
+                                ui.add(egui::DragValue::new(&mut v.scale).speed(1.0).range(1.0..=5000.0));
+                            });
+                            ui.end_row();
+                        }
+                        if want("Detail Level") {
+                            ui.label("Detail Level");
+                            egui::ComboBox::from_id_salt("p_detail").width(120.0).selected_text(DETAIL[v.detail.min(2) as usize]).show_ui(ui, |ui| {
+                                for (i, n) in DETAIL.iter().enumerate() {
+                                    ui.selectable_value(&mut v.detail, i as u8, *n);
+                                }
+                            });
+                            ui.end_row();
+                        }
+                        if want("Visual Style") {
+                            ui.label("Visual Style");
+                            egui::ComboBox::from_id_salt("p_style").width(120.0).selected_text(STYLE[v.style.min(4) as usize]).show_ui(ui, |ui| {
+                                for (i, n) in STYLE.iter().enumerate() {
+                                    ui.selectable_value(&mut v.style, i as u8, *n);
+                                }
+                            });
+                            ui.end_row();
+                        }
                         ro(ui, "Hidden Categories", format!("{}", v.hidden_kinds.len()));
                         ro(ui, "Hidden Elements", format!("{}", v.hidden_elems.len()));
                     }
@@ -2213,7 +2305,7 @@ impl App {
                         phase_row(ui, "Phase", &self.doc.phases, &mut v.phase, "Show All");
                         // the phase filter: which of new, existing, demolished and temporary
                         // things the view shows, and which it draws differently
-                        if !self.doc.phase_filters.is_empty() {
+                        if !self.doc.phase_filters.is_empty() && want("Phase Filter") {
                             ui.label("Phase Filter");
                             let name = v.phase_filter.as_ref().map(|f| f.0.clone()).unwrap_or_else(|| "None".to_string());
                             egui::ComboBox::from_id_salt("phase filter").width(120.0).selected_text(name).show_ui(ui, |ui| {
@@ -2244,7 +2336,7 @@ impl App {
                                 "category" => category_name(v.sched_cat).into(),
                                 of => of.chars().next().map(|c| c.to_uppercase().collect::<String>() + &of[c.len_utf8()..]).unwrap_or_default(),
                             }) });
-                            if !v.takeoff {
+                            if !v.takeoff && want("Columns and rows") {
                                 ui.label("Columns and rows");
                                 if ui.button("Edit...").clicked() {
                                     self.sched.setup = Default::default();
@@ -2255,7 +2347,7 @@ impl App {
                         }
                         _ => {}
                     }
-                });
+                }));
                 if v != v0 {
                     if v.scale != v0.scale && v.detail == v0.detail {
                         v.detail = self.detail_at(v.scale);

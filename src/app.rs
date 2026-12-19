@@ -138,6 +138,8 @@ pub struct App {
     pub prop_kind: Option<Kind>,
     /// Pinned things can be picked in the drawing (the status bar's switch, as in the original).
     pub sel_pinned: bool,
+    /// The order of the Properties pane's rows: 0 in their groups, 1 from A to Z, 2 from Z to A.
+    pub prop_order: u8,
     pub show_browser: bool,
     /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
     pub browse: usize,
@@ -295,6 +297,7 @@ impl App {
             show_props: true,
             prop_kind: None,
             sel_pinned: true,
+            prop_order: 0,
             show_browser: true,
             browse: 0,
             browse_find: String::new(),
