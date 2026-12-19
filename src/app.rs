@@ -143,6 +143,10 @@ pub struct App {
     /// The ribbon is folded to its tabs; `ribbon_peek`: a tab's buttons show over the drawing for now.
     pub ribbon_folded: bool,
     pub ribbon_peek: bool,
+    /// The active workset (empty: none): what is made here belongs to it, as in the original.
+    pub active_ws: String,
+    /// The first id a change since the last picture of the window may have given out.
+    pub ws_mark: Option<Id>,
     pub show_browser: bool,
     /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
     pub browse: usize,
@@ -303,6 +307,8 @@ impl App {
             prop_order: 0,
             ribbon_folded: false,
             ribbon_peek: false,
+            active_ws: String::new(),
+            ws_mark: None,
             show_browser: true,
             browse: 0,
             browse_find: String::new(),
@@ -373,12 +379,25 @@ impl App {
 
     // ---------- undo ----------
     pub fn push_undo(&mut self) {
+        self.ws_mark.get_or_insert(self.doc.next_id);
         self.undo.push(self.doc.clone());
         if self.undo.len() > 80 {
             self.undo.remove(0);
         }
         self.redo.clear();
         self.dirty = true;
+    }
+    /// Things made by a change since the last picture of the window go into the active workset.
+    pub fn to_active_workset(&mut self) {
+        let Some(mark) = self.ws_mark.take() else { return };
+        // (another project may have been opened since: its numbers say nothing)
+        if self.active_ws.is_empty() || self.doc.next_id < mark || !self.doc.table("Worksets").iter().any(|r| r[0] == self.active_ws) {
+            return;
+        }
+        let ws = self.active_ws.clone();
+        for e in self.doc.elems.iter_mut().filter(|e| e.id >= mark && e.prop("Workset").is_empty()) {
+            e.set_prop("Workset", &ws);
+        }
     }
     pub fn do_undo(&mut self) {
         if let Some(d) = self.undo.pop() {
@@ -1880,6 +1899,7 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         self.dims_follow(ctx);
+        self.to_active_workset();
         self.fix_views();
         self.show_edges(ctx);
         self.sys_end();

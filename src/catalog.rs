@@ -441,7 +441,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Share", &[b("shared_views", "Shared Views", "Views shared with others")]),
         ],
-        more: "Active Workset|Coordination Model Changes",
+        more: "Coordination Model Changes",
     },
     Tab {
         name: "View",

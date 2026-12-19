@@ -252,8 +252,12 @@ follows the original as well:
 - **The drawing's upper right**: the navigation wheel and zoom (to fit, in and out).
 - **View tabs**: a small picture of the kind of view, and at the right end the list of open
   views with Close Inactive Views.
-- **Status bar**, at the right: the switch that lets pinned things be picked or not, and the
-  filter with the number selected; click it to keep only some kinds of them.
+- **Status bar**, at the right: the active workset (what you make from then on belongs to it),
+  the switch that lets pinned things be picked or not, and the filter with the number
+  selected; click it to keep only some kinds of them.
+- **The ribbon** folds to its tabs with the small button after them; folded, a tab shows its
+  buttons over the drawing until one is used. **Properties** orders its rows in their groups
+  or by name (the three small buttons at its bottom left).
 - On Linux the window has rounded corners, as on macOS and Windows 11.
 
 ## Build it

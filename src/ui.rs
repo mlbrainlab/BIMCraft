@@ -2090,6 +2090,21 @@ impl App {
                             self.sel.retain(|i| !doc.get(*i).is_some_and(|e| e.pinned));
                         }
                     }
+                    // and, as in the original, the active workset: what is made here belongs to it
+                    let sets: Vec<String> = self.doc.table("Worksets").into_iter().map(|r| r[0].clone()).collect();
+                    if !sets.is_empty() {
+                        if !self.active_ws.is_empty() && !sets.contains(&self.active_ws) {
+                            self.active_ws.clear();
+                        }
+                        let shown = if self.active_ws.is_empty() { "No active workset".to_string() } else { self.active_ws.clone() };
+                        ui.separator();
+                        egui::ComboBox::from_id_salt("active workset").width(150.0).selected_text(shown).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.active_ws, String::new(), "No active workset");
+                            for w in &sets {
+                                ui.selectable_value(&mut self.active_ws, w.clone(), w);
+                            }
+                        }).response.on_hover_text("Active Workset: what you make from now on belongs to it");
+                    }
                     ui.separator();
                     ui.label(if self.doc.units == UnitSys::Metric { "Millimetres" } else { "Feet and inches" });
                     ui.separator();
@@ -3337,6 +3352,31 @@ mod browser_tests {
         app.sel = walls.clone();
         assert_eq!(app.prop_pick().1, walls);
         assert_eq!(app.prop_kind, None);
+    }
+    #[test]
+    fn what_is_made_goes_into_the_active_workset() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let before: Vec<Id> = app.doc.elems.iter().map(|e| e.id).collect();
+        let add = |app: &mut crate::app::App| {
+            app.push_undo();
+            let id = app.doc.new_id();
+            let mut e = app.doc.elems[0].clone();
+            e.id = id;
+            e.props.remove("Workset");
+            app.doc.elems.push(e);
+            app.to_active_workset();
+            id
+        };
+        let first = add(&mut app);
+        assert_eq!(app.doc.get(first).unwrap().prop("Workset"), "", "none is active at first");
+        app.active_ws = "Workset1".into();
+        let second = add(&mut app);
+        assert_eq!(app.doc.get(second).unwrap().prop("Workset"), "Workset1");
+        assert!(before.iter().all(|i| app.doc.get(*i).unwrap().prop("Workset").is_empty()), "what was there stays as it was");
+        // a workset the project does not have is not given
+        app.active_ws = "Nobody's".into();
+        let third = add(&mut app);
+        assert_eq!(app.doc.get(third).unwrap().prop("Workset"), "");
     }
     #[test]
     fn pinned_things_are_picked_only_while_allowed() {
