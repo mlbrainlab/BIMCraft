@@ -1113,6 +1113,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.5, 0.38), (0.5, 0.64), Stroke::new(2.0, ink));
             p.circle_filled(q(0.5, 0.76), 1.4, ink);
         }
+        _ if crate::icons::draw(p, r, id) => {}
         _ => {
             p.rect(r.shrink(2.0), 4.0, paper, Stroke::new(1.0, c4()));
             let initials: String = label.split_whitespace().filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(2).collect();
