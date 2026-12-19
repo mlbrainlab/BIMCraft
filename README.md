@@ -98,9 +98,12 @@ computers and a real drive between them.
 
 **Add-Ins, Assistant** opens a conversation with an AI model that works in the open project:
 it answers questions about it, checks it and changes it, with the same tools, rules and record
-as assistants from outside. It is a window of its own: it can stand anywhere on the screen,
-beside BIMCraft or on a second screen, and stays in front unless you untick "Stay in front".
-A change that waits for your yes can be allowed or refused there too. You bring the key (the
+as assistants from outside. As in the original, it stands at the right of BIMCraft's window,
+with the conversation filling it and the settings (service, model, key, what it may do) behind
+the small cog at its top; the settings also show while something they need is missing. With
+"At the right of BIMCraft" unticked it is a window of its own instead: it can stand anywhere on
+the screen, beside BIMCraft or on a second screen, and stays in front unless you untick "Stay in
+front". A change that waits for your yes can be allowed or refused there too. You bring the key (the
 service bills you, not BIMCraft):
 
 | Service | Where the key comes from |
@@ -233,7 +236,25 @@ buttons (All, Views, Legends, Schedules, Sheets, Families, Groups, Links) and a 
 lists views as the original does by default: by discipline, then by kind and type of view, as
 in "Floor Plans (Architectural Plan)". Views from a Revit file keep the discipline and type the
 file gives them; views made here are Architectural. Manage, Additional Settings, Browser
-Organization can list them all together instead.
+Organization can list them all together instead. Its tree has the original's dotted lines and
+a small picture before each view, sheet and family type.
+
+Every ribbon button has a picture of BIMCraft's own (no pictures of the original are used),
+and buttons the original shows as a picture alone are shown so here too. The rest of the window
+follows the original as well:
+
+- **Properties**: at the top, a box with the picture and the type of what is selected (click it
+  for the other types), then the list of what is selected by kind ("Walls (2)"; with several
+  kinds selected, choose whose properties show) and **Edit Type**.
+- **The row under the drawing**: the scale, then small pictures that open lists: detail level,
+  visual style, sun (Solar Study, Sun Settings), temporary hide/isolate, reveal hidden, zoom to
+  fit.
+- **The drawing's upper right**: the navigation wheel and zoom (to fit, in and out).
+- **View tabs**: a small picture of the kind of view, and at the right end the list of open
+  views with Close Inactive Views.
+- **Status bar**, at the right: the switch that lets pinned things be picked or not, and the
+  filter with the number selected; click it to keep only some kinds of them.
+- On Linux the window has rounded corners, as on macOS and Windows 11.
 
 ## Build it
 
