@@ -543,14 +543,18 @@ pub struct ChatState {
     icon: Option<Arc<egui::IconData>>,
     /// it is a window of its own (not drawn inside BIMCraft's)
     pub(crate) own: bool,
+    /// the settings show instead of only the conversation
+    setup: bool,
 }
 impl App {
     pub fn chat_cmd(&mut self, id: &str) -> bool {
         match id {
             "assistant" => self.kit.chat.open = true,
             "assistant_demo" if self.shot.is_some() => {
-                // (for pictures only: a conversation to look at)
+                // (for pictures only: a conversation to look at; nothing is kept in pictures)
                 self.kit.chat.open = true;
+                let id = self.kit.opts.chat.service.clone();
+                self.kit.opts.chat.agreed.push(id);
                 *self.kit.chat.lines.lock().unwrap() = vec![
                     Said::Me("How many doors are on Level 1, and are any of them narrower than 800 mm?".into()),
                     Said::Did("project summary".into(), true),
@@ -748,6 +752,41 @@ impl App {
                 Err(e) => self.kit.chat.said = e,
             }
         }
+        let agreed = s.id == "local" || self.kit.opts.chat.agreed.iter().any(|a| a == s.id);
+        // (pictures made with --screenshot see no key, but should show the conversation)
+        let keyless = !s.env.is_empty() && self.key_of(s).is_none() && self.shot.is_none();
+        // as in the original: a row of small buttons, the conversation and the settings, and a new conversation at the right
+        let lines_now = !self.kit.chat.lines.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let mut tab = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
+                let (r, resp) = ui.allocate_exact_size(egui::vec2(30.0, 28.0), egui::Sense::click());
+                if on {
+                    ui.painter().line_segment([r.left_bottom() + egui::vec2(4.0, 0.0), r.right_bottom() - egui::vec2(4.0, 0.0)], egui::Stroke::new(2.0, crate::ui::focus()));
+                }
+                if resp.hovered() {
+                    ui.painter().rect_filled(r, 3.0, crate::ui::hover());
+                }
+                crate::icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(18.0, 18.0)), id);
+                resp.on_hover_text(tip).clicked()
+            };
+            let forced = !agreed || keyless;
+            if tab(ui, "as_talk", "The conversation", !self.kit.chat.setup && !forced) {
+                self.kit.chat.setup = false;
+            }
+            if tab(ui, "as_setup", "Settings: the service, the model, your key and what the assistant may do", self.kit.chat.setup || forced) {
+                self.kit.chat.setup = !self.kit.chat.setup;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add_enabled(!busy && lines_now, egui::Button::new(egui::RichText::new("+").size(18.0)).frame(false)).on_hover_text("New conversation").clicked() {
+                    self.chat_new();
+                }
+            });
+        });
+        ui.separator();
+        // the settings show when asked for, and while the assistant cannot work without them
+        let setup = self.kit.chat.setup || !agreed || keyless;
+        if setup {
         egui::Grid::new("assistant setup").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
             ui.label("Service:");
             ui.add_enabled_ui(!busy, |ui| {
@@ -857,7 +896,6 @@ impl App {
                 ui.label(egui::RichText::new("The key goes to this service only. It is never written into a project, the record or a message.").color(grey_text()));
             });
         }
-        let agreed = s.id == "local" || self.kit.opts.chat.agreed.iter().any(|a| a == s.id);
         if !agreed {
             ui.group(|ui| {
                 ui.label(format!("What you write here, and what the assistant looks up in the project to answer (names, sizes, values, pictures of views), goes to {} under your key and their terms. BIMCraft sends it nowhere else and adds nothing about you.", if s.id == "other" { "the service at the address above" } else { s.name }));
@@ -881,12 +919,29 @@ impl App {
             }
         });
         ui.separator();
+        }
         // the conversation
         let lines = self.kit.chat.lines.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let room = (ui.available_height() - 120.0).max(140.0);
-        egui::ScrollArea::vertical().id_salt("conversation").max_height(room).min_scrolled_height(room).auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("conversation").max_height(room).min_scrolled_height(room).auto_shrink([false, false]).stick_to_bottom(!lines.is_empty()).show(ui, |ui| {
             if lines.is_empty() {
-                ui.label(egui::RichText::new("Ask about the project, or ask for a change. For example: \"Which rooms are smaller than 10 m²?\", \"Check the model for problems\", \"Add a 900 mm door in the middle of the north wall of the kitchen\".").color(grey_text()));
+                ui.label(egui::RichText::new("Ask about the project, or ask for a change. Click one of these to start with it:").color(grey_text()));
+                ui.add_space(4.0);
+                for q in ["Which rooms are smaller than 10 m²?", "Check the model for problems.", "Add a 900 mm door in the middle of the north wall of the kitchen."] {
+                    let r = egui::Frame::none().stroke(egui::Stroke::new(1.0, crate::ui::c3())).rounding(4.0).inner_margin(egui::Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(format!("↪  {q}"));
+                    });
+                    let r = ui.interact(r.response.rect, egui::Id::new(("suggestion", q)), egui::Sense::click());
+                    if r.hovered() {
+                        ui.painter().rect_stroke(r.rect, 4.0, egui::Stroke::new(1.0, crate::ui::focus()));
+                    }
+                    if r.clicked() && agreed {
+                        self.kit.chat.text = q.to_string();
+                        ui.memory_mut(|m| m.request_focus(egui::Id::new("assistant input")));
+                    }
+                    ui.add_space(4.0);
+                }
             }
             for l in &lines {
                 match l {
@@ -944,9 +999,6 @@ impl App {
                     let _ = c.kill();
                     let _ = c.wait();
                 }
-            }
-            if ui.add_enabled(!busy && !lines.is_empty(), egui::Button::new("New Conversation")).clicked() {
-                self.chat_new();
             }
         });
         if !self.kit.chat.said.is_empty() {

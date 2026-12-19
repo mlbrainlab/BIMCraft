@@ -1561,6 +1561,16 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.06, 0.48), (0.48, 0.06), Stroke::new(3.0, red));
             pen.shape(&[(0.56, 0.56), (0.96, 0.7), (0.78, 0.78), (0.7, 0.96)], paper, s);
         }
+        // ---- the assistant's own row ----
+        "as_talk" => {
+            pen.round((0.06, 0.12), (0.94, 0.7), 0.14, paper, s);
+            pen.shape(&[(0.24, 0.68), (0.46, 0.68), (0.22, 0.92)], paper, s);
+            pen.rect((0.25, 0.66), (0.45, 0.72), paper, Stroke::NONE);
+            for x in [0.3, 0.5, 0.7] {
+                pen.dot((x, 0.41), ink);
+            }
+        }
+        "as_setup" => pen.cog((0.5, 0.5), 0.4, paper, s),
         _ => return false,
     }
     true
