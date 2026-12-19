@@ -1,7 +1,7 @@
 //! Everything around the drawing area: quick bar, ribbon, options bar, properties, project browser, dialogs.
 use crate::app::*;
 use crate::canvas::chainable;
-use crate::catalog::{Btn, KEYS, TABS};
+use crate::catalog::{Btn, Size, KEYS, TABS};
 use crate::geom::*;
 use crate::model::*;
 use crate::units::*;
@@ -1121,12 +1121,93 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
     }
 }
 
+/// The buttons along the top of the Project Browser, as in the original: what each shows.
+pub const BROWSE: [(&str, &str); 8] = [
+    ("All", "Views, legends, schedules, sheets, families, groups and links"),
+    ("Views", "Plans, 3D views, elevations, sections and drafting views"),
+    ("Legends", "Legend views"),
+    ("Schedules", "Schedules and quantities"),
+    ("Sheets", "Sheets"),
+    ("Families", "The types of each category, to place or change"),
+    ("Groups", "Groups of elements"),
+    ("Links", "Linked files"),
+];
+
+/// BIMCraft's own small pictures for the Project Browser's buttons.
+fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
+    let ink = pick(0x3C4650, 0xD8DEE6);
+    let blue = pick(0x2D6FB4, 0x7DB4EA);
+    let s = Stroke::new(1.2, ink);
+    let q = |x: f32, y: f32| egui::pos2(r.left() + x * r.width(), r.top() + y * r.height());
+    let line = |a: (f32, f32), b: (f32, f32), st: Stroke| {
+        p.line_segment([q(a.0, a.1), q(b.0, b.1)], st);
+    };
+    match k {
+        // everything: a house
+        0 => {
+            p.add(egui::Shape::closed_line(vec![q(0.1, 0.5), q(0.5, 0.1), q(0.9, 0.5), q(0.8, 0.5), q(0.8, 0.92), q(0.2, 0.92), q(0.2, 0.5)], s));
+            p.rect_filled(egui::Rect::from_min_max(q(0.42, 0.62), q(0.58, 0.92)), 0.0, blue);
+        }
+        // views: a frame with corner marks
+        1 => {
+            p.rect_stroke(egui::Rect::from_min_max(q(0.2, 0.2), q(0.8, 0.8)), 0.0, s);
+            for (a, b) in [((0.05, 0.05), (0.3, 0.05)), ((0.05, 0.05), (0.05, 0.3)), ((0.95, 0.95), (0.7, 0.95)), ((0.95, 0.95), (0.95, 0.7))] {
+                line(a, b, Stroke::new(1.2, blue));
+            }
+        }
+        // legends: swatches with lines beside them
+        2 => {
+            for y in [0.12, 0.42, 0.72] {
+                p.rect_filled(egui::Rect::from_min_max(q(0.08, y), q(0.32, y + 0.18)), 0.0, blue);
+                line((0.42, y + 0.09), (0.92, y + 0.09), s);
+            }
+        }
+        // schedules: a table
+        3 => {
+            p.rect_stroke(egui::Rect::from_min_max(q(0.08, 0.12), q(0.92, 0.88)), 0.0, s);
+            p.rect_filled(egui::Rect::from_min_max(q(0.08, 0.12), q(0.92, 0.3)), 0.0, blue);
+            for y in [0.5, 0.7] {
+                line((0.08, y), (0.92, y), s);
+            }
+            line((0.4, 0.3), (0.4, 0.88), s);
+        }
+        // sheets: a page with a title block
+        4 => {
+            p.rect_stroke(egui::Rect::from_min_max(q(0.15, 0.05), q(0.85, 0.95)), 0.0, s);
+            p.rect_filled(egui::Rect::from_min_max(q(0.55, 0.65), q(0.85, 0.95)), 0.0, blue);
+        }
+        // families: three shapes
+        5 => {
+            p.circle_stroke(q(0.3, 0.3), r.width() * 0.2, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.55, 0.1), q(0.92, 0.47)), 0.0, s);
+            p.add(egui::Shape::convex_polygon(vec![q(0.5, 0.55), q(0.82, 0.92), q(0.18, 0.92)], blue, Stroke::NONE));
+        }
+        // groups: two boxes inside a dashed one
+        6 => {
+            p.add(egui::Shape::dashed_line(&[q(0.05, 0.05), q(0.95, 0.05), q(0.95, 0.95), q(0.05, 0.95), q(0.05, 0.05)], Stroke::new(1.0, ink), 2.0, 2.0));
+            p.rect_filled(egui::Rect::from_min_max(q(0.2, 0.2), q(0.48, 0.48)), 0.0, blue);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.52, 0.52), q(0.8, 0.8)), 0.0, s);
+        }
+        // links: two rings of a chain
+        _ => {
+            let st = Stroke::new(1.6, blue);
+            p.add(egui::Shape::closed_line(vec![q(0.08, 0.55), q(0.3, 0.33), q(0.45, 0.48), q(0.23, 0.7)], st));
+            p.add(egui::Shape::closed_line(vec![q(0.55, 0.52), q(0.77, 0.3), q(0.92, 0.45), q(0.7, 0.67)], st));
+            line((0.35, 0.58), (0.65, 0.42), Stroke::new(1.6, ink));
+        }
+    }
+}
+
 /// One big button of the ribbon. A button with related tools shows a small arrow: a click on
 /// its picture starts the main tool, a click on its name opens the list of related tools.
 /// Returns the command to run, or the name of a listed tool that is not built yet.
 fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static str>, Option<&'static str>) {
     let drops = crate::catalog::drops(b.id);
-    let galley = ui.painter().layout(b.label.to_string(), egui::FontId::proportional(12.0), ink(), 74.0);
+    // (two-word names break onto two lines, as in the original)
+    // (but never inside a word)
+    let font = egui::FontId::proportional(12.0);
+    let longest = b.label.split_whitespace().map(|w| ui.painter().layout_no_wrap(w.to_string(), font.clone(), ink()).size().x).fold(0.0f32, f32::max);
+    let galley = ui.painter().layout(b.label.to_string(), font, ink(), longest.max(56.0) + 1.0);
     let two_rows = galley.rows.len() > 1;
     let w = (galley.size().x + if drops.is_some() && two_rows { 22.0 } else { 10.0 }).max(48.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 74.0), egui::Sense::click());
@@ -1167,30 +1248,77 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
         }
     }
     egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
-        roomy(ui);
-        ui.spacing_mut().item_spacing.y = 2.0;
-        let font = egui::FontId::proportional(14.5);
-        let wide = drops.iter().map(|d| ui.painter().layout_no_wrap(d.0.to_string(), font.clone(), ink()).size().x).fold(150.0f32, f32::max) + 62.0;
-        for (name, cmd) in drops {
-            if cmd.is_empty() {
-                if ui.add(egui::Button::new(RichText::new(format!("{}  (not built yet)", name)).color(grey_text())).frame(false)).clicked() {
-                    out.1 = Some(*name);
-                    ui.memory_mut(|m| m.close_popup());
-                }
-            } else {
-                // the whole row can be clicked, not only the words
-                let (row, r) = ui.allocate_exact_size(egui::vec2(wide, 36.0), egui::Sense::click());
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name));
-                if r.hovered() || r.has_focus() {
-                    ui.painter().rect(row, 3.0, hover(), Stroke::new(1.0, halo()));
-                }
-                icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(row.left() + 24.0, row.center().y), egui::vec2(24.0, 24.0)), cmd, name);
-                ui.painter().text(egui::pos2(row.left() + 46.0, row.center().y), egui::Align2::LEFT_CENTER, *name, font.clone(), ink());
-                if r.clicked() {
-                    out.0 = Some(*cmd);
-                    ui.memory_mut(|m| m.close_popup());
-                }
-            }
+        if let Some(c) = tool_list(ui, drops) {
+            out.0 = Some(c);
+            ui.memory_mut(|m| m.close_popup());
+        }
+    });
+    out
+}
+
+/// A list of tools with their pictures, as under a button or a panel's name. Returns the one clicked.
+fn tool_list(ui: &mut egui::Ui, tools: &'static [(&'static str, &'static str)]) -> Option<&'static str> {
+    roomy(ui);
+    ui.spacing_mut().item_spacing.y = 2.0;
+    let font = egui::FontId::proportional(14.5);
+    let wide = tools.iter().map(|d| ui.painter().layout_no_wrap(d.0.to_string(), font.clone(), ink()).size().x).fold(150.0f32, f32::max) + 62.0;
+    let mut out = None;
+    for (name, cmd) in tools {
+        // the whole row can be clicked, not only the words
+        let (row, r) = ui.allocate_exact_size(egui::vec2(wide, 36.0), egui::Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name));
+        if r.hovered() || r.has_focus() {
+            ui.painter().rect(row, 3.0, hover(), Stroke::new(1.0, halo()));
+        }
+        icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(row.left() + 24.0, row.center().y), egui::vec2(24.0, 24.0)), cmd, name);
+        ui.painter().text(egui::pos2(row.left() + 46.0, row.center().y), egui::Align2::LEFT_CENTER, *name, font.clone(), ink());
+        if r.clicked() {
+            out = Some(*cmd);
+        }
+    }
+    out
+}
+
+/// One small button of the ribbon, three of which stand in a column: a picture, and its name
+/// beside it unless it is a picture-only button. One with related tools shows a small arrow
+/// after it that opens them. Returns the command to run.
+fn small_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> Option<&'static str> {
+    let drops = crate::catalog::drops(b.id);
+    let named = b.size == Size::Small;
+    let galley = named.then(|| ui.painter().layout_no_wrap(b.label.replace("/ ", "/").replace("- ", "-"), egui::FontId::proportional(12.0), ink()));
+    let w = 24.0 + galley.as_ref().map(|g| g.size().x + 6.0).unwrap_or(0.0) + if drops.is_some() { 12.0 } else { 0.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 23.0), egui::Sense::click());
+    let popup_id = ui.make_persistent_id(("ribbon_small_drop", b.id, b.label));
+    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let resp = if open { resp } else { resp.on_hover_text(if named { b.tip.to_string() } else { format!("{}\n{}", b.label, b.tip) }) };
+    let p = ui.painter();
+    if active || open {
+        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()));
+    } else if resp.hovered() {
+        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()));
+    }
+    icon(p, egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(18.0, 18.0)), b.id, b.label);
+    if let Some(g) = galley {
+        p.galley(egui::pos2(rect.left() + 27.0, rect.center().y - g.size().y * 0.5), g, ink());
+    }
+    let Some(drops) = drops else {
+        return resp.clicked().then_some(b.id);
+    };
+    let c = egui::pos2(rect.right() - 6.0, rect.center().y);
+    p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-3.5, -2.0), c + egui::vec2(3.5, -2.0), c + egui::vec2(0.0, 2.5)], grey_text(), Stroke::NONE));
+    let mut out = None;
+    if resp.clicked() {
+        let on_arrow = resp.interact_pointer_pos().map(|q| q.x >= rect.right() - 12.0).unwrap_or(false);
+        if on_arrow || open {
+            ui.memory_mut(|m| m.toggle_popup(popup_id));
+        } else {
+            out = Some(b.id);
+        }
+    }
+    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+        if let Some(c) = tool_list(ui, drops) {
+            out = Some(c);
+            ui.memory_mut(|m| m.close_popup());
         }
     });
     out
@@ -1386,52 +1514,64 @@ impl App {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 1.0;
                             ui.horizontal(|ui| {
-                                for b in panel.btns {
-                                    let active = self.tool_cmd == b.id || (b.id == "modify" && self.tool == Tool::Select) || (b.id == "thin_lines" && self.thin);
-                                    let (cmd, missing) = ribbon_button(ui, b, active);
-                                    if let Some(c) = cmd {
-                                        run = Some(c.to_string());
+                                ui.set_min_height(74.0);
+                                // large buttons one by one; small ones three to a column, as in the original
+                                let mut k = 0;
+                                while k < panel.btns.len() {
+                                    let b = &panel.btns[k];
+                                    if b.size == Size::Big {
+                                        let active = self.tool_cmd == b.id || (b.id == "modify" && self.tool == Tool::Select) || (b.id == "thin_lines" && self.thin);
+                                        let (cmd, missing) = ribbon_button(ui, b, active);
+                                        if let Some(c) = cmd {
+                                            run = Some(c.to_string());
+                                        }
+                                        if missing.is_some() {
+                                            not_built = missing;
+                                        }
+                                        k += 1;
+                                        continue;
                                     }
-                                    if missing.is_some() {
-                                        not_built = missing;
-                                    }
-                                }
-                            });
-                            ui.label(RichText::new(panel.name).size(11.5).color(grey_text()));
-                        });
-                        ui.separator();
-                    }
-                    // the rest of the tab's tools, as lists by subject
-                    let groups = crate::catalog::TOOLS.iter().find(|t| t.0 == tab.name).map(|t| t.1).unwrap_or(&[]);
-                    for part in groups.chunks(3) {
-                        ui.vertical(|ui| {
-                            ui.add_space(3.0);
-                            ui.spacing_mut().button_padding = egui::vec2(10.0, 4.0);
-                            for (title, tools) in part {
-                                ui.menu_button(format!("{}  ⏷", title), |ui| {
-                                    roomy(ui);
-                                    egui::ScrollArea::vertical().max_height((ctx.screen_rect().height() - 190.0).clamp(300.0, 720.0)).show(ui, |ui| {
-                                        for (name, id) in *tools {
-                                            let on = self.tool_cmd == *id;
-                                            if ui.selectable_label(on, *name).clicked() {
-                                                run = Some(id.to_string());
-                                                ui.close_menu();
+                                    let end = (k..panel.btns.len()).find(|&j| panel.btns[j].size == Size::Big || j - k == 3).unwrap_or(panel.btns.len());
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.0;
+                                        ui.add_space(1.0);
+                                        for b in &panel.btns[k..end] {
+                                            let active = self.tool_cmd == b.id || (b.id == "thin_lines" && self.thin);
+                                            if let Some(c) = small_button(ui, b, active) {
+                                                run = Some(c.to_string());
                                             }
                                         }
                                     });
+                                    k = end;
+                                }
+                            });
+                            // the panel's name; with a small arrow when more tools open below it
+                            if panel.down.is_empty() {
+                                ui.label(RichText::new(panel.name).size(11.5).color(grey_text()));
+                            } else {
+                                let resp = ui.add(egui::Label::new(RichText::new(format!("{}  ⏷", panel.name)).size(11.5).color(grey_text())).sense(egui::Sense::click())).on_hover_text("More tools of this panel");
+                                let popup_id = ui.make_persistent_id(("panel_down", tab.name, panel.name));
+                                if resp.clicked() {
+                                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                                }
+                                egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                                    if let Some(c) = tool_list(ui, panel.down) {
+                                        run = Some(c.to_string());
+                                        ui.memory_mut(|m| m.close_popup());
+                                    }
                                 });
                             }
                         });
+                        ui.separator();
                     }
                     if !tab.more.is_empty() {
-                        ui.separator();
                         ui.vertical(|ui| {
                             ui.add_space(24.0);
                             ui.spacing_mut().button_padding = egui::vec2(10.0, 6.0);
                             let n = tab.more.split('|').count();
                             ui.menu_button(format!("Not built ({})", n), |ui| {
                                 roomy(ui);
-                                ui.label(RichText::new("These need an online service of the original's maker, or read a file\nformat that is not published. They are not built:").color(grey_text()));
+                                ui.label(RichText::new("These buttons of the original are not built here. Some need an online\nservice of the original's maker; the others are not built yet:").color(grey_text()));
                                 for name in tab.more.split('|') {
                                     if ui.button(name).clicked() {
                                         not_built = Some(name);
@@ -1818,24 +1958,76 @@ impl App {
     }
 
     fn browser(&mut self, ui: &mut egui::Ui) {
+        // as in the original: a row of buttons that choose what the tree shows, then a search box
+        egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(4.0, 2.0)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for (k, (name, tip)) in BROWSE.iter().enumerate() {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+                    let on = self.browse == k;
+                    if on {
+                        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()));
+                    } else if resp.hovered() {
+                        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()));
+                    }
+                    browse_icon(ui.painter(), r.shrink(4.0), k);
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, *name));
+                    if resp.on_hover_text(format!("{name}\n{tip}")).clicked() {
+                        self.browse = k;
+                    }
+                }
+            });
+        });
+        egui::Frame::none().inner_margin(egui::Margin::symmetric(6.0, 4.0)).show(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.browse_find).hint_text("🔍  Search").desired_width(f32::INFINITY));
+        });
+        let find = self.browse_find.trim().to_lowercase();
+        // a new choice of button or new search words open what they show (once: it can be closed again)
+        let changed = ui.data_mut(|d| {
+            let key = egui::Id::new("browse_last");
+            let now = (self.browse, find.clone());
+            let was = d.get_temp::<(usize, String)>(key);
+            d.insert_temp(key, now.clone());
+            was.is_some_and(|w| w != now)
+        });
+        let force = |on: bool| (changed && on).then_some(true);
+        let shows = |k: usize| self.browse == 0 || self.browse == k;
+        let (views, legends, schedules, sheets, families, groups, links) = (shows(1), shows(2), shows(3), shows(4), shows(5), shows(6), shows(7));
         egui::ScrollArea::vertical().id_salt("browser_scroll").auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(3.0);
             ui.spacing_mut().indent = 14.0;
-            egui::CollapsingHeader::new("Views (all)").default_open(true).show(ui, |ui| {
-                for (kind, title) in [(ViewKind::Plan, "Floor Plans"), (ViewKind::Ceiling, "Ceiling Plans"), (ViewKind::ThreeD, "3D Views"), (ViewKind::Elevation, "Elevations (Building Elevation)"), (ViewKind::Section, "Sections (Building Section)"), (ViewKind::Drafting, "Drafting Views (Detail)")] {
-                    self.view_group(ui, kind, title, false);
-                }
-            });
-            self.view_group(ui, ViewKind::Legend, "Legends", true);
-            self.view_group(ui, ViewKind::Schedule, "Schedules/Quantities (all)", true);
-            self.view_group(ui, ViewKind::Sheet, "Sheets (all)", true);
-            egui::CollapsingHeader::new("Families").default_open(false).show(ui, |ui| {
+            if views {
+                egui::CollapsingHeader::new("Views (all)").default_open(true).open(force(true)).show(ui, |ui| {
+                    for (kind, title) in [(ViewKind::Plan, "Floor Plans"), (ViewKind::Ceiling, "Ceiling Plans"), (ViewKind::ThreeD, "3D Views"), (ViewKind::Elevation, "Elevations (Building Elevation)"), (ViewKind::Section, "Sections (Building Section)"), (ViewKind::Drafting, "Drafting Views (Detail)")] {
+                        self.view_group(ui, kind, title, false, &find, changed);
+                    }
+                });
+            }
+            if legends {
+                self.view_group(ui, ViewKind::Legend, "Legends", true, &find, changed);
+            }
+            if schedules {
+                self.view_group(ui, ViewKind::Schedule, "Schedules/Quantities (all)", true, &find, changed);
+            }
+            if sheets {
+                self.view_group(ui, ViewKind::Sheet, "Sheets (all)", true, &find, changed);
+            }
+            if groups {
+                self.browse_groups(ui, &find, changed);
+            }
+            if links {
+                self.browse_links(ui, &find, changed);
+            }
+            if !families {
+                return;
+            }
+            egui::CollapsingHeader::new("Families").default_open(self.browse == 5).open(force(self.browse == 5 || !find.is_empty())).show(ui, |ui| {
                 for k in ALL_KINDS {
-                    let names: Vec<String> = self.doc.types_of(*k).iter().map(|t| t.name.clone()).collect();
+                    let names: Vec<String> = self.doc.types_of(*k).iter().map(|t| t.name.clone()).filter(|n| find.is_empty() || n.to_lowercase().contains(&find) || k.label().to_lowercase().contains(&find)).collect();
                     if names.is_empty() {
                         continue;
                     }
-                    egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).show(ui, |ui| {
+                    egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).open(force(!find.is_empty())).show(ui, |ui| {
                         for n in names {
                             let r = ui.selectable_label(false, &n).on_hover_text("Click to place this type");
                             if r.clicked() {
@@ -1878,7 +2070,65 @@ impl App {
         rows.iter().find(|r| scale < r.0).map(|r| r.1).unwrap_or(0)
     }
 
-    fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool) {
+    /// Groups: those made here (elements that share a group), and those that came with a file.
+    fn browse_groups(&mut self, ui: &mut egui::Ui, find: &str, changed: bool) {
+        let mut made: Vec<(Id, usize)> = vec![];
+        for e in &self.doc.elems {
+            if e.group != 0 {
+                match made.iter_mut().find(|m| m.0 == e.group) {
+                    Some(m) => m.1 += 1,
+                    None => made.push((e.group, 1)),
+                }
+            }
+        }
+        let mut from_file: Vec<(String, usize)> = vec![];
+        for g in &self.doc.groups {
+            match from_file.iter_mut().find(|m| m.0 == g.ty) {
+                Some(m) => m.1 += 1,
+                None => from_file.push((g.ty.clone(), 1)),
+            }
+        }
+        egui::CollapsingHeader::new("Groups").default_open(self.browse == 6).open((changed && (self.browse == 6 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+            if made.is_empty() && from_file.is_empty() {
+                ui.label(RichText::new("No groups. Select elements and use Create Group (GP).").color(grey_text()));
+            }
+            for (k, (g, n)) in made.iter().enumerate() {
+                let name = format!("Group {} ({} elements)", k + 1, n);
+                if !find.is_empty() && !name.to_lowercase().contains(find) {
+                    continue;
+                }
+                if ui.selectable_label(false, name).on_hover_text("Click to select the group").clicked() {
+                    self.sel = self.doc.elems.iter().filter(|e| e.group == *g).map(|e| e.id).collect();
+                }
+            }
+            for (ty, n) in &from_file {
+                let name = format!("{ty} ({n} placed)");
+                if find.is_empty() || name.to_lowercase().contains(find) {
+                    ui.label(name).on_hover_text("Came with the file: what it holds stands in the project on its own");
+                }
+            }
+        });
+    }
+    /// Linked files, by kind.
+    fn browse_links(&mut self, ui: &mut egui::Ui, find: &str, changed: bool) {
+        let mut open = false;
+        egui::CollapsingHeader::new("Links").default_open(self.browse == 7).open((changed && (self.browse == 7 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+            if self.doc.kit.links.is_empty() {
+                ui.label(RichText::new("Nothing is linked. Use the Link panel on the Insert tab.").color(grey_text()));
+            }
+            for l in &self.doc.kit.links {
+                let name = format!("{} ({}{})", l.name, l.what, if l.loaded { "" } else { ", unloaded" });
+                if (find.is_empty() || name.to_lowercase().contains(find)) && ui.selectable_label(false, name).on_hover_text(format!("{}\nClick to manage links", l.path)).clicked() {
+                    open = true;
+                }
+            }
+        });
+        if open {
+            self.cmd("manage_links", ui.ctx());
+        }
+    }
+
+    fn view_group(&mut self, ui: &mut egui::Ui, kind: ViewKind, title: &str, always: bool, find: &str, changed: bool) {
         let sort = self.doc.setting("Browser Organization", "Sort views by (Name/Level/Scale)", 1);
         let only = self.doc.setting("Browser Organization", "Show only views on sheets (Yes/No)", 1) == "Yes" && !matches!(kind, ViewKind::Sheet);
         let key = |v: &View| match sort.as_str() {
@@ -1888,14 +2138,14 @@ impl App {
         };
         let mut views: Vec<&View> = self.doc.views.iter().filter(|v| v.kind == kind && (!only || self.doc.views.iter().any(|s| s.placed.iter().any(|p| p.view == v.id)))).collect();
         views.sort_by(|a, b| key(a).total_cmp(&key(b)));
-        let mut items: Vec<(Id, String)> = views.into_iter().map(|v| (v.id, if kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() })).collect();
+        let mut items: Vec<(Id, String)> = views.into_iter().map(|v| (v.id, if kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() })).filter(|(_, n)| find.is_empty() || n.to_lowercase().contains(find)).collect();
         if kind != ViewKind::Plan && kind != ViewKind::Ceiling && !matches!(sort.as_str(), "Level" | "Scale") {
             items.sort_by(|a, b| a.1.cmp(&b.1));
         }
-        if items.is_empty() && !always {
+        if items.is_empty() && (!always || !find.is_empty()) {
             return;
         }
-        egui::CollapsingHeader::new(title).default_open(true).show(ui, |ui| {
+        egui::CollapsingHeader::new(title).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
             for (id, name) in items {
                 let r = ui.selectable_label(self.active == id, name.clone());
                 if r.clicked() {

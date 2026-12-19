@@ -1549,7 +1549,7 @@ mod tests {
     fn every_command_runs_and_its_window_draws() {
         use crate::catalog::*;
         use eframe::egui;
-        let mut ids: Vec<&str> = TOOLS.iter().flat_map(|t| t.1).flat_map(|g| g.1).map(|e| e.1).chain(DROPS.iter().flat_map(|d| d.1).map(|e| e.1)).chain(TABS.iter().flat_map(|t| t.panels).flat_map(|p| p.btns).map(|b| b.id)).filter(|i| !i.is_empty() && *i != "exit").collect();
+        let mut ids: Vec<&str> = every().into_iter().map(|e| e.3).chain(DROPS.iter().flat_map(|d| d.1).map(|e| e.1)).filter(|i| !i.is_empty() && *i != "exit").collect();
         ids.sort();
         ids.dedup();
         let mut quiet = vec![];
@@ -1602,7 +1602,7 @@ mod tests {
     fn every_listed_command_is_known() {
         // each button and each entry of a list names a command the program has
         let src = [include_str!("app.rs"), include_str!("more.rs"), include_str!("steps.rs"), include_str!("panels.rs"), include_str!("look.rs"), include_str!("reports.rs"), include_str!("links.rs"), include_str!("team.rs"), include_str!("extras.rs"), include_str!("family_ui.rs"), include_str!("cloud.rs"), include_str!("chat.rs")].concat();
-        for id in crate::catalog::TOOLS.iter().flat_map(|t| t.1).flat_map(|g| g.1).map(|e| e.1).chain(crate::catalog::DROPS.iter().flat_map(|d| d.1).map(|e| e.1)) {
+        for id in crate::catalog::every().into_iter().map(|e| e.3).chain(crate::catalog::DROPS.iter().flat_map(|d| d.1).map(|e| e.1)) {
             assert!(src.contains(&format!("\"{}\"", id)), "{id} does nothing");
         }
         for id in crate::catalog::TABS.iter().flat_map(|t| t.panels).flat_map(|p| p.btns).map(|b| b.id).chain(crate::catalog::DROPS.iter().flat_map(|d| d.1).map(|e| e.1)).chain(crate::catalog::KEYS.iter().map(|k| k.1)).filter(|i| !i.is_empty()) {

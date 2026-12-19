@@ -3,6 +3,10 @@
 # Run from this folder:  sh build-macos.sh
 #   --universal   one program for both kinds of Mac (Apple silicon and Intel)
 #   --dmg         also a disk image, dist/BIMCraft-macOS.dmg: open it, drag BIMCraft onto Applications
+# To sign it as a registered developer, set SIGN_IDENTITY to the certificate's name
+# ("Developer ID Application: ..."); with --dmg, also set NOTARY_APPLE_ID, NOTARY_TEAM_ID and
+# NOTARY_PASSWORD (an app-specific password) so Apple checks it. Without them it is signed
+# without a name, and macOS warns the first time it is opened.
 # Needs Apple's command line tools (xcode-select --install) and Rust (https://rustup.rs).
 set -e
 cd "$(dirname "$0")"
@@ -64,8 +68,14 @@ cat > "$APP/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-# a signature without a name: Apple silicon does not start a program that has none at all
-codesign --force --sign - "$APP"
+if [ -n "$SIGN_IDENTITY" ]; then
+    # signed with a registered developer's certificate ("Developer ID Application: ..."),
+    # with the stricter rules Apple asks for before it checks a program
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+else
+    # a signature without a name: Apple silicon does not start a program that has none at all
+    codesign --force --sign - "$APP"
+fi
 echo "Done: $(pwd)/$APP"
 
 if [ "$DMG" = yes ]; then
@@ -88,5 +98,15 @@ if [ "$DMG" = yes ]; then
         sleep 5
     done
     rm -rf "$STAGE"
+    if [ -n "$SIGN_IDENTITY" ]; then
+        codesign --force --timestamp --sign "$SIGN_IDENTITY" "$IMAGE"
+    fi
+    if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_APPLE_ID" ]; then
+        # Apple checks the disk image and the app in it, then its answer is attached to the
+        # image, so Macs open it without the "could not verify" warning
+        xcrun notarytool submit "$IMAGE" --wait \
+            --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD"
+        xcrun stapler staple "$IMAGE"
+    fi
     echo "Done: $(pwd)/$IMAGE"
 fi

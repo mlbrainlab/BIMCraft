@@ -76,7 +76,7 @@ folder of a cloud drive, or a shared network folder. BIMCraft signs in nowhere a
 nothing itself; it reads and writes files in that folder (in a folder `BIMCraft` inside it),
 and the drive's own program carries them.
 
-| In the original | Here (File menu, and the Collaborate tab under Cloud and Shared Folders) |
+| In the original | Here (File menu, and the list under Manage Models on the Collaborate tab) |
 | --- | --- |
 | Open Cloud Model, Manage Cloud Models | **Cloud Models**: the projects in the folder, with size, date and team; open, join, save a copy, rename, copy, put away (moved to a folder `Put Away`, never deleted) |
 | Collaborate in Cloud | **Collaborate in Cloud**: shares the open project into the folder; everyone works in a copy of their own and **Synchronize** brings the changes together |
@@ -224,6 +224,12 @@ Known gaps when opening Revit files:
   printing, sharing and the program's own options.
 
 Each tab lists what it lacks under **Not built**.
+
+The tabs follow the original's own panels, panel names and order of buttons (read from pictures
+of its 2027 version). Tools of BIMCraft that the original does not show on a tab are in the list
+behind a button (the small arrow under or beside its name) or in the list that opens under a
+panel's name (the small arrow after the name). The Project Browser has the original's row of
+buttons (All, Views, Legends, Schedules, Sheets, Families, Groups, Links) and a search box.
 
 ## Build it
 

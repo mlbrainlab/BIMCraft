@@ -1237,12 +1237,8 @@ pub fn find_commands(words: &str) -> Vec<(&'static str, &'static str, String)> {
             }
         }
     }
-    for (tab, groups) in crate::catalog::TOOLS {
-        for (g, l) in *groups {
-            for (label, id) in *l {
-                add(id, label, "", format!("{}, {}", tab, g));
-            }
-        }
+    for (tab, place, label, id) in crate::catalog::every() {
+        add(id, label, "", format!("{tab}, {place}"));
     }
     out.sort_by_key(|o| o.0);
     out.into_iter().map(|o| (o.1, o.2, o.3)).collect()

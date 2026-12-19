@@ -7,5 +7,9 @@
 
 # the file-format study folder: scratch files and data samples taken from the original's own files
 /tools/
+# pictures of the original program's own window, kept for comparing only
+/handoff/revit-tabs/
+# the owner's own pictures (one shows their account name)
+/handoff/attachments/
 # pictures of the original's sample projects opened in BIMCraft
 /shots/orig-*.png

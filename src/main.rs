@@ -141,7 +141,10 @@ fn main() -> eframe::Result<()> {
     // optional: `--theme system|light|dark` for this one time; the kept choice stays
     let theme = after("--theme").and_then(|t| ui::Look::ALL.iter().find(|l| l.2.strip_prefix("theme_") == Some(t.as_str())).map(|l| l.0));
 
-    let mut viewport = egui::ViewportBuilder::default().with_title("BIMCraft - Sample House").with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(egui::IconData { rgba: icon::draw(128), width: 128, height: 128 });
+    // On a Mac the framework copies the first title into the menu bar as the program's name,
+    // so there it is the program's name alone; the project's name follows in the window title.
+    let first_title = if cfg!(target_os = "macos") { "BIMCraft" } else { "BIMCraft - Sample House" };
+    let mut viewport = egui::ViewportBuilder::default().with_title(first_title).with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(egui::IconData { rgba: icon::draw(128), width: 128, height: 128 });
     viewport = frame::plain(viewport);
     if shot.is_some() {
         // stay out of the way: no focus, and behind other windows

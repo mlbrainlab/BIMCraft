@@ -89,13 +89,8 @@ pub fn all() -> Vec<(&'static str, &'static str, String, &'static str)> {
             out.extend(p.btns.iter().map(|b| (b.id, b.label, format!("{}, {}", t.name, p.name), b.tip)));
         }
     }
-    for (of, l) in crate::catalog::DROPS {
-        out.extend(l.iter().map(|(label, id)| (*id, *label, format!("list of {of}"), "")));
-    }
-    for (tab, groups) in crate::catalog::TOOLS {
-        for (g, l) in *groups {
-            out.extend(l.iter().map(|(label, id)| (*id, *label, format!("{tab}, {g}"), "")));
-        }
+    for (tab, place, label, id) in crate::catalog::every() {
+        out.push((id, label, format!("{tab}, {place}"), ""));
     }
     out.retain(|b| !b.0.is_empty() && !THEIRS.contains(&b.0) && seen.insert(b.0));
     out

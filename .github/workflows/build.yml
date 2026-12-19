@@ -60,6 +60,16 @@ jobs:
     name: macOS (Apple silicon and Intel)
     runs-on: macos-latest
     timeout-minutes: 90
+    outputs:
+      signed: ${{ steps.keychain.outcome == 'success' }}
+    env:
+      # Set in the repository's Settings, Secrets and variables, Actions. Without them the app is
+      # signed without a name, as before, and macOS warns the first time it is opened.
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+      NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+      NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
       - name: What this Mac has
@@ -68,8 +78,34 @@ jobs:
           xcode-select -p
           xcrun --show-sdk-version
           rustc -V
+      # Puts the registered developer's certificate in a keychain of its own on this Mac only
+      - name: Load the signing certificate
+        id: keychain
+        if: ${{ env.MACOS_CERTIFICATE != '' }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/certificate.p12"
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          if [ -z "$identity" ]; then
+            echo "The certificate is not a Developer ID Application certificate."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - name: Build the app and its disk image
         run: sh build-macos.sh --universal --dmg
+      - name: Check that Macs will open it without a warning
+        if: ${{ steps.keychain.outcome == 'success' && env.NOTARY_APPLE_ID != '' }}
+        run: |
+          xcrun stapler validate dist/BIMCraft-macOS.dmg
+          spctl --assess --type open --context context:primary-signature --verbose dist/BIMCraft-macOS.dmg
       - name: Check the disk image (it opens, and the app in it is whole)
         run: |
           hdiutil verify dist/BIMCraft-macOS.dmg
@@ -140,6 +176,7 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      MAC_SIGNED: ${{ needs.macos.outputs.signed }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -162,7 +199,7 @@ jobs:
           Choose the file for your computer below; nothing has to be installed.
 
           - **Windows (64-bit):** unpack `BIMCraft-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
-          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy & Security.
+          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. MAC_SIGNING_NOTE
           - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** unpack `BIMCraft-Linux-x86_64.tar.gz`, then start `bimcraft`.
 
           New in this version:
@@ -177,6 +214,12 @@ jobs:
 
           The README lists what is still missing.
           EOF
+          if [ "$MAC_SIGNED" = true ]; then
+            note="It is signed by a registered developer and checked by Apple."
+          else
+            note="It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy \& Security."
+          fi
+          sed -i "s|MAC_SIGNING_NOTE|$note|" notes.md
           gh release create "$version" BIMCraft-Windows.zip BIMCraft-macOS.dmg BIMCraft-Linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
 
   # Writes how each part went to the branch "build-report", with the end of the log of what failed.

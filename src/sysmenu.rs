@@ -124,7 +124,17 @@ pub fn bar() -> Vec<Top> {
     for tab in crate::catalog::TABS {
         let mut inner: Vec<Entry> = vec![];
         for panel in tab.panels {
-            let btns: Vec<Entry> = panel.btns.iter().filter(|b| !b.id.is_empty() && b.id != "modify").map(|b| c(&one_line(b.label), b.id)).collect();
+            // a button with related tools becomes a submenu holding them
+            let mut btns: Vec<Entry> = vec![];
+            for b in panel.btns.iter().filter(|b| !b.id.is_empty() && b.id != "modify") {
+                match crate::catalog::drops(b.id) {
+                    Some(list) => btns.push(sub(&one_line(b.label), list)),
+                    None => btns.push(c(&one_line(b.label), b.id)),
+                }
+            }
+            if !panel.down.is_empty() {
+                btns.push(sub(&format!("More of {}", if panel.name.is_empty() { tab.name } else { panel.name }), panel.down));
+            }
             if !btns.is_empty() {
                 if !inner.is_empty() {
                     inner.push(Line);
@@ -132,11 +142,6 @@ pub fn bar() -> Vec<Top> {
                 inner.extend(btns);
             }
         }
-        let lists = crate::catalog::TOOLS.iter().find(|t| t.0 == tab.name).map(|t| t.1).unwrap_or(&[]);
-        if !lists.is_empty() && !inner.is_empty() {
-            inner.push(Line);
-        }
-        inner.extend(lists.iter().map(|(title, list)| sub(title, list)));
         if !inner.is_empty() {
             tools.push(Entry::Sub(tab.name.to_string(), inner));
         }
@@ -510,7 +515,7 @@ mod tests {
         }
         assert!(seen > 40, "{seen}");
         // and every button and list entry of the ribbon
-        for id in crate::catalog::TABS.iter().flat_map(|t| t.panels).flat_map(|p| p.btns).map(|b| b.id).chain(crate::catalog::TOOLS.iter().flat_map(|t| t.1).flat_map(|g| g.1).map(|e| e.1)).filter(|i| !i.is_empty()) {
+        for id in crate::catalog::every().into_iter().map(|e| e.3).filter(|i| !i.is_empty() && *i != "modify") {
             assert!(ids.iter().any(|i| i == id), "{id} is on the ribbon but not in the menu bar");
         }
     }

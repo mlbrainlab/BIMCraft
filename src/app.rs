@@ -135,6 +135,10 @@ pub struct App {
     pub thin: bool,
     pub show_props: bool,
     pub show_browser: bool,
+    /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
+    pub browse: usize,
+    /// Words the Project Browser's search box holds: only names with them show.
+    pub browse_find: String,
     pub dlg: Dlg,
     pub clip: Vec<Element>,
     pub match_src: Option<(Kind, String)>,
@@ -286,6 +290,8 @@ impl App {
             thin: false,
             show_props: true,
             show_browser: true,
+            browse: 0,
+            browse_find: String::new(),
             dlg: Dlg::None,
             clip: vec![],
             match_src: None,
