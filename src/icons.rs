@@ -1602,6 +1602,19 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             let (a, b) = if id == "rb_fold" { (0.6, 0.4) } else { (0.4, 0.6) };
             pen.path(&[(0.3, a), (0.5, b), (0.7, a)], Stroke::new(1.6, blue));
         }
+        "switch_windows" => {
+            pen.rect((0.06, 0.1), (0.66, 0.6), paper, s);
+            pen.rect((0.06, 0.1), (0.66, 0.2), pale, thin);
+            pen.rect((0.34, 0.4), (0.94, 0.9), paper, s);
+            pen.rect((0.34, 0.4), (0.94, 0.5), blue, thin);
+        }
+        "tab_views" => {
+            pen.rect((0.06, 0.24), (0.94, 0.92), paper, s);
+            for (k, f) in [blue, pale, pale].iter().enumerate() {
+                let x = 0.06 + k as f32 * 0.24;
+                pen.rect((x, 0.08), (x + 0.22, 0.24), *f, thin);
+            }
+        }
         _ => return false,
     }
     true

@@ -479,13 +479,15 @@ pub const TABS: &[Tab] = &[
                 s("view_ref", "View Reference", "Name the view that shows the rest"),
             ]),
             p("Windows", &[
+                b("switch_windows", "Switch Windows", "Go to the next open view (all of them are listed at the right end of the view tabs)"),
                 b("close_inactive", "Close Inactive", "Close every tab but this one"),
+                b("tab_views", "Tab Views", "One view at a time, the others as tabs above it"),
                 b("tile_views", "Tile Views", "Show the open views side by side"),
                 b("toggle_browser", "User Interface", "Show or hide the Project Browser; the list has the other panes and the theme"),
             ]),
             p("", &[b("canvas_theme", "Canvas Theme", "Colours of the drawing area")]),
         ],
-        more: "Cloud Rendering|Switch Windows|Tab Views|Viewports",
+        more: "Cloud Rendering|Viewports",
     },
     Tab {
         name: "Manage",

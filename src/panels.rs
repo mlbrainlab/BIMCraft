@@ -457,6 +457,18 @@ impl App {
                 let r = self.spelling();
                 self.show_report(r);
             }
+            "tab_views" => {
+                self.kit.tiles = false;
+                self.status = "One view at a time; the others are tabs above it.".into();
+            }
+            "switch_windows" => {
+                let at = self.open.iter().position(|i| *i == self.active).unwrap_or(0);
+                if let Some(next) = self.open.get((at + 1) % self.open.len().max(1)).copied().filter(|n| *n != self.active) {
+                    self.open_view(next);
+                } else {
+                    self.status = "Only one view is open.".into();
+                }
+            }
             "tile_views" => {
                 self.kit.tiles = !self.kit.tiles;
                 self.status = if self.kit.tiles { "The other open views show beside this one; click one to work in it.".into() } else { "One view at a time.".into() };
