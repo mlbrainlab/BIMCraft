@@ -136,6 +136,8 @@ pub struct App {
     pub show_props: bool,
     /// With things of several kinds selected: the kind whose properties show (None: what they share).
     pub prop_kind: Option<Kind>,
+    /// Pinned things can be picked in the drawing (the status bar's switch, as in the original).
+    pub sel_pinned: bool,
     pub show_browser: bool,
     /// What the Project Browser shows: one of `crate::ui::BROWSE` (0 is everything).
     pub browse: usize,
@@ -292,6 +294,7 @@ impl App {
             thin: false,
             show_props: true,
             prop_kind: None,
+            sel_pinned: true,
             show_browser: true,
             browse: 0,
             browse_find: String::new(),

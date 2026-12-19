@@ -1936,7 +1936,50 @@ impl App {
         egui::TopBottomPanel::bottom("status").exact_height(27.0).frame(bar(c2()).rounding(egui::Rounding { nw: 0.0, ne: 0.0, sw: round, se: round })).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(format!("Selected: {}", self.sel.len()));
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    // as in the original: the filter with the number selected, and the switch for pinned things
+                    let r = ui.add(egui::Button::new(format!("      :{}", self.sel.len())).frame(false)).on_hover_text(format!("Filter: {} selected. Click to keep only some kinds of them.", self.sel.len()));
+                    crate::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.rect.left() + 11.0, r.rect.center().y), egui::vec2(15.0, 15.0)), "sb_filter");
+                    let pid = ui.make_persistent_id("selection filter");
+                    if r.clicked() && !self.sel.is_empty() {
+                        ui.memory_mut(|m| m.toggle_popup(pid));
+                    }
+                    let mut kinds: Vec<(String, Vec<Id>)> = vec![];
+                    for id in &self.sel {
+                        let name = match self.doc.get(*id) {
+                            Some(e) => e.kind.label().to_string(),
+                            None if self.doc.grids.iter().any(|g| g.id == *id) => "Grids".into(),
+                            None if self.doc.levels.iter().any(|l| l.id == *id) => "Levels".into(),
+                            None => "Other".into(),
+                        };
+                        match kinds.iter_mut().find(|k| k.0 == name) {
+                            Some(k) => k.1.push(*id),
+                            None => kinds.push((name, vec![*id])),
+                        }
+                    }
+                    kinds.sort();
+                    egui::popup::popup_above_or_below_widget(ui, pid, &r, egui::AboveOrBelow::Above, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                        ui.set_min_width(220.0);
+                        roomy(ui);
+                        ui.label(RichText::new("Keep selected").strong());
+                        for (name, ids) in &kinds {
+                            let mut on = true;
+                            if ui.checkbox(&mut on, format!("{name} ({})", ids.len())).changed() && !on {
+                                self.sel.retain(|i| !ids.contains(i));
+                            }
+                        }
+                        if self.sel.is_empty() {
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    });
+                    let r = bar_picture(ui, "sb_pinned", if self.sel_pinned { "Select pinned elements: on. Click so that pinned things cannot be picked." } else { "Select pinned elements: off. Pinned things cannot be picked; click to allow it." }, !self.sel_pinned);
+                    if r.clicked() {
+                        self.sel_pinned = !self.sel_pinned;
+                        if !self.sel_pinned {
+                            let doc = &self.doc;
+                            self.sel.retain(|i| !doc.get(*i).is_some_and(|e| e.pinned));
+                        }
+                    }
                     ui.separator();
                     ui.label(if self.doc.units == UnitSys::Metric { "Millimetres" } else { "Feet and inches" });
                     ui.separator();

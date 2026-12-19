@@ -396,7 +396,7 @@ impl App {
             }
             let picking = matches!(self.tool, Tool::More(t) if !matches!(t, crate::more::Extra::BeamSystem | crate::more::Extra::Callout | crate::more::Extra::NewElevation | crate::more::Extra::Travel | crate::more::Extra::AutoCeiling | crate::more::Extra::SpotCoord)) || matches!(self.tool, Tool::Select | Tool::Tag(_) | Tool::Offset | Tool::Trim | Tool::Split | Tool::Align | Tool::Match) || (matches!(self.tool, Tool::Move | Tool::Copy | Tool::Rotate | Tool::Mirror | Tool::Array) && self.sel.is_empty())
                 || matches!(self.tool, Tool::Step(i) if self.step_picks(i));
-            let hover_id = if picking && matches!(self.drag, Drag::None) && self.shot.is_none() { raw.and_then(|r| pick(&prims, r, 6.0 / cam.z, fill_first)) } else { None };
+            let hover_id = if picking && matches!(self.drag, Drag::None) && self.shot.is_none() { raw.and_then(|r| pick(&prims, r, 6.0 / cam.z, fill_first)).filter(|i| self.tool != Tool::Select || self.may_pick(*i)) } else { None };
             self.hover_text = hover_id.map(|i| self.describe(i)).unwrap_or_default();
 
             if let Some(p) = self.pending.take() {
@@ -650,7 +650,7 @@ impl App {
         let u = self.doc.units;
         match self.tool {
             Tool::Select => {
-                let hit = pick(prims, raw, tol, fill_first);
+                let hit = pick(prims, raw, tol, fill_first).filter(|i| self.may_pick(*i));
                 if mods.command || mods.shift {
                     if let Some(h) = hit {
                         if self.sel.contains(&h) {
@@ -1262,7 +1262,11 @@ impl App {
             _ => {}
         }
     }
-    fn box_select(&mut self, a: Pos2, b: Pos2, prims: &[Prim], cam: Cam, rect: egui::Rect, add: bool) {
+    /// Whether the select tool may pick this: pinned things only while the status bar allows it.
+    fn may_pick(&self, id: Id) -> bool {
+        self.sel_pinned || !self.doc.get(id).is_some_and(|e| e.pinned)
+    }
+        fn box_select(&mut self, a: Pos2, b: Pos2, prims: &[Prim], cam: Cam, rect: egui::Rect, add: bool) {
         let r = egui::Rect::from_two_pos(a, b);
         if r.width() < 3.0 && r.height() < 3.0 {
             return;
@@ -1296,7 +1300,7 @@ impl App {
             }
         }
         let mut ids: Vec<Id> = if window { all.into_iter().filter(|(_, v)| *v).map(|(k, _)| k).collect() } else { any.into_iter().collect() };
-        ids.retain(|i| self.doc.view(*i).is_none());
+        ids.retain(|i| self.doc.view(*i).is_none() && self.may_pick(*i));
         ids.sort();
         if add {
             for i in ids {

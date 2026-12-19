@@ -1551,6 +1551,16 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.64, 0.64), (0.94, 0.94), Stroke::new(2.4, ink));
             pen.rect((0.3, 0.3), (0.54, 0.54), Color32::TRANSPARENT, Stroke::new(1.0, blue));
         }
+        // ---- the status bar ----
+        "sb_filter" => {
+            pen.shape(&[(0.06, 0.12), (0.94, 0.12), (0.58, 0.52), (0.42, 0.52)], pale, s);
+            pen.shape(&[(0.42, 0.52), (0.58, 0.52), (0.58, 0.88), (0.42, 0.98)], pale, s);
+        }
+        "sb_pinned" => {
+            pen.line((0.14, 0.14), (0.6, 0.6), Stroke::new(2.0, red));
+            pen.line((0.06, 0.48), (0.48, 0.06), Stroke::new(3.0, red));
+            pen.shape(&[(0.56, 0.56), (0.96, 0.7), (0.78, 0.78), (0.7, 0.96)], paper, s);
+        }
         _ => return false,
     }
     true
