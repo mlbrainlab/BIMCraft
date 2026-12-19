@@ -759,7 +759,7 @@ impl App {
         let lines_now = !self.kit.chat.lines.lock().unwrap_or_else(|e| e.into_inner()).is_empty();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            let mut tab = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
+            let tab = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
                 let (r, resp) = ui.allocate_exact_size(egui::vec2(30.0, 28.0), egui::Sense::click());
                 if on {
                     ui.painter().line_segment([r.left_bottom() + egui::vec2(4.0, 0.0), r.right_bottom() - egui::vec2(4.0, 0.0)], egui::Stroke::new(2.0, crate::ui::focus()));

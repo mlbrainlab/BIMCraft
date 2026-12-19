@@ -461,7 +461,7 @@ impl App {
         egui::Area::new(egui::Id::new("nav_bar")).fixed_pos(at).order(egui::Order::Middle).show(ctx, |ui| {
             egui::Frame::none().fill(tint(0xFAFBFC, 0x3A4352)).stroke(Stroke::new(1.0, tint(0xB8C0CA, 0x5A6474))).rounding(4.0).inner_margin(egui::Margin::same(2.0)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                let mut button = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
+                let button = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
                     if on || resp.hovered() {
                         ui.painter().rect(r, 2.0, if on { crate::ui::selected() } else { crate::ui::hover() }, Stroke::NONE);
