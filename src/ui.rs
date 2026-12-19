@@ -1872,6 +1872,19 @@ impl App {
                                         ui.spacing_mut().item_spacing.y = 1.0;
                                         ui.add_space(1.0);
                                         for b in &panel.btns[k..end] {
+                                            // the active workset and design option are lists here, as in the original
+                                            if b.id == "active_ws" || b.id == "active_opt" {
+                                                ui.scope(|ui| {
+                                                    ui.spacing_mut().interact_size.y = 21.0;
+                                                    if b.id == "active_ws" {
+                                                        ui.label(RichText::new("Active Workset:").size(12.0));
+                                                        self.active_lists(ui, "workset");
+                                                    } else {
+                                                        self.active_lists(ui, "option");
+                                                    }
+                                                });
+                                                continue;
+                                            }
                                             let active = self.tool_cmd == b.id || (b.id == "thin_lines" && self.thin);
                                             if let Some(c) = small_button(ui, b, active) {
                                                 run = Some(c.to_string());
@@ -1945,6 +1958,50 @@ impl App {
         if let Some(id) = run {
             self.cmd(&id, ctx);
         }
+    }
+    /// The active workset and (in a project with design options) the active design option, as
+    /// lists: what is made from then on belongs to them. Shown in the status bar and on the
+    /// ribbon, as in the original. `which`: "status", "workset" or "option". True when one shows.
+    fn active_lists(&mut self, ui: &mut egui::Ui, which: &str) -> bool {
+        let mut shown = false;
+        let sets: Vec<String> = self.doc.table("Worksets").into_iter().map(|r| r[0].clone()).collect();
+        if !self.active_ws.is_empty() && !sets.contains(&self.active_ws) {
+            self.active_ws.clear();
+        }
+        if !sets.is_empty() && which != "option" {
+            if which == "status" {
+                ui.separator();
+            }
+            let now = if self.active_ws.is_empty() { "No active workset".to_string() } else { self.active_ws.clone() };
+            egui::ComboBox::from_id_salt(("active workset", which)).width(150.0).selected_text(now).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.active_ws, String::new(), "No active workset");
+                for w in &sets {
+                    ui.selectable_value(&mut self.active_ws, w.clone(), w);
+                }
+            }).response.on_hover_text("Active Workset: what you make from now on belongs to it");
+            shown = true;
+        }
+        let opts: Vec<String> = self.doc.table("Design Options").into_iter().map(|r| format!("{}: {}", r[0], r[1])).collect();
+        if !self.active_opt.is_empty() && !opts.contains(&self.active_opt) {
+            self.active_opt.clear();
+        }
+        // (on the ribbon the list stands also in a project without options, greyed, as in the original)
+        if (!opts.is_empty() || which == "option") && which != "workset" {
+            if which == "status" {
+                ui.separator();
+            }
+            let now = if self.active_opt.is_empty() { "Main Model".to_string() } else { self.active_opt.clone() };
+            ui.add_enabled_ui(!opts.is_empty(), |ui| {
+                egui::ComboBox::from_id_salt(("active option", which)).width(150.0).selected_text(now).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.active_opt, String::new(), "Main Model");
+                    for o in &opts {
+                        ui.selectable_value(&mut self.active_opt, o.clone(), o);
+                    }
+                }).response.on_hover_text("Active Design Option: what you make from now on belongs to it (Main Model: to no option)");
+            });
+            shown = true;
+        }
+        shown
     }
     /// The choices of the tool in hand.
     pub fn options_bar(&mut self, ctx: &egui::Context) {
@@ -2090,35 +2147,9 @@ impl App {
                             self.sel.retain(|i| !doc.get(*i).is_some_and(|e| e.pinned));
                         }
                     }
-                    // and, as in the original, the active workset: what is made here belongs to it
-                    let sets: Vec<String> = self.doc.table("Worksets").into_iter().map(|r| r[0].clone()).collect();
-                    if !sets.is_empty() {
-                        if !self.active_ws.is_empty() && !sets.contains(&self.active_ws) {
-                            self.active_ws.clear();
-                        }
-                        let shown = if self.active_ws.is_empty() { "No active workset".to_string() } else { self.active_ws.clone() };
+                    // and, as in the original, the active workset and design option
+                    if self.active_lists(ui, "status") {
                         ui.separator();
-                        egui::ComboBox::from_id_salt("active workset").width(150.0).selected_text(shown).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.active_ws, String::new(), "No active workset");
-                            for w in &sets {
-                                ui.selectable_value(&mut self.active_ws, w.clone(), w);
-                            }
-                        }).response.on_hover_text("Active Workset: what you make from now on belongs to it");
-                    }
-                    // the active design option ("Main Model" when none), where the project has some
-                    let opts: Vec<String> = self.doc.table("Design Options").into_iter().map(|r| format!("{}: {}", r[0], r[1])).collect();
-                    if !opts.is_empty() {
-                        if !self.active_opt.is_empty() && !opts.contains(&self.active_opt) {
-                            self.active_opt.clear();
-                        }
-                        let shown = if self.active_opt.is_empty() { "Main Model".to_string() } else { self.active_opt.clone() };
-                        ui.separator();
-                        egui::ComboBox::from_id_salt("active option").width(150.0).selected_text(shown).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.active_opt, String::new(), "Main Model");
-                            for o in &opts {
-                                ui.selectable_value(&mut self.active_opt, o.clone(), o);
-                            }
-                        }).response.on_hover_text("Active Design Option: what you make from now on belongs to it (Main Model: to no option)");
                     }
                     ui.separator();
                     ui.label(if self.doc.units == UnitSys::Metric { "Millimetres" } else { "Feet and inches" });

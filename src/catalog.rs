@@ -418,7 +418,7 @@ pub const TABS: &[Tab] = &[
         panels: &[
             SELECT,
             p("Communicate", &[b("edit_requests", "Editing Requests", "Ask for, give or refuse elements others are working on")]),
-            pd("Manage Collaboration", &[b("worksets", "Worksets", "Divide the project into worksets"), s("gray_worksets", "Gray Inactive Worksets", "Draw what is not in the active workset in grey")], &[("Collaborate (Worksharing)", "worksharing")]),
+            pd("Manage Collaboration", &[b("worksets", "Worksets", "Divide the project into worksets"), s("active_ws", "Active Workset", "What you make from now on belongs to it"), s("gray_worksets", "Gray Inactive Worksets", "Draw what is not in the active workset in grey")], &[("Collaborate (Worksharing)", "worksharing")]),
             pd("Synchronize", &[
                 b("sync", "Synchronize with Central", "Save your work to the central project and take others' work"),
                 b("reload_latest", "Reload Latest", "Take others' work without saving yours"),
@@ -518,6 +518,7 @@ pub const TABS: &[Tab] = &[
                 b("design_options", "Design Options", "Keep other designs of parts of the project"),
                 s("opt_add", "Add to Set", "Give what is selected to the active design option (chosen in the status bar)"),
                 s("opt_pick", "Pick to Edit", "Make the design option of the selected element the active one"),
+                s("active_opt", "Active Design Option", "What you make from now on belongs to it (Main Model: to no option)"),
             ]),
             p("Generative Design", &[b("gen_study", "Create Study", "Try many designs by rules"), b("gen_outcomes", "Explore Outcomes", "Look at the designs a study made")]),
             p("Manage Project", &[

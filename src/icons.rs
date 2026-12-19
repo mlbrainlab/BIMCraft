@@ -1637,6 +1637,17 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
                 pen.arrow_in(green);
             }
         }
+        "active_ws" => {
+            for (k, f) in [pale, blue, pale].iter().enumerate() {
+                let y = 0.62 - k as f32 * 0.22;
+                pen.shape(&[(0.06, y + 0.16), (0.3, y), (0.94, y), (0.7, y + 0.16)], *f, s);
+            }
+        }
+        "active_opt" => {
+            pen.dashed(&[(0.06, 0.1), (0.94, 0.1), (0.94, 0.9), (0.06, 0.9), (0.06, 0.1)], Stroke::new(1.1, blue));
+            pen.rect((0.24, 0.3), (0.56, 0.7), sand, s);
+            pen.tick((0.74, 0.5), 0.14, green);
+        }
         _ => return false,
     }
     true

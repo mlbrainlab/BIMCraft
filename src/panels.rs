@@ -94,7 +94,7 @@ pub const TABLE_CMDS: &[(&str, &str)] = &[
     ("material_assets", "Material Assets"), ("rail_types", "Railing Types"), ("halftone", "Halftone / Underlay"), ("callout_tags", "Callout Tags"), ("elevation_tags", "Elevation Tags"), ("section_tags", "Section Tags"),
     ("temp_dims", "Temporary Dimensions"), ("detail_table", "Detail Level Table"), ("assembly_code", "Assembly Code"), ("keynotes", "Keynotes"), ("keynote_types", "Keynotes by Type"),
     ("dim_types", "Dimension Types"), ("arrowheads", "Dimension Types"), ("loaded_tags", "Loaded Tags and Symbols"), ("title_block", "Title Block"), ("revisions", "Revisions"),
-    ("worksets", "Worksets"), ("design_options", "Design Options"), ("global_params", "Global Parameters"), ("project_params", "Project Parameters"), ("browser_org", "Browser Organization"),
+    ("worksets", "Worksets"), ("design_options", "Design Options"), ("active_ws", "Worksets"), ("active_opt", "Design Options"), ("global_params", "Global Parameters"), ("project_params", "Project Parameters"), ("browser_org", "Browser Organization"),
     ("color_schemes", "Colour Schemes"), ("site_settings", "Site Settings"), ("load_cases", "Load Cases"), ("load_combos", "Load Combinations"), ("struct_settings", "Structural Settings"),
     ("rebar_settings", "Reinforcement Settings"), ("cover_settings", "Rebar Cover"), ("conn_settings", "Connection Settings"), ("mech_settings", "Mechanical Settings"), ("elec_settings", "Electrical Settings"),
     ("load_class", "Load Classifications"), ("demand_factors", "Demand Factors"), ("energy_settings", "Energy Settings"), ("space_types", "Building and Space Types"), ("area_volume", "Area and Volume Computations"),
