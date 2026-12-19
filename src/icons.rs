@@ -1571,6 +1571,13 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             }
         }
         "as_setup" => pen.cog((0.5, 0.5), 0.4, paper, s),
+        "nb_wheel" => {
+            pen.circle((0.5, 0.5), 0.44, pale, s);
+            pen.circle((0.5, 0.5), 0.16, paper, s);
+            for (a, b) in [((0.5, 0.06), (0.5, 0.34)), ((0.5, 0.66), (0.5, 0.94)), ((0.06, 0.5), (0.34, 0.5)), ((0.66, 0.5), (0.94, 0.5))] {
+                pen.line(a, b, thin);
+            }
+        }
         _ => return false,
     }
     true

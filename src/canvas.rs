@@ -447,6 +447,61 @@ impl App {
                 painter.text(rect.center(), egui::Align2::CENTER_CENTER, "This drawing is empty. Use the Annotate tab to add lines, text and regions.", egui::FontId::proportional(13.0), Color32::from_rgb(140, 140, 140));
             }
         });
+        if v.kind != ViewKind::Schedule {
+            self.nav_bar(ctx, &v);
+        }
+    }
+
+    /// The small bar at the upper right of the drawing, as in the original: the wheel of ways to
+    /// look around, and zooming (a click fits the whole drawing; the arrow lists the others).
+    fn nav_bar(&mut self, ctx: &egui::Context, v: &View) {
+        let at = self.canvas_rect.right_top() + egui::vec2(-40.0, 10.0);
+        let mut run: Option<&str> = None;
+        let mut zoom: Option<f64> = None;
+        egui::Area::new(egui::Id::new("nav_bar")).fixed_pos(at).order(egui::Order::Middle).show(ctx, |ui| {
+            egui::Frame::none().fill(tint(0xFAFBFC, 0x3A4352)).stroke(Stroke::new(1.0, tint(0xB8C0CA, 0x5A6474))).rounding(4.0).inner_margin(egui::Margin::same(2.0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let mut button = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
+                    if on || resp.hovered() {
+                        ui.painter().rect(r, 2.0, if on { crate::ui::selected() } else { crate::ui::hover() }, Stroke::NONE);
+                    }
+                    crate::icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), id);
+                    resp.on_hover_text(tip)
+                };
+                if button(ui, "nb_wheel", "Navigation wheel: drag its parts to zoom, pan and look around", self.kit.wheel).clicked() {
+                    run = Some("nav_wheel");
+                }
+                if button(ui, "vb_zoom", "Zoom to fit (ZF)", false).clicked() {
+                    run = Some("zoom_fit");
+                }
+                let r = ui.add_sized([26.0, 12.0], egui::Button::new(egui::RichText::new("⏷").size(9.0)).frame(false)).on_hover_text("More ways to zoom");
+                let pid = ui.make_persistent_id("zoom list");
+                if r.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(pid));
+                }
+                egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    ui.set_min_width(150.0);
+                    crate::ui::roomy(ui);
+                    if ui.button("Zoom In (2x)").clicked() {
+                        zoom = Some(2.0);
+                    }
+                    if ui.button("Zoom Out (2x)").clicked() {
+                        zoom = Some(0.5);
+                    }
+                    if ui.button("Zoom to Fit").clicked() {
+                        run = Some("zoom_fit");
+                    }
+                });
+            });
+        });
+        if let (Some(f), Some(cam)) = (zoom, self.cams.get_mut(&v.id)) {
+            // about the middle of the drawing, which stays where it is
+            cam.z = (cam.z * f).clamp(0.02, 20000.0);
+        }
+        if let Some(id) = run {
+            self.cmd(id, ctx);
+        }
     }
 
     fn canvas_menu(&mut self, ui: &mut egui::Ui) {

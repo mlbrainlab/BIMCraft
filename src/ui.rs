@@ -2558,8 +2558,20 @@ impl App {
                     let Some(v) = self.doc.view(id) else { continue };
                     let name = if v.kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { v.name.clone() };
                     let on = id == self.active;
-                    egui::Frame::none().fill(if on { pick(0xFFFFFF, 0x4E5A6E) } else { c2() }).stroke(Stroke::new(1.0, if on { focus() } else { c3() })).inner_margin(egui::Margin::symmetric(9.0, 3.0)).show(ui, |ui| {
+                    let picture = match v.kind {
+                        ViewKind::Legend => 2,
+                        ViewKind::Schedule => 3,
+                        ViewKind::Sheet => 4,
+                        _ => 1,
+                    };
+                    egui::Frame::none().fill(if on { pick(0xFFFFFF, 0x4E5A6E) } else { c2() }).stroke(Stroke::new(1.0, if on { focus() } else { c3() })).inner_margin(egui::Margin::symmetric(7.0, 3.0)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
+                        // a small picture of the kind of view before its name, as in the original
+                        let (pic, pr) = ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::click());
+                        browse_icon(ui.painter(), pic, picture);
+                        if pr.clicked() {
+                            go = Some(id);
+                        }
                         if ui.add(egui::Label::new(RichText::new(name).size(13.0)).sense(egui::Sense::click())).clicked() {
                             go = Some(id);
                         }
@@ -2568,6 +2580,30 @@ impl App {
                         }
                     });
                 }
+                // at the right end, as in the original: the list of the open views
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(4.0);
+                    let r = ui.add(egui::Button::new(RichText::new("⏷").size(12.0)).frame(false)).on_hover_text("The open views");
+                    let pid = ui.make_persistent_id("open views list");
+                    if r.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(pid));
+                    }
+                    egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                        ui.set_min_width(220.0);
+                        roomy(ui);
+                        for id in self.open.clone() {
+                            let Some(v) = self.doc.view(id) else { continue };
+                            let name = if v.kind == ViewKind::Sheet { format!("{} - {}", v.sheet_no, v.name) } else { format!("{}: {}", v.kind.one(), v.name) };
+                            if ui.selectable_label(id == self.active, name).clicked() {
+                                go = Some(id);
+                            }
+                        }
+                        ui.separator();
+                        if ui.add_enabled(self.open.len() > 1, egui::Button::new("Close Inactive Views")).clicked() {
+                            self.cmd("close_inactive", ui.ctx());
+                        }
+                    });
+                });
                 if let Some(id) = go {
                     self.open_view(id);
                 }
