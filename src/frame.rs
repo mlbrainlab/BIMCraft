@@ -55,9 +55,12 @@ pub fn soften(cc: &eframe::CreationContext<'_>) {
     let m = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
     // SAFETY: the handle is this program's own open window, and both values live through the
     // calls. Older versions of Windows answer the first with an error, which changes nothing.
-    unsafe {
-        DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const round).cast(), std::mem::size_of_val(&round) as u32);
-        DwmExtendFrameIntoClientArea(h, &m);
+    let (said, extended) = unsafe {
+        (DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const round).cast(), std::mem::size_of_val(&round) as u32), DwmExtendFrameIntoClientArea(h, &m))
+    };
+    // (for checks only: BIMCRAFT_CORNER_CHECK names a file for Windows' two answers; 0 is yes)
+    if let Some(f) = std::env::var_os("BIMCRAFT_CORNER_CHECK") {
+        let _ = std::fs::write(f, format!("round corners: {said:#x}\nframe: {extended:#x}\n"));
     }
 }
 
