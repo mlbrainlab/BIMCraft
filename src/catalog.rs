@@ -514,7 +514,11 @@ pub const TABS: &[Tab] = &[
                 s("coordinates", "Coordinates", "Acquire, publish, specify or report coordinates"),
                 s("position", "Position", "Relocate, rotate true north, mirror or rotate the project"),
             ]),
-            p("Design Options", &[b("design_options", "Design Options", "Keep other designs of parts of the project")]),
+            p("Design Options", &[
+                b("design_options", "Design Options", "Keep other designs of parts of the project"),
+                s("opt_add", "Add to Set", "Give what is selected to the active design option (chosen in the status bar)"),
+                s("opt_pick", "Pick to Edit", "Make the design option of the selected element the active one"),
+            ]),
             p("Generative Design", &[b("gen_study", "Create Study", "Try many designs by rules"), b("gen_outcomes", "Explore Outcomes", "Look at the designs a study made")]),
             p("Manage Project", &[
                 b("manage_links", "Manage Links", "Reload, unload or remove linked files"),
@@ -522,7 +526,11 @@ pub const TABS: &[Tab] = &[
                 b("start_view", "Starting View", "Open the project on the current view from now on (again: off)"),
             ]),
             p("Phasing", &[b("phases", "Phases", "The phases of the project")]),
-            p("Selection", &[b("sel_sets", "Edit", "Keep a selection under a name and choose it again later")]),
+            p("Selection", &[
+                s("sel_save", "Save", "Keep the selection under a name"),
+                s("sel_load", "Load", "Select a kept selection again"),
+                s("sel_sets", "Edit", "Keep a selection under a name and choose it again later"),
+            ]),
             p("Inquiry", &[
                 i("select_by_id", "Select by ID", "Select an element by its id"),
                 i("ids_of_selection", "IDs of Selection", "Show the ids of what is selected"),
@@ -535,7 +543,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Visual Programming", &[b("visual_prog", "Visual Programming", "Build a script by joining boxes"), b("script_player", "Script Player", "Run a saved script")]),
         ],
-        more: "Parameters Service|Panel Schedule Templates|Add to Set|Pick to Edit",
+        more: "Parameters Service|Panel Schedule Templates",
     },
     // Extra tools that come with the original as separate add-ins (seen in its install folder).
     Tab {

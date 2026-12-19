@@ -3400,6 +3400,22 @@ mod browser_tests {
         assert_eq!(app.doc.get(third).unwrap().prop("Option"), "");
     }
     #[test]
+    fn design_options_take_the_selection_and_give_it_back() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let ctx = egui::Context::default();
+        app.doc.kit.tables.insert("Design Options".into(), vec![vec!["Entry".into(), "Canopy".into(), "No".into()]]);
+        let id = app.doc.elems[0].id;
+        app.sel = vec![id];
+        app.cmd("opt_add", &ctx);
+        assert_eq!(app.doc.get(id).unwrap().prop("Option"), "", "nothing while the main model is active");
+        app.active_opt = "Entry: Canopy".into();
+        app.cmd("opt_add", &ctx);
+        assert_eq!(app.doc.get(id).unwrap().prop("Option"), "Entry: Canopy");
+        app.active_opt.clear();
+        app.cmd("opt_pick", &ctx);
+        assert_eq!(app.active_opt, "Entry: Canopy");
+    }
+    #[test]
     fn pinned_things_are_picked_only_while_allowed() {
         let mut app = crate::app::App::with(Doc::sample(), None);
         let id = app.doc.elems[0].id;

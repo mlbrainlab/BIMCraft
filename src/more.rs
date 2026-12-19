@@ -585,9 +585,38 @@ impl App {
                 }
             }
             "find_replace" => self.dlg = Dlg::More("Find/Replace"),
-            "sel_sets" => {
+            "sel_sets" | "sel_save" | "sel_load" => {
                 self.more.name.clear();
                 self.dlg = Dlg::More("Selection Sets");
+            }
+            "opt_add" => {
+                if self.active_opt.is_empty() {
+                    self.status = "Choose the design option in the status bar first (it says Main Model now).".into();
+                } else if self.sel.is_empty() {
+                    self.status = "Select what goes into the design option first.".into();
+                } else {
+                    self.push_undo();
+                    let (opt, ids) = (self.active_opt.clone(), self.sel.clone());
+                    let mut n = 0;
+                    for id in ids {
+                        if let Some(e) = self.doc.get_mut(id) {
+                            e.set_prop("Option", &opt);
+                            n += 1;
+                        }
+                    }
+                    self.status = format!("{n} element(s) now belong to {opt}.");
+                }
+            }
+            "opt_pick" => {
+                let opt = self.sel.first().and_then(|i| self.doc.get(*i)).map(|e| e.prop("Option").to_string()).unwrap_or_default();
+                if self.sel.len() != 1 {
+                    self.status = "Select one element of the design option to edit.".into();
+                } else if opt.is_empty() {
+                    self.status = "That element belongs to the main model, not to a design option.".into();
+                } else {
+                    self.active_opt = opt.clone();
+                    self.status = format!("{opt} is the active design option now.");
+                }
             }
             "templates" => {
                 self.more.name.clear();

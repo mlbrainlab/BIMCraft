@@ -1615,6 +1615,28 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
                 pen.rect((x, 0.08), (x + 0.22, 0.24), *f, thin);
             }
         }
+        "opt_add" => {
+            pen.dashed(&[(0.06, 0.1), (0.7, 0.1), (0.7, 0.66), (0.06, 0.66), (0.06, 0.1)], Stroke::new(1.1, blue));
+            pen.rect((0.18, 0.24), (0.46, 0.52), sand, s);
+            pen.line((0.78, 0.6), (0.78, 0.96), Stroke::new(2.2, green));
+            pen.line((0.6, 0.78), (0.96, 0.78), Stroke::new(2.2, green));
+        }
+        "opt_pick" => {
+            pen.dashed(&[(0.06, 0.1), (0.7, 0.1), (0.7, 0.66), (0.06, 0.66), (0.06, 0.1)], Stroke::new(1.1, blue));
+            pen.rect((0.18, 0.24), (0.46, 0.52), sand, s);
+            pen.shape(&[(0.5, 0.42), (0.94, 0.62), (0.74, 0.7), (0.66, 0.92)], paper, s);
+        }
+        "sel_save" | "sel_load" => {
+            pen.dashed(&[(0.06, 0.1), (0.66, 0.1), (0.66, 0.62), (0.06, 0.62), (0.06, 0.1)], Stroke::new(1.1, blue));
+            pen.rect((0.16, 0.22), (0.36, 0.42), sand, thin);
+            pen.circle((0.48, 0.44), 0.08, pale, thin);
+            if id == "sel_save" {
+                pen.rect((0.56, 0.56), (0.94, 0.94), blue, s);
+                pen.rect((0.64, 0.56), (0.86, 0.7), paper, Stroke::NONE);
+            } else {
+                pen.arrow_in(green);
+            }
+        }
         _ => return false,
     }
     true
