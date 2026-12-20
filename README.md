@@ -267,9 +267,13 @@ Known gaps when opening Revit files:
   two sections above, not connected to Autodesk's.
 - TypeScript runs, but its types are not checked. Python runs the usual language without
   its add-on libraries.
-- The rules of a family file that reshape it for each of its sizes: other sizes show the
-  saved shape stretched, or unchanged where the sizes do not tell how. Doors and windows
-  from family files keep BIMCraft's symbols.
+- The rules of a family file that reshape it for each of its sizes. Other sizes follow
+  BIMCraft's own rule instead: furniture and the like show the saved shape stretched (or
+  unchanged where the sizes do not tell how); doors and windows show it fitted, with frame and
+  trim keeping their width while the leaf or glass between them grows or shrinks, and their trim
+  moved to the faces of the wall they stand in. For the sample families this matches the shapes
+  a project of the original keeps for their other sizes. In plans, doors and windows keep
+  BIMCraft's own swing and window lines rather than the family's.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.
 

@@ -1193,10 +1193,16 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
 }
 
 /// "762.00 mm", "2' 6\"", "30 in" and plain numbers, as feet. Plain numbers count in `fallback`.
-fn family_len(text: &str, fallback: UnitSys) -> Option<f64> {
-    let t = text.trim();
+/// (Family files often give the unit twice, the second time written out: "36\" &quot;",
+/// "150 mm mm"; that counts once.)
+pub(crate) fn family_len(text: &str, fallback: UnitSys) -> Option<f64> {
+    let t = text.trim().replace("&quot;", "\"");
+    let t = t.as_str();
     let split = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(t.len());
-    let (num, unit) = (t[..split].parse::<f64>().ok()?, t[split..].trim().to_lowercase());
+    let unit = t[split..].trim().to_lowercase();
+    let words: Vec<&str> = unit.split_whitespace().collect();
+    let unit = if words.len() > 1 && words.iter().all(|w| *w == words[0]) { words[0].to_string() } else { unit };
+    let (num, unit) = (t[..split].parse::<f64>().ok()?, unit);
     let feet = match unit.as_str() {
         "mm" | "millimeters" | "millimetres" => num / 304.8,
         "cm" | "centimeters" | "centimetres" => num / 30.48,
@@ -1218,7 +1224,7 @@ pub fn add_family(d: &mut Doc, fam: &RvtFamily) -> (usize, Kind) {
     add_family_with(d, fam, None)
 }
 /// The same, with the shape the family file was saved with: things placed with the new
-/// types show it. (Doors and windows keep BIMCraft's own symbols: theirs have to fit a wall.)
+/// types show it. A door or window shows it fitted to each of its sizes (`reshape_opening`).
 /// How much each type of a family file stretches the shape the file was saved with, along
 /// x, y and z. A family file keeps the shape of one size only. When the sizes one of its
 /// types lists (width, depth or length, height, diameter) fit the box around that shape,
@@ -1251,6 +1257,89 @@ pub fn family_stretch(fam: &RvtFamily, shape: &crate::rvt_shapes::RvtShape, unit
     sizes.iter().map(|s| [0, 1, 2].map(|a| along[a].and_then(|p| Some((s[p]? / sizes[saved][p]?).clamp(0.02, 50.0))).unwrap_or(1.0))).collect()
 }
 
+/// Which of a door or window family's sizes its file's shape was saved at, and the height in
+/// the family where its opening starts: (width, height, bottom of the opening). The shape is the
+/// opening with frame and trim around it, the same width at every size; the size saved is the
+/// first listed whose opening fits inside the shape that way. A door opens from the family's
+/// floor; a window's opening is taken to sit in the middle of the shape's height (its sill
+/// height in the family is not among the sizes the file lists). Own rule, worked out from the
+/// sample families against the shapes a project keeps for each of their sizes.
+pub fn opening_fit(fam: &RvtFamily, s: &crate::rvt_shapes::RvtShape, kind: Kind, units: UnitSys) -> Option<(f64, f64, f64)> {
+    let half = s.hi[0].max(-s.lo[0]);
+    let span = s.hi[2] - s.lo[2];
+    fam.types.iter().find_map(|(_, params)| {
+        let get = |n: &str| params.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).and_then(|(_, v)| family_len(v, units)).filter(|v| *v > 0.1 && *v < 100.0);
+        let (w, h) = (get("Width")?, get("Height")?);
+        let tx = half - w * 0.5;
+        if !(-1e-3..=1.0).contains(&tx) {
+            return None;
+        }
+        if kind == Kind::Door {
+            let tz = s.hi[2] - h;
+            (s.lo[2].abs() < 0.05 && (-1e-3..=1.0).contains(&tz)).then_some((w, h, 0.0))
+        } else {
+            let rest = span - h;
+            (-1e-3..=2.0).contains(&rest).then_some((w, h, s.lo[2] + rest.max(0.0) * 0.5))
+        }
+    })
+}
+
+/// A door or window family's shape, saved at `w0` x `h0` with its opening starting at `z0`,
+/// fitted to `w` x `h`: what lies near the opening's edges (frame, trim, the leaf's stiles and
+/// rails) moves with them and keeps its width, what lies between stretches. The result's
+/// opening starts at height 0. (Own rule: the family's own rules are not read.)
+/// Also where the faces of the wall the family was made in stand (`opening_wall`).
+pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0: f64, z0: f64, w: f64, h: f64) -> (Vec<ShapeFace>, Option<[f32; 2]>) {
+    let bx = 0.4f64.min(0.3 * w0 * 0.5);
+    let inner = (w0 * 0.5 - bx).max(1e-6);
+    let kx = (w * 0.5 - bx).max(0.01) / inner;
+    let mx = |x: f64| {
+        let a = x.abs();
+        (if a <= inner { a * kx } else { a + (w - w0) * 0.5 }).copysign(x)
+    };
+    let bz = 0.4f64.min(0.3 * h0);
+    // (a door's foot stands on the floor; a window keeps its sill band too)
+    let low = if kind == Kind::Window { bz } else { 0.0 };
+    let kz = (h - bz - low).max(0.01) / (h0 - bz - low).max(1e-6);
+    let mz = |z: f64| {
+        let r = z - z0;
+        if r <= low {
+            r
+        } else if r >= h0 - bz {
+            r + (h - h0)
+        } else {
+            low + (r - low) * kz
+        }
+    };
+    let at = |p: &[f32; 3]| [mx(p[0] as f64) as f32, p[1], mz(p[2] as f64) as f32];
+    let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.iter().map(at).collect(), lines: f.lines.as_ref().map(|l| l.iter().map(|[a, b]| [at(a), at(b)]).collect()), glass: f.glass, paint: None, soft: vec![] }).collect();
+    (faces, opening_wall(s))
+}
+
+/// Where the faces of the wall a door or window family was made in stand, across the wall:
+/// its trim lies on them. On each side of the middle, the face of the trim's back is the flat
+/// face nearest the middle of those about as wide as the widest there. None where a side has
+/// no such face. (Own rule, from the sample families.)
+pub fn opening_wall(s: &crate::rvt_shapes::RvtShape) -> Option<[f32; 2]> {
+    // flat faces across the wall: their depth and their width along it
+    let flat: Vec<(f64, f64)> = s
+        .faces
+        .iter()
+        .filter_map(|f| {
+            let (lo, hi) = f.pts.iter().fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[1] as f64), a.1.max(p[1] as f64)));
+            let (xl, xh) = f.pts.iter().fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p[0] as f64), a.1.max(p[0] as f64)));
+            (f.pts.len() >= 3 && hi - lo < 1e-4 && lo.abs() > 0.05).then_some((lo, xh - xl))
+        })
+        .collect();
+    let side = |below: bool| -> Option<f32> {
+        let here: Vec<(f64, f64)> = flat.iter().copied().filter(|(y, _)| (*y < 0.0) == below).collect();
+        let widest = here.iter().map(|f| f.1).fold(0.0, f64::max);
+        let near = here.iter().filter(|f| f.1 >= 0.9 * widest && widest > 0.1).map(|f| f.0.abs()).fold(f64::MAX, f64::min);
+        (near < 5.0).then_some((if below { -near } else { near }) as f32)
+    };
+    Some([side(true)?, side(false)?])
+}
+
 pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_shapes::RvtShape>) -> (usize, Kind) {
     let cat = fam.category.to_lowercase();
     let kind = if cat.contains("door") {
@@ -1276,7 +1365,10 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
     };
     let base = d.types.iter().find(|t| t.kind == kind).cloned();
     let mut added = 0;
-    let shape = shape.filter(|s| !s.faces.is_empty() && kind.geo() == Geo::Point);
+    let opening = matches!(kind, Kind::Door | Kind::Window);
+    let shape = shape.filter(|s| !s.faces.is_empty() && (kind.geo() == Geo::Point || opening));
+    // a door or window: the size its shape was saved at, and the height its opening starts at
+    let fit = if opening { shape.and_then(|s| opening_fit(fam, s, kind, d.units)) } else { None };
     // the shape is kept once, under a number of its own made from the family's name
     let def = {
         use std::hash::{Hash, Hasher};
@@ -1302,13 +1394,37 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
         let (bw, bh, bd) = shape.map(|s| ((s.hi[0] - s.lo[0]).max(mm(10.0)), (s.hi[2] - s.lo[2]).max(mm(10.0)), (s.hi[1] - s.lo[1]).max(mm(10.0)))).unwrap_or((bw, bh, bd));
         let w = get(&["Width"]).unwrap_or(bw);
         let h = get(&["Height"]).unwrap_or(bh);
-        // doors and windows keep the usual third size (sill height and the like)
-        let depth = if matches!(kind, Kind::Door | Kind::Window) { bd } else { get(&["Depth", "Length"]).unwrap_or(bd) };
+        // doors and windows keep the usual third size (sill height and the like); a window
+        // from a family file starts where its family puts it
+        let depth = if opening { fit.filter(|_| kind == Kind::Window).map(|f| f.2).or(base.as_ref().map(|b| b.d)).unwrap_or(0.0) } else { get(&["Depth", "Length"]).unwrap_or(bd) };
         let material = params.iter().find(|(n, _)| n.to_lowercase().contains("material")).map(|(_, v)| v.clone()).unwrap_or_default();
+        if let (true, Some(s)) = (opening, shape) {
+            // the shape fitted to this size: frame and trim keep their own width, the leaf or
+            // the glass between them grows or shrinks; its opening starts at the frame's zero
+            let z0 = fit.map(|f| f.2).unwrap_or(if kind == Kind::Window { s.lo[2] + ((s.hi[2] - s.lo[2]) - h).max(0.0) * 0.5 } else { 0.0 });
+            let (faces, wall) = match fit {
+                Some((w0, h0, _)) => reshape_opening(s, kind, w0, h0, z0, w, h),
+                None => reshape_opening(s, kind, 1.0, 1.0, z0, 1.0, 1.0),
+            };
+            let top = faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2] as f64).fold(0.0, f64::max);
+            let own = {
+                use std::hash::{Hash, Hasher};
+                let mut hs = std::collections::hash_map::DefaultHasher::new();
+                (&fam.name, type_name).hash(&mut hs);
+                (1u64 << 62) | (hs.finish() >> 3)
+            };
+            std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan: vec![], both: false, faces });
+            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def: own, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: false, wall });
+            // (the hole in the wall is the rough opening the family states, where it does)
+            let (rw, rh) = (get(&["Rough Width"]).filter(|r| *r >= w).unwrap_or(w), get(&["Rough Height"]).filter(|r| *r >= h).unwrap_or(h));
+            d.types.push(ElemType { kind, name, w: rw, h: rh, d: depth, material });
+            added += 1;
+            continue;
+        }
         if let Some(s) = shape {
             // (each size shows the saved shape stretched to its own sizes, from the family's zero point)
             let f = stretch.get(k).copied().unwrap_or([1.0; 3]);
-            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [f[0], 0.0, 0.0, 0.0, f[1], 0.0, 0.0, 0.0, f[2], 0.0, 0.0, 0.0], top: s.hi[2].max(0.0) * f[2], family: false });
+            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [f[0], 0.0, 0.0, 0.0, f[1], 0.0, 0.0, 0.0, f[2], 0.0, 0.0, 0.0], top: s.hi[2].max(0.0) * f[2], family: false, wall: None });
         }
         d.types.push(ElemType { kind, name, w, h, d: depth, material });
         added += 1;
@@ -2093,7 +2209,16 @@ pub fn add_parts(d: &mut Doc, f: &RvtFile, parts: &Parts, link: Option<&RvtLink>
                 }
                 e.ty = name.to_string();
             }
-            n.shaped += put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), parts, None) as usize;
+            let shaped = put_shape(d, &mut e, shapes, &mut defs, i.symbol_id, Some((i.x, i.y, i.z, i.origin)), parts, None);
+            n.shaped += shaped as usize;
+            // another door or window placed with this type shows the same shape (when this one
+            // stands the plain way: not mirrored or turned round)
+            if let (true, Some(u)) = (shaped, &e.shape) {
+                let plain = (u.m[0] - 1.0).abs() < 1e-6 && (u.m[4] - 1.0).abs() < 1e-6 && (u.m[8] - 1.0).abs() < 1e-6;
+                if plain && !e.ty.is_empty() && !d.type_shapes.contains_key(&type_key(kind, &e.ty)) {
+                    d.type_shapes.insert(type_key(kind, &e.ty), u.clone());
+                }
+            }
             e.params = words(i);
             e.phase = phase(i.phase_id);
             e.gone = phase(i.gone_id);
@@ -2415,6 +2540,6 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
             })
             .collect(),
     });
-    e.shape = Some(ShapeUse { def: key as u64, m, top, family: false });
+    e.shape = Some(ShapeUse { def: key as u64, m, top, family: false, wall: None });
     true
 }

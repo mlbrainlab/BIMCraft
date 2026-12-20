@@ -1098,6 +1098,10 @@ pub struct ShapeUse {
     /// made by one of the project's own families rather than brought by a file
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub family: bool,
+    /// a door or window from a family file: where the faces of the wall it was made in stand,
+    /// across the wall (its trim lies on them; in another wall it moves to that wall's faces)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wall: Option<[f32; 2]>,
 }
 /// The shapes of a project. Shared rather than copied, so that keeping a copy of the
 /// project for undo stays cheap however many shapes there are.
@@ -1196,9 +1200,29 @@ impl Doc {
         let def = if u.family { &self.kit.family_shapes } else { &self.shapes }.0.get(&u.def)?;
         let (o, angle) = self.shape_frame(e)?;
         let (s, c) = angle.sin_cos();
-        let m = &u.m;
+        // a door or window turned to its other hand or its other side is mirrored
+        let mut m = u.m;
+        if matches!(e.kind, Kind::Door | Kind::Window) {
+            for (on, k) in [(e.flip, 0), (e.flip2, 3)] {
+                if on {
+                    m[k] = -m[k];
+                    m[k + 1] = -m[k + 1];
+                    m[k + 2] = -m[k + 2];
+                }
+            }
+        }
+        let m = &m;
+        // its trim moves to the faces of the wall it stands in (the part between keeps its depth,
+        // in the middle of the wall)
+        let fit = u.wall.zip(self.hosted_frame(e).map(|f| f.3)).filter(|(f, _)| f[0] < f[1]);
+        let across = |y: f64| match fit {
+            Some(([lo, _], half)) if y <= lo as f64 => y - lo as f64 - half,
+            Some(([_, hi], half)) if y >= hi as f64 => y - hi as f64 + half,
+            Some(([lo, hi], _)) => y - (lo as f64 + hi as f64) * 0.5,
+            None => y,
+        };
         let at = |p: &[f32; 3]| -> [f64; 3] {
-            let (px, py, pz) = (p[0] as f64, p[1] as f64, p[2] as f64);
+            let (px, py, pz) = (p[0] as f64, across(p[1] as f64), p[2] as f64);
             let l = [m[0] * px + m[3] * py + m[6] * pz + m[9], m[1] * px + m[4] * py + m[7] * pz + m[10], m[2] * px + m[5] * py + m[8] * pz + m[11]];
             [o[0] + c * l[0] - s * l[1], o[1] + s * l[0] + c * l[1], o[2] + l[2]]
         };
@@ -1550,7 +1574,7 @@ impl Doc {
             e.w = t.w;
             e.h = t.h;
             e.d = t.d;
-            if !self.type_shapes.is_empty() && kind.geo() == Geo::Point {
+            if !self.type_shapes.is_empty() && (kind.geo() == Geo::Point || matches!(kind, Kind::Door | Kind::Window)) {
                 e.shape = self.type_shapes.get(&type_key(kind, &e.ty)).cloned();
             }
         }
@@ -1614,7 +1638,7 @@ impl Doc {
         // the shape that goes with the type changes with it (a shape of the element's own stays)
         let (was, now) = (self.type_shapes.get(&type_key(e.kind, &e.ty)).cloned(), self.type_shapes.get(&type_key(e.kind, &t.name)).cloned());
         let e = self.get_mut(id).unwrap();
-        if e.kind.geo() == Geo::Point && (now.is_some() || (was.is_some() && e.shape == was)) && !e.shape.as_ref().is_some_and(|s| s.family) {
+        if (e.kind.geo() == Geo::Point || matches!(e.kind, Kind::Door | Kind::Window)) && (now.is_some() || (was.is_some() && e.shape == was)) && !e.shape.as_ref().is_some_and(|s| s.family) {
             e.shape = now;
         }
         e.ty = t.name;

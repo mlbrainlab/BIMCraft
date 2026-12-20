@@ -1499,7 +1499,14 @@ impl App {
                                 n => format!("A family file keeps the shape of one size only. {n} of the other types show that shape stretched to their own width, depth and height; the finer rules inside the family (a leg that keeps its thickness, a shelf more) are not followed."),
                             });
                         }
-                        Some(_) => lines.push("Its shape was read, but doors and windows are drawn with BIMCraft's own symbols, which fit their wall.".into()),
+                        Some(s) if matches!(kind, Kind::Door | Kind::Window) => {
+                            lines.push(format!("Its shape came in too: {} faces from {} pieces. Doors and windows placed with these types show it in 3D, elevations and sections; plans keep BIMCraft's own door swing and window lines.", s.faces.len(), made.pieces));
+                            lines.push(match crate::orig::opening_fit(fam, s, kind, self.doc.units) {
+                                Some((w, h, _)) => format!("A family file keeps the shape of one size only, here {} x {}. The other sizes show it fitted to their own width and height: the frame and trim keep their width, the leaf or glass between them grows or shrinks (BIMCraft's own rule; the family's own rules are not read). In a wall of another thickness the trim moves to that wall's faces.", fmt_len(w, self.doc.units), fmt_len(h, self.doc.units)),
+                                None => "The sizes it lists do not match its shape, so every type shows the shape as it was saved.".to_string(),
+                            });
+                        }
+                        Some(_) => lines.push("Its shape was read, but this kind of thing is drawn with BIMCraft's own symbol.".into()),
                         None => lines.push("The file keeps no solid shape of its own (a family made only of lines, hollows or other families' rules): its types are drawn with BIMCraft's own symbol for that kind.".into()),
                     }
                     self.status = format!("Added {} types from {}", n, file_name);

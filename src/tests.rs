@@ -710,8 +710,176 @@ fn study_openings() {
             *families.entry((e.family.clone(), e.shape.is_some())).or_default() += 1;
         }
         println!("OPENINGS {:?}: {} in all, {} with the file's shape", kind, all.len(), shaped);
+        println!("   TYPES WITH A SHAPE {}", d.type_shapes.keys().filter(|k| k.starts_with(&format!("{kind:?}|"))).count());
+        // each type's stored shape, as a box in its own frame (along the wall, across, up)
+        let mut seen = std::collections::BTreeSet::new();
+        for e in &all {
+            let Some(u) = e.shape.as_ref() else { continue };
+            if !seen.insert((e.family.clone(), e.ty.clone())) {
+                continue;
+            }
+            let Some(def) = d.shapes.0.get(&u.def) else { continue };
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for f in &def.faces {
+                for p in &f.pts {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k] as f64);
+                        hi[k] = hi[k].max(p[k] as f64);
+                    }
+                }
+            }
+            let r = |v: [f64; 3]| v.map(|x| (x * 1000.0).round() / 1000.0);
+            println!("   TYPE {} | {} | w {:.3} h {:.3} sill {:.3} | box {:?} .. {:?} | m {:?}", e.family, e.ty, e.w, e.h, e.d, r(lo), r(hi), u.m.map(|x| (x * 1000.0).round() / 1000.0));
+        }
         for ((fam, s), n) in families.iter().take(40) {
             println!("   {n:4} {} {fam}", if *s { "shaped" } else { "SYMBOL" });
         }
     }
+}
+
+/// For study (BIMCRAFT_STUDY_FAMILY = a family file of the original): its category, types and
+/// the shape it was saved with.
+#[test]
+fn study_family() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_FAMILY") else { return };
+    for file in file.split(';') {
+        let path = std::path::Path::new(file);
+        let (f, _) = crate::orig::read_all(path).unwrap();
+        let fam = f.family.as_ref().expect("a family");
+        let made = crate::rvt_family::family_shape(path).unwrap_or_default();
+        if std::env::var("BIMCRAFT_STUDY_DEPTHS").is_ok() {
+            if let Some(sh) = made.shape.as_ref() {
+                // the depths (across the wall) where faces stand flat, with the width they span
+                let mut at: std::collections::BTreeMap<i64, (f64, usize)> = Default::default();
+                for f in &sh.faces {
+                    let ys: Vec<f64> = f.pts.iter().map(|p| p[1] as f64).collect();
+                    let (lo, hi) = ys.iter().fold((f64::MAX, f64::MIN), |a, y| (a.0.min(*y), a.1.max(*y)));
+                    if hi - lo < 1e-4 {
+                        let xs: Vec<f64> = f.pts.iter().map(|p| p[0] as f64).collect();
+                        let w = xs.iter().cloned().fold(f64::MIN, f64::max) - xs.iter().cloned().fold(f64::MAX, f64::min);
+                        let e = at.entry((lo * 1000.0).round() as i64).or_default();
+                        e.0 = e.0.max(w);
+                        e.1 += 1;
+                    }
+                }
+                let low = sh.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2] as f64).fold(f64::MAX, f64::min);
+                let ys: Vec<f64> = sh.faces.iter().flat_map(|f| f.pts.iter()).filter(|p| (p[2] as f64 - low).abs() < 0.02).map(|p| p[1] as f64).collect();
+                println!("LOWEST z {:.3} spans y {:.3} .. {:.3}", low, ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max));
+                for f in &sh.faces {
+                    let p: Vec<[f64; 3]> = f.pts.iter().map(|q| q.map(|v| v as f64)).collect();
+                    if p.len() < 3 { continue }
+                    let (a, b, c) = (p[0], p[1], p[2]);
+                    let u = [b[0]-a[0], b[1]-a[1], b[2]-a[2]];
+                    let v = [c[0]-a[0], c[1]-a[1], c[2]-a[2]];
+                    let n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
+                    let l = (n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt();
+                    if l < 1e-9 { continue }
+                    let n = n.map(|x| x / l);
+                    let size = p.iter().map(|q| ((q[0]-a[0]).powi(2)+(q[1]-a[1]).powi(2)+(q[2]-a[2]).powi(2)).sqrt()).fold(0.0, f64::max);
+                    if n.iter().all(|x| x.abs() < 0.98) && size > 0.5 {
+                        println!("SLANTED n {:?} size {:.2} pts {} glass {} first {:?}", n.map(|x| (x*100.0).round()/100.0), size, p.len(), f.glass, p.iter().take(4).map(|q| q.map(|x| (x*100.0).round()/100.0)).collect::<Vec<_>>());
+                    }
+                }
+                println!("DEPTHS {:?}", at.iter().map(|(y, (w, n))| (*y, (w * 100.0).round() / 100.0, *n)).collect::<Vec<_>>());
+            }
+        }
+        println!("FAMILY {:?} category {:?}, {} types, shape {:?}", fam.name, fam.category, fam.types.len(), made.shape.as_ref().map(|s| (s.faces.len(), s.lo, s.hi)));
+        for (t, params) in fam.types.iter() {
+            let len = |names: &[&str]| params.iter().find(|(n, _)| names.iter().any(|x| n.eq_ignore_ascii_case(x))).map(|(_, v)| (v.clone(), crate::orig::family_len(v, crate::units::UnitSys::Imperial)));
+            println!("   {t}: width {:?} height {:?} rough {:?} x {:?}", len(&["Width"]), len(&["Height"]), len(&["Rough Width"]), len(&["Rough Height"]));
+        }
+    }
+}
+
+#[test]
+fn family_sizes_with_the_unit_given_twice() {
+    use crate::units::UnitSys::Imperial;
+    let close = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-9);
+    assert!(close(crate::orig::family_len("36\" &quot;", Imperial), 3.0));
+    assert!(close(crate::orig::family_len("150 mm mm", Imperial), 150.0 / 304.8));
+    assert!(close(crate::orig::family_len("4' - 8 1/2\"", Imperial), 4.0 + 8.5 / 12.0));
+    assert!(close(crate::orig::family_len("762.00 mm", Imperial), 762.0 / 304.8));
+}
+
+/// A door family's shape fitted to its other sizes matches the shapes a project of the original
+/// keeps for those sizes (measured in the residence sample: the opening plus the same trim
+/// all round). Skipped where the sample families are not.
+#[test]
+fn door_family_fitted_to_its_sizes() {
+    let file = std::path::Path::new("handoff/samples/doors-windows/Door-Interior-Single-2_Panel-Wood.rfa");
+    if !file.exists() {
+        return;
+    }
+    let (f, _) = crate::orig::read_all(file).unwrap();
+    let fam = f.family.unwrap();
+    let shape = crate::rvt_family::family_shape(file).unwrap().shape.unwrap();
+    let (w0, h0, z0) = crate::orig::opening_fit(&fam, &shape, Kind::Door, crate::units::UnitSys::Imperial).expect("the saved size");
+    assert!((w0 - 28.0 / 12.0).abs() < 1e-6 && (h0 - 7.0).abs() < 1e-6 && z0 == 0.0, "{w0} {h0} {z0}");
+    // (width, height) -> half the width and the top of the project's shape for that size
+    for ((w, h), (half, top)) in [((32.0, 96.0), (1.563, 8.229)), ((36.0, 96.0), (1.729, 8.229)), ((28.0, 84.0), (1.396, 7.229))] {
+        let (faces, wall) = crate::orig::reshape_opening(&shape, Kind::Door, w0, h0, z0, w / 12.0, h / 12.0);
+        let wall = wall.expect("the wall it was made in");
+        assert!((wall[0] + 0.198).abs() < 0.005 && (wall[1] - 0.177).abs() < 0.005, "{wall:?}");
+        let pts = || faces.iter().flat_map(|f| f.pts.iter());
+        let x = pts().map(|p| (p[0] as f64).abs()).fold(0.0, f64::max);
+        let z = pts().map(|p| p[2] as f64).fold(0.0, f64::max);
+        assert!((x - half).abs() < 0.002 && (z - top).abs() < 0.002, "{w} x {h}: {x} {z}");
+    }
+    // the family's types come in with their rough openings and their fitted shapes
+    let mut d = Doc::sample();
+    let (n, kind) = crate::orig::add_family_with(&mut d, &fam, Some(&shape));
+    assert_eq!((n, kind), (3, Kind::Door));
+    let t = d.types.iter().find(|t| t.name.ends_with("32\" x 96\"")).unwrap();
+    assert!((t.w - 34.0 / 12.0).abs() < 1e-6 && (t.h - 97.0 / 12.0).abs() < 1e-6);
+    let wall = d.elems.iter().find(|e| e.kind == Kind::Wall).unwrap().clone();
+    let mut e = d.make(Kind::Door, wall.level, Some(&t.name.clone()));
+    e.host = Some(wall.id);
+    e.pts = vec![p2(4.0, 0.0)];
+    assert!(e.shape.is_some(), "a door placed with the type shows its shape");
+    let a = d.shape_faces(&e).unwrap();
+    e.flip2 = true;
+    let b = d.shape_faces(&e).unwrap();
+    assert!(a[0].0[0] != b[0].0[0], "turned to its other side, the shape is mirrored");
+}
+
+/// For study (BIMCRAFT_STUDY_PLACE = a project file to write): the sample house with the door and
+/// window families of the folder BIMCRAFT_STUDY_FAMILIES loaded, its doors and windows turned
+/// into theirs, and one more of each family's types along its walls.
+#[test]
+fn study_place_families() {
+    let (Ok(out), Ok(folder)) = (std::env::var("BIMCRAFT_STUDY_PLACE"), std::env::var("BIMCRAFT_STUDY_FAMILIES")) else { return };
+    let mut d = Doc::sample();
+    let mut names: Vec<(Kind, String)> = vec![];
+    let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "rfa")).collect();
+    files.sort();
+    for path in files {
+        let (f, _) = crate::orig::read_all(&path).unwrap();
+        let fam = f.family.unwrap();
+        let made = crate::rvt_family::family_shape(&path).unwrap_or_default();
+        let before = d.types.len();
+        let (_, kind) = crate::orig::add_family_with(&mut d, &fam, made.shape.as_ref());
+        names.extend(d.types[before..].iter().map(|t| (kind, t.name.clone())).take(1));
+    }
+    let walls: Vec<Element> = d.elems.iter().filter(|e| e.kind == Kind::Wall).cloned().collect();
+    // the house's own doors and windows first, then more along each wall
+    let own: Vec<Id> = d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)).map(|e| e.id).collect();
+    d.elems.retain(|e| !own.contains(&e.id));
+    let mut at: Vec<f64> = vec![2.5; walls.len()];
+    for (i, (kind, name)) in names.iter().enumerate() {
+        let k = i % walls.len();
+        let w = &walls[k];
+        let len = w.pts[0].dist(w.pts[1]);
+        let mut e = d.make(*kind, w.level, Some(name));
+        let room = e.w + 2.0;
+        if at[k] + room > len {
+            continue;
+        }
+        e.host = Some(w.id);
+        e.pts = vec![p2(at[k] + e.w * 0.5, 0.0)];
+        e.flip2 = i % 3 == 1;
+        at[k] += room;
+        d.elems.push(e);
+    }
+    println!("PLACED {}", d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window) && e.shape.is_some()).count());
+    std::fs::write(out, serde_json::to_string_pretty(&d).unwrap()).unwrap();
 }
