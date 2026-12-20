@@ -1690,6 +1690,15 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.68, 0.74), (0.88, 0.74), thin);
             pen.line((0.68, 0.82), (0.82, 0.82), thin);
         }
+        "zone_sketch" => {
+            let violet = pick(0xE6DCF5, 0x5A4C76);
+            pen.rect((0.14, 0.2), (0.5, 0.8), violet, s);
+            pen.rect((0.5, 0.2), (0.86, 0.5), violet, s);
+            pen.line((0.06, 0.9), (0.06, 0.1), Stroke::new(1.6, blue));
+            pen.line((0.06, 0.1), (0.94, 0.1), Stroke::new(1.6, blue));
+            pen.line((0.94, 0.1), (0.94, 0.6), Stroke::new(1.6, blue));
+            pen.pencil(sand, ink);
+        }
         _ => return false,
     }
     true

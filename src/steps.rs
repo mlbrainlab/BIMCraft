@@ -1955,6 +1955,27 @@ fn zone(a: &mut App, g: &Got) -> Out {
     let n = a.doc.elems.iter().filter(|e| e.prop("Zone") == name).count();
     Ok(format!("{} is in {} now ({} space(s)). Click the next one, or Esc.", l, name, n))
 }
+/// Zone by Sketch: every space or room of this level whose middle is inside the outline.
+fn zone_sketch(a: &mut App, g: &Got) -> Out {
+    let name = a.word("Zone");
+    let outline = g.pts.clone();
+    let level = g.view.level;
+    let ids: Vec<Id> = a.doc.elems.iter().filter(|e| matches!(e.kind, Kind::Space | Kind::Room) && e.level == level && !e.pts.is_empty()).filter(|e| {
+        let n = e.pts.len() as f64;
+        let mid = e.pts.iter().fold(p2(0.0, 0.0), |s, p| s + *p) * (1.0 / n);
+        crate::geom::pt_in_poly(mid, &outline)
+    }).map(|e| e.id).collect();
+    if ids.is_empty() {
+        return no("No space or room has its middle inside that outline.");
+    }
+    for id in &ids {
+        if let Some(e) = a.doc.get_mut(*id) {
+            e.set_prop("Zone", &name);
+        }
+    }
+    a.sel = ids.clone();
+    Ok(format!("{} space(s) put in {}.", ids.len(), name))
+}
 
 // ---------- notes ----------
 
@@ -2346,6 +2367,7 @@ pub const STEPS: &[Step] = &[
     Step { id: "wire", title: "Wire", place: 'p', gets: &[Get::Pts(2, "click the two devices it connects.")], opts: &[Opt::Type(Kind::Wire), Opt::Num("Hot", 1.0), Opt::Num("Neutral", 1.0), Opt::Text("Circuit", "LP-1"), Opt::Pick("Home run", &["No", "Yes"])], run: wire },
     Step { id: "fabrication", title: "Fabrication Part", place: 'p', gets: &[Get::Elem(is_duct_pipe, "click a duct or pipe.")], opts: &[Opt::Len("Section length", 1200.0)], run: fabricate },
     Step { id: "multi_route", title: "Multi-Point Routing", place: 'p', gets: &[Get::Elem(is_run, "click the main run."), Get::Path("click every point to connect.")], opts: &[], run: multi_route },
+    Step { id: "zone_sketch", title: "Zone by Sketch", place: 'p', gets: &[Get::Poly("draw around the spaces of the zone.")], opts: &[Opt::Text("Zone", "Zone 1")], run: zone_sketch },
     Step { id: "zone", title: "Zone", place: 'p', gets: &[Get::Elem(is_space, "click a space to put it in the zone.")], opts: &[Opt::Text("Zone", "Zone 1")], run: zone },
     Step { id: "dim_equal", title: "Equal Spacing", place: 'p', gets: &[Get::Path("click the things in a row, one after another."), Get::Pts(1, "click where the dimension goes.")], opts: &[], run: crate::tie::equal },
     Step { id: "dim_radial", title: "Radial Dimension", place: 'f', gets: &[Get::Pts(3, "click a round edge (or its middle and then a point on it), then where the words go.")], opts: &[], run: radial },
@@ -2566,6 +2588,13 @@ mod tests {
                     "unshow_hidden" => drop(use_tool(&mut app, "show_hidden")),
                     "multi_stairs" => drop(app.doc.add_level("Level 9", 60.0, false)),
                     "area_reo_sym" => drop(use_tool(&mut app, "area_rebar")),
+                    "zone_sketch" => {
+                        // a space where the outline is drawn
+                        let lv = app.doc.views.iter().find(|v| v.id == plan).unwrap().level;
+                        let mut sp = app.doc.make(Kind::Space, lv, None);
+                        sp.pts = vec![p2(109.0, 60.0)];
+                        app.doc.elems.push(sp);
+                    }
                     "beam_sys_sym" => {
                         // a beam system of three
                         let lv = app.doc.views.iter().find(|v| v.id == plan).unwrap().level;

@@ -340,7 +340,7 @@ pub const TABS: &[Tab] = &[
                 b("space_tag", "Space Tag", "Click a space to tag it"),
                 b("space_naming", "Space Naming", "Name spaces after the rooms they are in"),
             ], &[("Building and Space Type Settings", "space_types")]),
-            p("Zoning", &[b("zone", "Zone", "Put spaces together as a zone")]),
+            p("Zoning", &[b("zone_sketch", "By Sketch", "Zone by Sketch: draw around spaces to put them together as a zone"), b("zone", "By Space", "Zone by Space: click spaces to put them together as a zone")]),
             p("Reports & Schedules", &[
                 s("heating_cooling", "Heating and Cooling Loads", "Work out the heating and cooling loads"),
                 s("panel_schedules", "Panel Schedules", "A table of the circuits of a panel"),
@@ -388,7 +388,7 @@ pub const TABS: &[Tab] = &[
             ]),
             WORK_PLANE,
         ],
-        more: "Zone by Sketch|Carbon Results View|Electrical Analysis|Results Explorer",
+        more: "Carbon Results View|Electrical Analysis|Results Explorer",
     },
     Tab {
         name: "Massing & Site",
