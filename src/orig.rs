@@ -1331,12 +1331,13 @@ pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0:
     let plan = s
         .plan
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(i, l)| {
             let pts = match swing(l) {
                 Some(f) => l.iter().map(|p| [p[0] as f64 * grow, f + (p[1] as f64 - f) * grow]).collect(),
                 None => l.iter().map(|p| [mx(p[0] as f64), p[1] as f64]).collect(),
             };
-            crate::model::PlanMark { pts, closed: false, pen: 1, dash: false, fill: None }
+            crate::model::PlanMark { pts, closed: false, pen: 1, dash: false, fill: None, levels: s.plan_levels.get(i).copied().unwrap_or(0) }
         })
         .collect();
     (faces, wall, plan)

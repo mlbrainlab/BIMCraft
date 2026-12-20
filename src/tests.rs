@@ -855,6 +855,10 @@ fn door_family_fitted_to_its_sizes() {
     };
     let (lo, hi) = reach(&d, &e);
     assert!(hi > 2.5 && lo > -0.8, "{lo} {hi}");
+    // its frame is drawn one way at the coarse and medium levels and in more detail at the fine
+    let marks = d.plan_marks(&e).unwrap().0;
+    let at = |l: u8| marks.iter().filter(|k| k.shows_at(l)).count();
+    assert!(at(0) == at(1) && at(0) < at(2) && at(2) < marks.len(), "{} {} {} of {}", at(0), at(1), at(2), marks.len());
     e.flip2 = true;
     let b = d.shape_faces(&e).unwrap();
     assert!(a[0].0[0] != b[0].0[0], "turned to its other side, the shape is mirrored");
@@ -863,7 +867,7 @@ fn door_family_fitted_to_its_sizes() {
 }
 
 #[test]
-fn window_family_trim_in_plans() {
+fn window_family_plan_follows_its_visibility() {
     let file = std::path::Path::new("handoff/samples/doors-windows/Window-Double-Hung.rfa");
     if !file.exists() {
         return;
@@ -871,16 +875,19 @@ fn window_family_trim_in_plans() {
     let (f, _) = crate::orig::read_all(file).unwrap();
     let fam = f.family.unwrap();
     let shape = crate::rvt_family::family_shape(file).unwrap().shape.unwrap();
-    // the family draws no trim of its own: its plan has it from its shape, on both sides of the
-    // wall it was made in, cut at the plan's height (the casings) and seen below it (the sill)
+    // the family shows its trim only outside plans, as the original's plans of it do: none of
+    // its plan lines stand out of the wall it was made in
     let host = shape.host.expect("the wall it was made in");
-    let side = |k: f64| shape.plan.iter().filter(|l| l.iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01)).count();
-    assert!(side(host[0]) >= 4 && side(host[1]) >= 4, "{} {}", side(host[0]), side(host[1]));
-    let sill = shape.plan.iter().filter(|l| l.iter().all(|p| p[1] as f64 > host[1] + 0.1)).count();
-    assert!(sill >= 1, "the sill's outer edge");
+    let side = |plan: &[Vec<[f32; 3]>], k: f64| plan.iter().filter(|l| l.iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01)).count();
+    assert_eq!((side(&shape.plan, host[0]), side(&shape.plan, host[1])), (0, 0));
+    assert_eq!(shape.plan_levels.len(), shape.plan.len());
+    // a family that did show it would have it from its shape, on both sides of the wall, cut
+    // at the plan's height (the casings) and seen below it (the sill)
+    let trim = crate::rvt_family::trim_plan(&shape.faces, host);
+    assert!(side(&trim, host[0]) >= 4 && side(&trim, host[1]) >= 4, "{} {}", side(&trim, host[0]), side(&trim, host[1]));
+    assert!(trim.iter().any(|l| l.iter().all(|p| p[1] as f64 > host[1] + 0.1)), "the sill's outer edge");
     // nothing above the cut, such as the head casing
-    let outside = || shape.plan.iter().filter(|l| l.iter().all(|p| p[1] as f64 > host[1] - 0.01 || (p[1] as f64) < host[0] + 0.01));
-    assert!(outside().flatten().all(|p| p[2] <= 4.0 + 1e-3), "{:?}", outside().map(|l| l[0][2]).collect::<Vec<_>>());
+    assert!(trim.iter().flatten().all(|p| p[2] <= 4.0 + 1e-3));
     // placed in a wall thicker than the one it was made in, its trim stands on that wall's faces
     let mut d = Doc::sample();
     crate::orig::add_family_with(&mut d, &fam, Some(&shape));
@@ -890,11 +897,9 @@ fn window_family_trim_in_plans() {
     let mut e = d.make(Kind::Window, wall.level, Some(&t.name));
     e.host = Some(wall.id);
     e.pts = vec![p2(4.0, 0.0)];
-    let (c, _, n, hw) = d.hosted_frame(&e).unwrap();
+    let (_, _, _, hw) = d.hosted_frame(&e).unwrap();
     assert!(hw > 0.3, "a thick wall: {hw}");
-    let across: Vec<f64> = d.plan_marks(&e).unwrap().0.iter().flat_map(|k| k.pts.clone()).map(|p| (p[0] - c.x) * n.x + (p[1] - c.y) * n.y).collect();
-    let (lo, hi) = (across.iter().cloned().fold(f64::MAX, f64::min), across.iter().cloned().fold(f64::MIN, f64::max));
-    assert!((hi - hw - 0.125).abs() < 0.01 && (lo + hw + 0.125).abs() < 0.01, "{lo} {hi} {hw}");
+    assert!(d.plan_marks(&e).is_some_and(|m| !m.0.is_empty()), "it shows its own plan lines");
 }
 
 /// For study (BIMCRAFT_STUDY_PLACE = a project file to write): the sample house with the door and
@@ -953,7 +958,7 @@ fn study_place_families() {
                 let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); [v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y] };
                 let lines: Vec<Vec<[f64; 2]>> = marks.iter().map(|k| k.pts.iter().map(rel).collect()).collect();
                 let name: String = e.ty.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-                std::fs::write(format!("{dir}/{name}.json"), serde_json::to_string(&serde_json::json!({"half": hw, "w": e.w, "lines": lines})).unwrap()).unwrap();
+                std::fs::write(format!("{dir}/{name}.json"), serde_json::to_string(&serde_json::json!({"half": hw, "w": e.w, "lines": lines, "levels": marks.iter().map(|k| k.levels).collect::<Vec<_>>()})).unwrap()).unwrap();
             }
             let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); (v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y) };
             let ys: Vec<f64> = marks.iter().flat_map(|k| k.pts.iter()).map(|p| rel(p).1).collect();
@@ -1004,6 +1009,17 @@ fn study_family_curves() {
             let owners: Vec<String> = ["m_ownerDBViewId", "m_famId", "m_assocLevelId"].iter().map(|k| format!("{}={:?}", &k[2..], e.int(k))).collect();
             let others: Vec<String> = objs.iter().skip(1).map(cls).filter(|n| !["ParamValueSetInt", "GeomStepList", "GeomTable", "CellList", "CurveElemDriver", "CurveElemGStep", "PatternHelper", "GLine", "GArc"].contains(&n.as_str())).collect();
             println!("C {} sketch {} {} ints {:?} {} also {:?}", r.id, sketch, owners.join(" "), ints, geo.unwrap_or_default(), others);
+            return;
+        }
+        if std::env::var("BIMCRAFT_STUDY_FORMS").is_ok() && ["ExtrusionElem", "BlendElem", "RevolutionElem", "SweepElem", "SweptBlendElem"].contains(&c.name.as_str()) {
+            // each form's own fields and the whole-number values it carries
+            let (objs, _) = l.graph(r);
+            let Some(e) = objs.first() else { return };
+            let cls = |o: &crate::rvt::Obj| l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+            let t = e.vals.iter().filter(|(k, _)| !["m_geomSteps", "m_pGeomTable", "m_constrInfo", "m_cellList", "m_docAccess", "m_svMap"].contains(&k.as_str())).map(|(k, v)| format!("{k}={}", format!("{v:?}").chars().take(60).collect::<String>())).collect::<Vec<_>>().join(" ");
+            let ints: Vec<String> = objs.iter().filter(|o| cls(o) == "ParamValueSetInt").flat_map(|o| match o.get("m_paramSet") { Some(crate::rvt::Val::Rows(rows)) => rows.iter().map(|r| format!("{:?}", r.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>())).collect(), _ => vec![] }).collect();
+            let kinds: std::collections::BTreeSet<String> = objs.iter().skip(1).map(cls).collect();
+            println!("FORM {} {} {}\n   ints {:?}\n   has {:?}", r.id, c.name, t.chars().take(1500).collect::<String>(), ints, kinds);
             return;
         }
         if let Ok(field) = std::env::var("BIMCRAFT_STUDY_FIELD") {
@@ -1204,5 +1220,24 @@ fn study_trim_faces() {
     for l in &s.plan {
         let r: Vec<_> = l.iter().map(|p| [(p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0]).collect();
         println!("  PLAN {:?}", r);
+    }
+}
+
+/// For study (BIMCRAFT_STUDY_LEVELS = a folder of family files): how many plan lines each family
+/// has at each detail level.
+#[test]
+fn study_plan_levels() {
+    let Ok(dir) = std::env::var("BIMCRAFT_STUDY_LEVELS") else { return };
+    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "rfa")).collect();
+    files.sort();
+    for f in files {
+        let Ok(s) = crate::rvt_family::family_shape(&f) else { continue };
+        let Some(s) = s.shape else { continue };
+        let at = |d: u8| s.plan_levels.iter().filter(|l| **l == 0 || *l & (1 << d) != 0).count();
+        let mut by: std::collections::BTreeMap<u8, usize> = Default::default();
+        for l in &s.plan_levels {
+            *by.entry(*l).or_default() += 1;
+        }
+        println!("LEVELS {:60} coarse {:3} medium {:3} fine {:3} {:?}", f.file_name().unwrap().to_string_lossy(), at(0), at(1), at(2), by);
     }
 }

@@ -274,12 +274,14 @@ Known gaps when opening Revit files:
   moved to the faces of the wall they stand in. For the sample families this matches the shapes
   a project of the original keeps for their other sizes. In plans they show the family's own
   lines (its swing, frame and trim, or its window symbol), fitted the same way, with the swing
-  kept round. Trim and sills that a family leaves to its 3D shape, as windows do, are drawn
-  from that shape: cut at 4'-0" above the level, and seen from above below that, at the faces
-  of the wall, and the faces of the wall below a window run across its opening. The family's
-  settings for which lines and solids show in plans, and at which level of detail, are not
-  read, nor the cut height of the plan they are shown in: at the coarse level the original
-  leaves a window's trim out, where BIMCraft draws it.
+  kept round, and the faces of the wall below a window run across its opening. Each line
+  shows at the detail levels (coarse, medium, fine) the family gives it, so a door's frame is
+  plainer in a coarse plan than in a fine one. A family that draws nothing outside its wall
+  but lets the 3D shape of its trim show in plans has that trim drawn from the shape: cut at
+  4'-0" above the level and seen from above below that; the sample windows let theirs show only
+  in elevations, so their plans have none. The cut height of the plan they are shown in is
+  not read, and which settings mean what was worked out from the sample families and one
+  plan of the original, not from its documents.
   Doors and windows from an opened project of the original keep BIMCraft's own plan symbols.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.

@@ -269,7 +269,7 @@ fn own_symbol(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
     if both {
         shape_above(c, e, shaded);
     }
-    for k in marks {
+    for k in marks.iter().filter(|k| k.shows_at(c.v.detail)) {
         let pts: Vec<P2> = k.pts.iter().map(|p| p2(p[0], p[1])).collect();
         let fill = k.fill.map(|f| [f[0], f[1], f[2], 255]);
         let shape = if k.closed { Shape::Poly(pts) } else { Shape::Open(pts) };

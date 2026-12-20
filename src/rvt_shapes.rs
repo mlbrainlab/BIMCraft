@@ -26,6 +26,8 @@ pub struct RvtShape {
     pub hi: [f64; 3],
     /// a family's own plan symbol, where it has one: its lines, each a few points along it
     pub plan: Vec<Vec<[f32; 3]>>,
+    /// for each of those lines, the detail levels it shows at (`crate::model::PlanMark::levels`)
+    pub plan_levels: Vec<u8>,
     /// a family made to stand in a wall: where the faces of the block of wall it was made in
     /// stand, across the wall
     pub host: Option<[f64; 2]>,
@@ -674,7 +676,7 @@ impl Shapes {
                 kept += 1;
                 kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
             });
-            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan: vec![], host: None };
+            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan: vec![], plan_levels: vec![], host: None };
             for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
                 for a in 0..3 {
                     shape.lo[a] = shape.lo[a].min(p[a] as f64);

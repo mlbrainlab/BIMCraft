@@ -21,6 +21,21 @@ const HOLLOW: i64 = -1155218;
 /// block of wall, floor or ceiling). Found by looking: in the sample families and in the
 /// original's own templates exactly those solids carry these two marks, forms never do.
 const STAND_IN: i64 = 0x1001;
+/// In the visibility a family gives each of its parts (`m_famElemVisibility`): shown in plan
+/// views. Found by looking: the original's own default for a new part has it, and the trim,
+/// frame and sashes of its sample windows, which its plans leave out at every detail level,
+/// do not.
+const IN_PLAN: i64 = 0x08;
+/// The detail levels a family's part shows at, from its visibility: 1 coarse, 2 medium, 4 fine
+/// (in the visibility, 0x2000, 0x4000 and 0x8000; found by looking: the sample doors draw one
+/// filled area at the coarse and medium levels and another at the fine). 0 is all of them.
+fn levels(vis: i64) -> u8 {
+    if vis <= 0 {
+        0
+    } else {
+        ((vis >> 13) & 7) as u8
+    }
+}
 /// The most faces kept of a family's shape (the largest are kept).
 const MOST_FACES: usize = 600;
 
@@ -28,6 +43,8 @@ const MOST_FACES: usize = 600;
 struct Piece {
     family: i64,
     hollow: bool,
+    /// what it is shown in (`m_famElemVisibility`; -1 where it does not say)
+    vis: i64,
     /// a family placed inside: its type
     symbol: i64,
     /// forms joined into this one
@@ -57,7 +74,9 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     let mut waiting: Option<i64> = None;
     // the lines of plan symbols drawn in the families: (family, sketch, points), whether each
     // sketch lies flat, and where each placed family stands
-    let mut lines: Vec<(i64, i64, Vec<[f64; 3]>, i64)> = vec![];
+    let mut lines: Vec<(i64, i64, Vec<[f64; 3]>, i64, i64)> = vec![];
+    // the visibility of each filled area, by its sketch (its edges belong to that sketch)
+    let mut regions: HashMap<i64, i64> = HashMap::new();
     // the line style that is never drawn (its number is the file's own; views name it)
     let mut invisible: Option<i64> = None;
     let mut flat_sketches: HashMap<i64, bool> = HashMap::new();
@@ -110,7 +129,7 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
                     }
                 }
             }
-            pieces.insert(r.id, Piece { family: e.int("m_famId").unwrap_or(-1), symbol, ..Default::default() });
+            pieces.insert(r.id, Piece { family: e.int("m_famId").unwrap_or(-1), symbol, vis: e.int("m_famElemVisibility").unwrap_or(-1), ..Default::default() });
         } else if name == "CurveElem" {
             // a line drawn for a view (a symbolic line or the edge of a filled area), not one
             // of a form's outlines
@@ -133,7 +152,13 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
             let Some(sketch) = objs.iter().find(|o| o.class == member).and_then(|o| o.int("m_groupId")) else { return };
             let Some(curve) = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)) else { return };
             if let Some(pts) = curve_points(l, curve) {
-                lines.push((e.int("m_famId").unwrap_or(-1), sketch, pts, style_of(curve)));
+                lines.push((e.int("m_famId").unwrap_or(-1), sketch, pts, style_of(curve), e.int("m_famElemVisibility").unwrap_or(-1)));
+            }
+        } else if name == "FilledRegion" {
+            if let Some(e) = l.own_fields(r) {
+                if let (Some(sketch), Some(vis)) = (e.int("m_sketchId"), e.int("m_famElemVisibility")) {
+                    regions.insert(sketch, vis);
+                }
             }
         } else if name.starts_with("DBView") && invisible.is_none() {
             let (objs, _) = l.graph(r);
@@ -152,7 +177,7 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
                 Some(Val::Rows(rows)) => rows.iter().filter_map(|row| row.iter().find(|(k, _)| k == "first").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })).collect(),
                 _ => vec![],
             };
-            pieces.insert(r.id, Piece { family: e.int("m_famId").unwrap_or(-1), hollow, joined, form: true, symbol: -1 });
+            pieces.insert(r.id, Piece { family: e.int("m_famId").unwrap_or(-1), hollow, joined, form: true, symbol: -1, vis: e.int("m_famElemVisibility").unwrap_or(-1) });
         }
     })?;
     // the family being made: the one the others sit in; failing that, the one most pieces belong to
@@ -231,8 +256,11 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     // its plan symbol: the lines drawn flat in the family itself, and those that the families
     // placed in it show from above, at the size they are placed at
     let shown = |style: i64| Some(style) != invisible;
-    let mut plan: Vec<Vec<[f32; 3]>> = lines.iter().filter(|(f, sketch, _, style)| *f == main && flat_sketches.get(sketch) == Some(&true) && shown(*style)).map(|(_, _, p, _)| p.iter().map(|q| q.map(|v| v as f32)).collect()).collect();
-    let mut placed: Vec<(i64, Trf)> = pieces.iter().filter(|(id, p)| p.family == main && !p.form && p.symbol > 0 && !hosts.contains(id)).filter_map(|(id, p)| Some((p.symbol, *placings.get(id)?))).collect();
+    // (each line at the detail levels it, or the filled area it is an edge of, shows at)
+    let own: Vec<&(i64, i64, Vec<[f64; 3]>, i64, i64)> = lines.iter().filter(|(f, sketch, _, style, _)| *f == main && flat_sketches.get(sketch) == Some(&true) && shown(*style)).collect();
+    let mut plan: Vec<Vec<[f32; 3]>> = own.iter().map(|(_, _, p, _, _)| p.iter().map(|q| q.map(|v| v as f32)).collect()).collect();
+    let mut plan_levels: Vec<u8> = own.iter().map(|(_, sketch, _, _, vis)| if levels(*vis) != 0 { levels(*vis) } else { levels(regions.get(sketch).copied().unwrap_or(-1)) }).collect();
+    let mut placed: Vec<(i64, Trf, u8)> = pieces.iter().filter(|(id, p)| p.family == main && !p.form && p.symbol > 0 && !hosts.contains(id)).filter_map(|(id, p)| Some((p.symbol, *placings.get(id)?, levels(p.vis)))).collect();
     placed.sort_by_key(|p| p.0);
     if !placed.is_empty() {
         let wanted: HashSet<i64> = placed.iter().map(|p| p.0).collect();
@@ -242,16 +270,18 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
                 seen_from_above.insert(r.id, plan_lines(l, r, invisible));
             }
         })?;
-        for (symbol, t) in &placed {
+        for (symbol, t, lv) in &placed {
             let Some((down, anywhere)) = seen_from_above.get(symbol) else { continue };
             let at = |l: &Vec<[f64; 3]>| -> Vec<[f32; 3]> { l.iter().map(|p| place(t, *p).map(|v| v as f32)).collect() };
             plan.extend(down.iter().map(at));
+            plan_levels.resize(plan.len(), *lv);
             // (lines for every view, where it stands: those at several heights, or upright, are
             // a drawing of its face, such as the arrows on a window's sashes, not seen in a plan)
             let anywhere: Vec<Vec<[f32; 3]>> = anywhere.iter().map(at).collect();
             let zs = || anywhere.iter().flatten().map(|p| p[2]);
             if zs().fold(f32::MIN, f32::max) - zs().fold(f32::MAX, f32::min) < 1e-3 {
                 plan.extend(anywhere);
+                plan_levels.resize(plan.len(), *lv);
             }
         }
     }
@@ -260,10 +290,15 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     if let Some(h) = host {
         let outside = |p: &[f32; 3]| (p[1] as f64) < h[0] - 0.01 || (p[1] as f64) > h[1] + 0.01;
         if !plan.iter().flatten().any(outside) {
-            plan.extend(trim_plan(&faces, h));
+            // (of the parts the family shows in plans, each at its own detail levels)
+            for id in ids.iter().filter(|id| pieces.get(*id).is_none_or(|p| p.vis <= 0 || p.vis & IN_PLAN != 0)) {
+                let lv = pieces.get(*id).map_or(0, |p| levels(p.vis));
+                plan.extend(trim_plan(&found[*id].faces, h));
+                plan_levels.resize(plan.len(), lv);
+            }
         }
     }
-    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, host }), pieces: found.len(), hollows })
+    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, plan_levels, host }), pieces: found.len(), hollows })
 }
 
 /// The height a plan is cut at in a family, above its level (Revit's usual 4'-0").
@@ -555,7 +590,7 @@ mod tests {
         use crate::model::*;
         let ft = |mm: f64| mm / 304.8;
         let flat = |z: f64| crate::rvt_shapes::ShapeFace { pts: [[-300.0, 0.0], [300.0, 0.0], [300.0, 1200.0], [-300.0, 1200.0]].iter().map(|p| [ft(p[0]) as f32, ft(p[1]) as f32, ft(z) as f32]).collect(), ..Default::default() };
-        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)], plan: vec![], host: None };
+        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)], plan: vec![], plan_levels: vec![], host: None };
         let ty = |name: &str, sizes: &[(&str, &str)]| (name.to_string(), sizes.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>());
         let fam = crate::rvt::RvtFamily {
             name: "Desk".into(),

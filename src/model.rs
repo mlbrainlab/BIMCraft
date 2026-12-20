@@ -1085,6 +1085,15 @@ pub struct PlanMark {
     pub pen: u8,
     pub dash: bool,
     pub fill: Option<[u8; 3]>,
+    /// the detail levels it shows at: 1 coarse, 2 medium, 4 fine, together; none, all of them
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub levels: u8,
+}
+impl PlanMark {
+    /// Whether it shows at a view's detail level (0 coarse, 1 medium, 2 fine).
+    pub fn shows_at(&self, detail: u8) -> bool {
+        self.levels == 0 || self.levels & (1 << detail.min(2)) != 0
+    }
 }
 /// How an element uses a shape: which one, and the shape's x, y and z directions and zero
 /// point measured from the element's own place (its point, turned by its angle).

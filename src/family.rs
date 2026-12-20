@@ -693,7 +693,7 @@ impl Family {
                 let at = p2(self.length(&k.at[0], n)?, self.length(&k.at[1], n)?);
                 let turn = self.sum(&k.turn, n)?.to_radians();
                 pts.iter_mut().for_each(|p| *p = at + p.rot(turn));
-                Ok(Some(PlanMark { pts: pts.into_iter().map(|p| [p.x, p.y]).collect(), closed, pen: k.pen.clamp(1, 16), dash: k.dash, fill: k.fill }))
+                Ok(Some(PlanMark { pts: pts.into_iter().map(|p| [p.x, p.y]).collect(), closed, pen: k.pen.clamp(1, 16), dash: k.dash, fill: k.fill, levels: 0 }))
             };
             out.extend(one().map_err(|e| format!("Plan symbol, part {}: {e}.", i + 1))?);
         }
