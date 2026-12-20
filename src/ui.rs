@@ -2216,8 +2216,17 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     // as in the original: the filter with the number selected, and the switch for pinned things
-                    let r = ui.add(egui::Button::new(format!("      :{}", self.sel.len())).frame(false)).on_hover_text(format!("Filter: {} selected. Click to keep only some kinds of them.", self.sel.len()));
-                    crate::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.rect.left() + 11.0, r.rect.center().y), egui::vec2(15.0, 15.0)), "sb_filter");
+                    // (greyed out while nothing is selected, as in the original)
+                    let some = !self.sel.is_empty();
+                    let r = ui
+                        .add_enabled(some, egui::Button::new(format!("      :{}", self.sel.len())).frame(false))
+                        .on_hover_text(format!("Filter: {} selected. Click to keep only some kinds of them.", self.sel.len()))
+                        .on_disabled_hover_text("Filter: nothing is selected. Select something first, then click here to keep only some kinds of it.");
+                    let mut pen = ui.painter().clone();
+                    if !some {
+                        pen.multiply_opacity(0.4);
+                    }
+                    crate::icons::draw(&pen, egui::Rect::from_center_size(egui::pos2(r.rect.left() + 11.0, r.rect.center().y), egui::vec2(15.0, 15.0)), "sb_filter");
                     let pid = ui.make_persistent_id("selection filter");
                     if r.clicked() && !self.sel.is_empty() {
                         egui::Popup::toggle_id(ui.ctx(), pid);
