@@ -694,7 +694,7 @@ impl App {
             let at = self.kit.chat.at.unwrap_or(egui::pos2(200.0, 200.0));
             let icon = self.kit.chat.icon.clone().unwrap_or_else(|| Arc::new(egui::IconData { rgba: crate::icon::draw(128), width: 128, height: 128 }));
             let level = if self.kit.opts.chat.front && look.is_none() { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
-            let b = egui::ViewportBuilder::default().with_title("BIMCraft Assistant").with_inner_size([480.0, 640.0]).with_min_inner_size([430.0, 380.0]).with_position(at).with_icon(icon).with_window_level(level).with_active(look.is_none());
+            let b = egui::ViewportBuilder::default().with_title("BIMCraft Assistant").with_app_id("bimcraft").with_inner_size([480.0, 640.0]).with_min_inner_size([430.0, 380.0]).with_position(at).with_icon(icon).with_window_level(level).with_active(look.is_none());
             ctx.show_viewport_immediate(id, b, |vui, _class| {
                 let ctx = &vui.ctx().clone();
                 self.kit.chat.own = true;

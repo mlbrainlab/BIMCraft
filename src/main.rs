@@ -151,6 +151,9 @@ fn main() -> eframe::Result<()> {
     // so there it is the program's name alone; the project's name follows in the window title.
     let first_title = if cfg!(target_os = "macos") { "BIMCraft" } else { "BIMCraft - Sample House" };
     let mut viewport = egui::ViewportBuilder::default().with_title(first_title).with_inner_size([1600.0, 900.0]).with_min_inner_size([900.0, 600.0]).with_icon(egui::IconData { rgba: icon::draw(128), width: 128, height: 128 });
+    // (Linux desktops match a window to its menu entry, bimcraft.desktop, by this name: the
+    // entry gives the window its icon and its place in the app drawer)
+    viewport = viewport.with_app_id("bimcraft");
     viewport = frame::plain(viewport);
     if shot.is_some() {
         // stay out of the way: no focus, and behind other windows
