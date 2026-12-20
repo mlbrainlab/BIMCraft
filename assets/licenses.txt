@@ -45,14 +45,14 @@ attribute-derive 0.11.0: MIT OR Apache-2.0; texts 27, 28
 attribute-derive-macro 0.11.0: MIT; texts 29
 base64 0.23.1: MIT OR Apache-2.0; texts 8, 30
 base64-simd 0.8.0: MIT; its package carries no text; the usual one is texts 3
-bit-set 0.10.0: Apache-2.0 OR MIT; texts 31, 32
-bit-set 0.8.0: Apache-2.0 OR MIT; texts 31, 33
-bit-vec 0.8.0: Apache-2.0 OR MIT; texts 31, 33
-bit-vec 0.9.1: Apache-2.0 OR MIT; texts 31, 33
-bitflags 1.3.2: MIT/Apache-2.0; texts 8, 34  (only on macOS)
-bitflags 2.13.2: MIT OR Apache-2.0; texts 8, 34
-bitvec 1.1.1: MIT; texts 35
-block-buffer 0.12.2: MIT OR Apache-2.0; texts 4, 36
+bit-set 0.10.0: Apache-2.0 OR MIT; texts 4, 31
+bit-set 0.8.0: Apache-2.0 OR MIT; texts 4, 32
+bit-vec 0.8.0: Apache-2.0 OR MIT; texts 4, 32
+bit-vec 0.9.1: Apache-2.0 OR MIT; texts 4, 32
+bitflags 1.3.2: MIT/Apache-2.0; texts 8, 33  (only on macOS)
+bitflags 2.13.2: MIT OR Apache-2.0; texts 8, 33
+bitvec 1.1.1: MIT; texts 34
+block-buffer 0.12.2: MIT OR Apache-2.0; texts 35, 36
 block2 0.5.1: MIT; its package carries no text; the usual one is texts 3; by Steven Sheldon, Mads Marquart <mads@marquart.dk>  (only on macOS)
 block2 0.6.2: MIT; its package carries no text; the usual one is texts 3; by Mads Marquart <mads@marquart.dk>  (only on macOS)
 blocking 1.7.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
@@ -76,7 +76,7 @@ calloop-wayland-source 0.4.2: MIT; texts 45  (only on Linux)
 castaway 0.2.4: MIT; texts 46
 cfg-if 1.0.5: MIT OR Apache-2.0; texts 8, 47
 cgl 0.3.2: MIT / Apache-2.0; texts 48, 8, 49  (only on macOS)
-chacha20 0.10.2: MIT OR Apache-2.0; texts 4, 50
+chacha20 0.10.2: MIT OR Apache-2.0; texts 35, 50
 char_str 0.0.4: MIT; texts 51
 clipboard-win 5.5.0: BSL-1.0; its package carries no text; the usual one is texts 52; by Douman <douman@gmx.se>  (only on Windows)
 cobs 0.3.0: MIT OR Apache-2.0; texts 39, 53
@@ -91,21 +91,21 @@ core-graphics 0.23.2: MIT OR Apache-2.0; texts 48, 8, 49  (only on macOS)
 core-graphics-types 0.1.3: MIT OR Apache-2.0; texts 8, 49  (only on macOS)
 core_detect 1.0.0: MIT/Apache-2.0; texts 8, 57  (only on Linux, Windows, macOS)
 cow-utils 0.1.3: MIT; texts 58
-cpufeatures 0.3.2: MIT OR Apache-2.0; texts 4, 59
+cpufeatures 0.3.2: MIT OR Apache-2.0; texts 35, 59
 crc32fast 1.5.6: MIT OR Apache-2.0; texts 39, 60
 crossbeam-channel 0.5.17: MIT OR Apache-2.0; texts 8, 61, 62  (only on macOS)
 crossbeam-utils 0.8.23: MIT OR Apache-2.0; texts 8, 61
-crypto-common 0.2.2: MIT OR Apache-2.0; texts 4, 63
+crypto-common 0.2.2: MIT OR Apache-2.0; texts 35, 63
 cursor-icon 1.2.0: MIT OR Apache-2.0 OR Zlib; texts 64, 65, 66
 dashmap 6.2.1: MIT; texts 67
 deranged 0.5.9: MIT OR Apache-2.0; texts 68, 69
-digest 0.11.3: MIT OR Apache-2.0; texts 4, 70
+digest 0.11.3: MIT OR Apache-2.0; texts 35, 70
 dispatch 0.2.0: MIT; its package carries no text; the usual one is texts 3; by Steven Sheldon  (only on macOS)
 dispatch2 0.3.1: Zlib OR Apache-2.0 OR MIT; its package carries no text; the usual one is texts 3, 4, 71; by Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>  (only on macOS)
 displaydoc 0.2.7: MIT OR Apache-2.0; texts 8, 7
 dlib 0.5.3: MIT; texts 72  (only on Linux, macOS)
 document-features 0.2.12: MIT OR Apache-2.0; texts 73, 74
-downcast-rs 1.2.1: MIT/Apache-2.0; texts 31, 75  (only on Linux)
+downcast-rs 1.2.1: MIT/Apache-2.0; texts 4, 75  (only on Linux)
 dpi 0.1.2: Apache-2.0 AND MIT; texts 39, 76
 drop_bomb 0.1.5: MIT OR Apache-2.0; texts 8, 7
 dynify 0.1.2: MIT OR Apache-2.0; texts 1, 77
@@ -183,7 +183,7 @@ hashbrown 0.17.2: MIT OR Apache-2.0; texts 8, 126
 heck 0.5.0: MIT OR Apache-2.0; texts 8, 127
 hex 0.4.3: MIT OR Apache-2.0; texts 39, 128  (only on Linux)
 hmac-sha1-compact 1.1.10: ISC; texts 129
-hybrid-array 0.4.16: MIT OR Apache-2.0; texts 4, 130
+hybrid-array 0.4.16: MIT OR Apache-2.0; texts 35, 130
 icu_collections 2.3.0: Unicode-3.0; texts 131
 icu_locale_core 2.4.0: Unicode-3.0; texts 131
 icu_normalizer 2.3.0: Unicode-3.0; texts 131
@@ -208,9 +208,9 @@ json-escape-simd 3.1.3: MIT; texts 95, 18, 96
 keyboard-types 0.8.3: MIT OR Apache-2.0; texts 8, 137  (only on macOS)
 khronos-egl 6.0.0: MIT/Apache-2.0; texts 8, 7
 kurbo 0.13.2: Apache-2.0 OR MIT; texts 18, 100
-lexical-parse-float 1.0.6: MIT/Apache-2.0; texts 31, 7, 138
-lexical-parse-integer 1.0.6: MIT/Apache-2.0; texts 31, 7, 138
-lexical-util 1.0.7: MIT/Apache-2.0; texts 31, 7
+lexical-parse-float 1.0.6: MIT/Apache-2.0; texts 4, 7, 138
+lexical-parse-integer 1.0.6: MIT/Apache-2.0; texts 4, 7, 138
+lexical-util 1.0.7: MIT/Apache-2.0; texts 4, 7
 libc 0.2.191: MIT OR Apache-2.0; texts 14, 139
 libloading 0.8.9: ISC; texts 140
 libm 0.2.16: MIT; texts 141
@@ -220,14 +220,14 @@ linux-raw-sys 0.4.15: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts
 litemap 0.8.3: Unicode-3.0; texts 131
 litrs 1.1.0: MIT OR Apache-2.0; texts 14, 144
 lock_api 0.4.14: MIT OR Apache-2.0; texts 8, 145
-log 0.4.35: MIT OR Apache-2.0; texts 8, 34
+log 0.4.35: MIT OR Apache-2.0; texts 8, 33
 manyhow 0.14.1: MIT OR Apache-2.0; texts 27, 135
 manyhow-macros 0.14.1: MIT OR Apache-2.0; texts 29
 memchr 2.8.4: Unlicense OR MIT; texts 10, 11, 12
 memmap2 0.9.12: MIT OR Apache-2.0; texts 146, 147
 minicbor 2.3.1: BlueOak-1.0.0; texts 148
 minicbor-serde 0.7.2: BlueOak-1.0.0; texts 148
-minimal-lexical 0.2.1: MIT/Apache-2.0; texts 31, 7, 149
+minimal-lexical 0.2.1: MIT/Apache-2.0; texts 4, 7, 149
 miniz_oxide 0.8.9: MIT OR Zlib OR Apache-2.0; texts 150, 1, 151, 152
 miniz_oxide 0.9.1: MIT OR Zlib OR Apache-2.0; texts 150, 1, 151, 152
 monty 1.7.0: MIT AND Python-2.0.1; texts 153
@@ -243,11 +243,11 @@ nohash-hasher 0.2.0: Apache-2.0 OR MIT; texts 18, 161
 nom 7.1.3: MIT; texts 162
 nom 8.0.0: MIT; texts 162  (only on Linux)
 nonmax 0.5.5: MIT OR Apache-2.0; texts 163, 164
-num-bigint 0.4.8: MIT OR Apache-2.0; texts 8, 34
-num-bigint 0.5.1: MIT OR Apache-2.0; texts 8, 34
+num-bigint 0.4.8: MIT OR Apache-2.0; texts 8, 33
+num-bigint 0.5.1: MIT OR Apache-2.0; texts 8, 33
 num-conv 0.2.2: MIT OR Apache-2.0; texts 1, 165
-num-integer 0.1.47: MIT OR Apache-2.0; texts 8, 34
-num-traits 0.2.19: MIT OR Apache-2.0; texts 8, 34
+num-integer 0.1.47: MIT OR Apache-2.0; texts 8, 33
+num-traits 0.2.19: MIT OR Apache-2.0; texts 8, 33
 num_enum 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 14, 166, 7
 num_enum_derive 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 14, 166, 7
 num_threads 0.1.8: MIT OR Apache-2.0; texts 167, 168  (only on Linux, macOS)
@@ -329,7 +329,7 @@ postcard 1.2.0: MIT OR Apache-2.0; texts 8, 179
 potential_utf 0.1.6: Unicode-3.0; texts 131
 powerfmt 0.2.1: MIT OR Apache-2.0; texts 180, 181
 ppv-lite86 0.2.21: MIT OR Apache-2.0; texts 182, 183  (only on Linux)
-presser 0.3.1: MIT OR Apache-2.0; texts 31, 184
+presser 0.3.1: MIT OR Apache-2.0; texts 4, 184
 proc-macro-crate 3.5.0: MIT OR Apache-2.0; texts 6, 7
 proc-macro-utils 0.10.0: MIT OR Apache-2.0; texts 27, 135
 proc-macro2 1.0.107: MIT OR Apache-2.0; texts 14, 7
@@ -355,8 +355,8 @@ range-alloc 0.1.5: MIT OR Apache-2.0; texts 1, 198  (only on Windows)
 raw-window-handle 0.6.2: MIT OR Apache-2.0 OR Zlib; texts 1, 199, 200
 raw-window-metal 1.1.0: MIT OR Apache-2.0; texts 18, 77  (only on macOS)
 read-fonts 0.46.0: MIT OR Apache-2.0; texts 105, 106
-regex-automata 0.4.19: MIT OR Apache-2.0; texts 8, 34
-regex-syntax 0.8.12: MIT OR Apache-2.0; texts 8, 34
+regex-automata 0.4.19: MIT OR Apache-2.0; texts 8, 33
+regex-syntax 0.8.12: MIT OR Apache-2.0; texts 8, 33
 regress 0.12.0: MIT OR Apache-2.0; texts 201, 202
 renderdoc-sys 1.1.0: MIT OR Apache-2.0; texts 8, 203
 rfd 0.15.4: MIT; texts 204
@@ -387,8 +387,8 @@ serde_core 1.0.230: MIT OR Apache-2.0; texts 14, 7
 serde_derive 1.0.230: MIT OR Apache-2.0; texts 14, 7
 serde_json 1.0.157: MIT OR Apache-2.0; texts 14, 7
 serde_repr 0.1.21: MIT OR Apache-2.0; texts 14, 7  (only on Linux)
-sha1 0.11.0: MIT OR Apache-2.0; texts 4, 209
-sha2 0.11.3: MIT OR Apache-2.0; texts 4, 209
+sha1 0.11.0: MIT OR Apache-2.0; texts 35, 209
+sha2 0.11.3: MIT OR Apache-2.0; texts 35, 209
 signal-hook-registry 1.4.9: MIT OR Apache-2.0; texts 8, 210  (only on Linux)
 simd-adler32 0.3.10: MIT; texts 211
 simdutf8 0.1.5: MIT OR Apache-2.0; texts 1, 55
@@ -504,7 +504,7 @@ winnow 1.0.5: MIT; texts 262
 wl-clipboard-rs 0.9.5: MIT OR Apache-2.0; texts 8, 263  (only on Linux)
 write16 1.0.0: Apache-2.0 OR MIT; texts 245, 18, 82
 writeable 0.6.4: Unicode-3.0; texts 131
-wyz 0.5.1: MIT; texts 35
+wyz 0.5.1: MIT; texts 34
 x11-dl 2.21.0: MIT; texts 7  (only on Linux)
 x11rb 0.13.2: MIT OR Apache-2.0; texts 18, 264  (only on Linux)
 x11rb-protocol 0.13.2: MIT OR Apache-2.0; texts 18, 264  (only on Linux)
@@ -1322,7 +1322,7 @@ Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
 
-   http://www.apache.org/licenses/LICENSE-2.0
+    http://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
@@ -3067,6 +3067,114 @@ THE SOFTWARE.
 
 ---- text 31 ----
 
+Copyright (c) 2026 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---- text 32 ----
+
+Copyright (c) 2023 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---- text 33 ----
+
+Copyright (c) 2014 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+---- text 34 ----
+
+MIT License
+
+Copyright (c) 2018 myrrlyn (Alexander Payne)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---- text 35 ----
+
 Apache License
                         Version 2.0, January 2004
                      http://www.apache.org/licenses/
@@ -3261,121 +3369,13 @@ Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
 
-    http://www.apache.org/licenses/LICENSE-2.0
+   http://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
----- text 32 ----
-
-Copyright (c) 2026 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
----- text 33 ----
-
-Copyright (c) 2023 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
----- text 34 ----
-
-Copyright (c) 2014 The Rust Project Developers
-
-Permission is hereby granted, free of charge, to any
-person obtaining a copy of this software and associated
-documentation files (the "Software"), to deal in the
-Software without restriction, including without
-limitation the rights to use, copy, modify, merge,
-publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software
-is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice
-shall be included in all copies or substantial portions
-of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
-ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
-PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
-SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
-CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
-IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
-DEALINGS IN THE SOFTWARE.
-
----- text 35 ----
-
-MIT License
-
-Copyright (c) 2018 myrrlyn (Alexander Payne)
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 ---- text 36 ----
 
@@ -5341,14 +5341,20 @@ DEALINGS IN THE SOFTWARE.
 
 ---- text 71 ----
 
-This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
 
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
 
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-
+1. The origin of this software must not be misrepresented; you must not
+claim that you wrote the original software. If you use this software
+in a product, an acknowledgment in the product documentation would be
+appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 
 ---- text 72 ----

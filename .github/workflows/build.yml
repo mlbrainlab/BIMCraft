@@ -211,14 +211,9 @@ jobs:
 
           New in this version:
 
-          - Pictures on every button of the ribbon, drawn for BIMCraft, with picture-only buttons and names on two lines at most where the original has them. The ribbon is laid out in the original's panels and can be folded to its tabs with the small button after them.
-          - The window follows the original more closely: the Properties pane (type box with a picture, the selection by kind, Edit Type, rows in groups or from A to Z), the row of small pictures under the drawing (scale, detail level, visual style, sun, hide and isolate, zoom), view tabs with the list of open views, the navigation bar, a Project Browser grouped by discipline with tree lines and a search, and the Assistant docked at the right.
-          - Status bar: the selection filter with the number selected, the switch for picking pinned things, and the active workset and design option, which new things go into.
-          - New buttons: Isolate Annotations; Beam System, Area, Path and Fabric reinforcement symbols; Viewports with Activate View and Deactivate View; Switch Windows and Tab Views; Add to Set and Pick to Edit for design options; selection sets; Panel Schedule Templates; Zoning By Sketch; the carbon View by category; Results Explorer; Cope Skewed; Ductwork Stiffener; Activate Controls; Piping Diagram.
-          - Collaborate tab: the big Collaborate button, which shares a project so that others can work on it.
-          - On a Mac: the menu bar shows BIMCraft's name and the window buttons sit in the quick-access row. On Linux the window has 18 px rounded corners and an even thin outline, and BIMCraft's own windows are as round.
-          - The About window shows the version and the licenses of the libraries BIMCraft is built from, and can save them as a text file.
-          - Settings that last only while BIMCraft is open: the A to Z order, the folded ribbon, the active workset and design option, Activate Controls.
+          - Letters: Instrument Sans throughout the window (semibold for headings), drawn sharper by a newer window library, at the size BIMCraft 0.8.0 had.
+          - Exported drawings use the same letters: PDFs carry the font inside, so they look the same in every reader; DWFx files and pictures draw with it, with the signs it lacks (such as the ² of m²) from Inter.
+          - The selection filter in the status bar is greyed out while nothing is selected, as in the original, and says to select something first.
 
           The README lists what is still missing.
           EOF
