@@ -1,6 +1,6 @@
 [package]
 name = "bimcraft"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 description = "BIMCraft - a building design (BIM) desktop app"
 

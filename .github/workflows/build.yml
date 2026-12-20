@@ -212,9 +212,13 @@ jobs:
 
           New in this version:
 
-          - Letters: Instrument Sans throughout the window (semibold for headings), drawn sharper by a newer window library, at the size BIMCraft 0.8.0 had.
-          - Exported drawings use the same letters: PDFs carry the font inside, so they look the same in every reader; DWFx files and pictures draw with it, with the signs it lacks (such as the ² of m²) from Inter.
-          - The selection filter in the status bar is greyed out while nothing is selected, as in the original, and says to select something first.
+          - Project Browser as in the original: a click picks a view, sheet, legend or schedule and the Properties pane shows its properties while the open view stays; a double click opens it. Branches open and close with their small box or a double click. The top of the views, schedules or sheets shows the browser's own properties (Folders and Filter).
+          - The type selector at the top of Properties shortens long names instead of pushing the pane off its edge.
+          - `install.sh` installs BIMCraft on macOS and Linux from the newest release, and updates it when run again (see the README).
+          - On a Mac the app is signed and checked by Apple, so it opens without a warning.
+          - On Linux the window shows BIMCraft's icon in the dock and the app switcher once BIMCraft has its menu entry (install.sh makes it).
+          - Each release file carries its version in its name, and `bimcraft --version` says which version is installed.
+          - The programs no longer keep the names of the computer accounts they were built on.
 
           The README lists what is still missing.
           EOF

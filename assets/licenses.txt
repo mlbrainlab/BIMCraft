@@ -14,87 +14,87 @@ accesskit_unix 0.24.2: MIT OR Apache-2.0; its package carries no text; the usual
 accesskit_windows 0.35.3: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by The AccessKit contributors  (only on Windows)
 accesskit_winit 0.34.3: Apache-2.0; its package carries no text; the usual one is texts 4; by The AccessKit contributors
 adler2 2.0.1: 0BSD OR MIT OR Apache-2.0; texts 5, 6, 7
-ahash 0.8.17: MIT OR Apache-2.0; texts 8, 9
-aho-corasick 1.1.5: Unlicense OR MIT; texts 10, 11, 12
-aligned-vec 0.6.4: MIT; texts 13
-allocator-api2 0.2.21: MIT OR Apache-2.0; texts 14, 7
-anyhow 1.0.105: MIT OR Apache-2.0; texts 14, 7
-arboard 3.7.0: MIT OR Apache-2.0; texts 1, 15
-arrayref 0.3.9: BSD-2-Clause; texts 16  (only on Linux)
-arrayvec 0.7.9: MIT OR Apache-2.0; texts 8, 17
-as-raw-xcb-connection 1.0.1: MIT OR Apache-2.0; texts 18, 19  (only on Linux)
-ash 0.38.0+1.3.281: MIT OR Apache-2.0; texts 20, 21
-ashpd 0.11.1: MIT; texts 22  (only on Linux)
-async-broadcast 0.7.2: MIT OR Apache-2.0; texts 23, 24  (only on Linux)
-async-channel 2.5.0: Apache-2.0 OR MIT; texts 8, 7
-async-executor 1.14.1: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-fs 2.3.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-io 2.6.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-lock 3.5.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-net 2.0.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-process 2.6.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-recursion 1.2.0: MIT OR Apache-2.0; texts 8, 7  (only on Linux)
-async-signal 0.2.15: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-task 4.8.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-async-trait 0.1.92: MIT OR Apache-2.0; texts 14, 7  (only on Linux)
-atomic-waker 1.1.2: Apache-2.0 OR MIT; texts 8, 7, 25  (only on Linux)
-atspi 0.29.0: Apache-2.0 OR MIT; texts 18, 26  (only on Linux)
-atspi-common 0.13.0: Apache-2.0 OR MIT; texts 18, 26  (only on Linux)
-atspi-proxies 0.13.0: Apache-2.0 OR MIT; texts 18, 26  (only on Linux)
-attribute-derive 0.11.0: MIT OR Apache-2.0; texts 27, 28
-attribute-derive-macro 0.11.0: MIT; texts 29
-base64 0.23.1: MIT OR Apache-2.0; texts 8, 30
+ahash 0.8.17: MIT OR Apache-2.0; texts 4, 8
+aho-corasick 1.1.5: Unlicense OR MIT; texts 9, 10, 11
+aligned-vec 0.6.4: MIT; texts 12
+allocator-api2 0.2.21: MIT OR Apache-2.0; texts 13, 7
+anyhow 1.0.105: MIT OR Apache-2.0; texts 13, 7
+arboard 3.7.0: MIT OR Apache-2.0; texts 1, 14
+arrayref 0.3.9: BSD-2-Clause; texts 15  (only on Linux)
+arrayvec 0.7.9: MIT OR Apache-2.0; texts 4, 16
+as-raw-xcb-connection 1.0.1: MIT OR Apache-2.0; texts 17, 18  (only on Linux)
+ash 0.38.0+1.3.281: MIT OR Apache-2.0; texts 19, 20
+ashpd 0.11.1: MIT; texts 21  (only on Linux)
+async-broadcast 0.7.2: MIT OR Apache-2.0; texts 22, 23  (only on Linux)
+async-channel 2.5.0: Apache-2.0 OR MIT; texts 4, 7
+async-executor 1.14.1: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-fs 2.3.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-io 2.6.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-lock 3.5.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-net 2.0.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-process 2.6.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-recursion 1.2.0: MIT OR Apache-2.0; texts 4, 7  (only on Linux)
+async-signal 0.2.15: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-task 4.8.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+async-trait 0.1.92: MIT OR Apache-2.0; texts 13, 7  (only on Linux)
+atomic-waker 1.1.2: Apache-2.0 OR MIT; texts 4, 7, 24  (only on Linux)
+atspi 0.29.0: Apache-2.0 OR MIT; texts 17, 25  (only on Linux)
+atspi-common 0.13.0: Apache-2.0 OR MIT; texts 17, 25  (only on Linux)
+atspi-proxies 0.13.0: Apache-2.0 OR MIT; texts 17, 25  (only on Linux)
+attribute-derive 0.11.0: MIT OR Apache-2.0; texts 26, 27
+attribute-derive-macro 0.11.0: MIT; texts 28
+base64 0.23.1: MIT OR Apache-2.0; texts 4, 29
 base64-simd 0.8.0: MIT; its package carries no text; the usual one is texts 3
-bit-set 0.10.0: Apache-2.0 OR MIT; texts 4, 31
-bit-set 0.8.0: Apache-2.0 OR MIT; texts 4, 32
-bit-vec 0.8.0: Apache-2.0 OR MIT; texts 4, 32
-bit-vec 0.9.1: Apache-2.0 OR MIT; texts 4, 32
-bitflags 1.3.2: MIT/Apache-2.0; texts 8, 33  (only on macOS)
-bitflags 2.13.2: MIT OR Apache-2.0; texts 8, 33
+bit-set 0.10.0: Apache-2.0 OR MIT; texts 30, 31
+bit-set 0.8.0: Apache-2.0 OR MIT; texts 30, 32
+bit-vec 0.8.0: Apache-2.0 OR MIT; texts 30, 32
+bit-vec 0.9.1: Apache-2.0 OR MIT; texts 30, 32
+bitflags 1.3.2: MIT/Apache-2.0; texts 4, 33  (only on macOS)
+bitflags 2.13.2: MIT OR Apache-2.0; texts 4, 33
 bitvec 1.1.1: MIT; texts 34
 block-buffer 0.12.2: MIT OR Apache-2.0; texts 35, 36
 block2 0.5.1: MIT; its package carries no text; the usual one is texts 3; by Steven Sheldon, Mads Marquart <mads@marquart.dk>  (only on macOS)
 block2 0.6.2: MIT; its package carries no text; the usual one is texts 3; by Mads Marquart <mads@marquart.dk>  (only on macOS)
-blocking 1.7.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-boa_ast 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_engine 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_gc 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_interner 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_macros 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_parser 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-boa_string 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-bstr 1.14.0: MIT OR Apache-2.0; texts 37, 8, 38
+blocking 1.7.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+boa_ast 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_engine 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_gc 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_interner 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_macros 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_parser 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+boa_string 0.22.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+bstr 1.14.0: MIT OR Apache-2.0; texts 37, 4, 38
 bytecount 0.6.9: Apache-2.0/MIT; texts 39, 40
 bytemuck 1.25.2: Zlib OR Apache-2.0 OR MIT; texts 41, 42, 43
 bytemuck_derive 1.12.1: Zlib OR Apache-2.0 OR MIT; texts 41, 42, 43
-byteorder 1.5.1: Unlicense OR MIT; texts 10, 11, 12
-byteorder-lite 0.1.0: Unlicense OR MIT; texts 11, 12
+byteorder 1.5.1: Unlicense OR MIT; texts 9, 10, 11
+byteorder-lite 0.1.0: Unlicense OR MIT; texts 10, 11
 calloop 0.13.0: MIT; texts 44  (only on Linux)
 calloop 0.14.5: MIT; texts 44  (only on Linux)
 calloop-wayland-source 0.3.0: MIT; texts 45  (only on Linux)
 calloop-wayland-source 0.4.2: MIT; texts 45  (only on Linux)
 castaway 0.2.4: MIT; texts 46
-cfg-if 1.0.5: MIT OR Apache-2.0; texts 8, 47
-cgl 0.3.2: MIT / Apache-2.0; texts 48, 8, 49  (only on macOS)
+cfg-if 1.0.5: MIT OR Apache-2.0; texts 4, 47
+cgl 0.3.2: MIT / Apache-2.0; texts 48, 4, 49  (only on macOS)
 chacha20 0.10.2: MIT OR Apache-2.0; texts 35, 50
 char_str 0.0.4: MIT; texts 51
 clipboard-win 5.5.0: BSL-1.0; its package carries no text; the usual one is texts 52; by Douman <douman@gmx.se>  (only on Windows)
 cobs 0.3.0: MIT OR Apache-2.0; texts 39, 53
-codespan-reporting 0.13.1: Apache-2.0; texts 18
+codespan-reporting 0.13.1: Apache-2.0; texts 17
 collection_literals 1.0.3: MIT; texts 54
 color 0.3.3: Apache-2.0 OR MIT; texts 1, 55
 compact_str 0.10.0: MIT; texts 56
-concurrent-queue 2.5.0: Apache-2.0 OR MIT; texts 8, 7
-core-foundation 0.9.4: MIT OR Apache-2.0; texts 8, 49  (only on macOS)
-core-foundation-sys 0.8.7: MIT OR Apache-2.0; texts 8, 49  (only on macOS)
-core-graphics 0.23.2: MIT OR Apache-2.0; texts 48, 8, 49  (only on macOS)
-core-graphics-types 0.1.3: MIT OR Apache-2.0; texts 8, 49  (only on macOS)
-core_detect 1.0.0: MIT/Apache-2.0; texts 8, 57  (only on Linux, Windows, macOS)
+concurrent-queue 2.5.0: Apache-2.0 OR MIT; texts 4, 7
+core-foundation 0.9.4: MIT OR Apache-2.0; texts 4, 49  (only on macOS)
+core-foundation-sys 0.8.7: MIT OR Apache-2.0; texts 4, 49  (only on macOS)
+core-graphics 0.23.2: MIT OR Apache-2.0; texts 48, 4, 49  (only on macOS)
+core-graphics-types 0.1.3: MIT OR Apache-2.0; texts 4, 49  (only on macOS)
+core_detect 1.0.0: MIT/Apache-2.0; texts 4, 57  (only on Linux, Windows, macOS)
 cow-utils 0.1.3: MIT; texts 58
 cpufeatures 0.3.2: MIT OR Apache-2.0; texts 35, 59
 crc32fast 1.5.6: MIT OR Apache-2.0; texts 39, 60
-crossbeam-channel 0.5.17: MIT OR Apache-2.0; texts 8, 61, 62  (only on macOS)
-crossbeam-utils 0.8.23: MIT OR Apache-2.0; texts 8, 61
+crossbeam-channel 0.5.17: MIT OR Apache-2.0; texts 4, 61, 62  (only on macOS)
+crossbeam-utils 0.8.23: MIT OR Apache-2.0; texts 4, 61
 crypto-common 0.2.2: MIT OR Apache-2.0; texts 35, 63
 cursor-icon 1.2.0: MIT OR Apache-2.0 OR Zlib; texts 64, 65, 66
 dashmap 6.2.1: MIT; texts 67
@@ -102,12 +102,12 @@ deranged 0.5.9: MIT OR Apache-2.0; texts 68, 69
 digest 0.11.3: MIT OR Apache-2.0; texts 35, 70
 dispatch 0.2.0: MIT; its package carries no text; the usual one is texts 3; by Steven Sheldon  (only on macOS)
 dispatch2 0.3.1: Zlib OR Apache-2.0 OR MIT; its package carries no text; the usual one is texts 3, 4, 71; by Mads Marquart <mads@marquart.dk>, Mary <mary@mary.zone>  (only on macOS)
-displaydoc 0.2.7: MIT OR Apache-2.0; texts 8, 7
+displaydoc 0.2.7: MIT OR Apache-2.0; texts 4, 7
 dlib 0.5.3: MIT; texts 72  (only on Linux, macOS)
 document-features 0.2.12: MIT OR Apache-2.0; texts 73, 74
-downcast-rs 1.2.1: MIT/Apache-2.0; texts 4, 75  (only on Linux)
+downcast-rs 1.2.1: MIT/Apache-2.0; texts 30, 75  (only on Linux)
 dpi 0.1.2: Apache-2.0 AND MIT; texts 39, 76
-drop_bomb 0.1.5: MIT OR Apache-2.0; texts 8, 7
+drop_bomb 0.1.5: MIT OR Apache-2.0; texts 4, 7
 dynify 0.1.2: MIT OR Apache-2.0; texts 1, 77
 dynify-macros 0.1.2: MIT OR Apache-2.0; texts 1, 77
 ecolor 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Emil Ernerfeldt <emil.ernerfeldt@gmail.com>, Andreas Reich <reichandreas@gmx.de>
@@ -116,11 +116,11 @@ egui 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is te
 egui-wgpu 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Nils Hasenbanck <nils@hasenbanck.de>, embotech <opensource@embotech.com>, Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
 egui-winit 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
 egui_glow 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
-either 1.19.0: MIT OR Apache-2.0; texts 8, 78
+either 1.19.0: MIT OR Apache-2.0; texts 4, 78
 emath 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Emil Ernerfeldt <emil.ernerfeldt@gmail.com>
-embedded-io 0.4.0: MIT OR Apache-2.0; texts 8, 79
-embedded-io 0.6.1: MIT OR Apache-2.0; texts 8, 80
-encoding_rs 0.8.44: (Apache-2.0 OR MIT) AND BSD-3-Clause; texts 81, 18, 82, 83
+embedded-io 0.4.0: MIT OR Apache-2.0; texts 4, 79
+embedded-io 0.6.1: MIT OR Apache-2.0; texts 4, 80
+encoding_rs 0.8.44: (Apache-2.0 OR MIT) AND BSD-3-Clause; texts 81, 17, 82, 83
 endi 1.1.1: MIT; texts 7  (only on Linux)
 enumflags2 0.7.12: MIT OR Apache-2.0; texts 84, 85  (only on Linux)
 enumflags2_derive 0.7.12: MIT OR Apache-2.0; texts 86, 87  (only on Linux)
@@ -128,45 +128,45 @@ epaint 0.38.1: MIT OR Apache-2.0; its package carries no text; the usual one is 
 epaint_default_fonts 0.38.1: (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0; texts 88, 89, 90, 91
 equator 0.4.2: MIT; texts 92
 equator-macro 0.4.2: MIT; texts 92
-equivalent 1.0.3: Apache-2.0 OR MIT; texts 8, 93
-errno 0.3.15: MIT OR Apache-2.0; texts 8, 94  (only on Linux)
+equivalent 1.0.3: Apache-2.0 OR MIT; texts 4, 93
+errno 0.3.15: MIT OR Apache-2.0; texts 4, 94  (only on Linux)
 error-code 3.4.0: BSL-1.0; texts 52  (only on Windows)
-escape-simd 0.1.1: MIT AND Apache-2.0; texts 95, 18, 96
-euclid 0.22.14: MIT OR Apache-2.0; texts 48, 8, 49
-event-listener 5.4.2: Apache-2.0 OR MIT; texts 8, 7
-event-listener-strategy 0.5.4: Apache-2.0 OR MIT; texts 8, 7
+escape-simd 0.1.1: MIT AND Apache-2.0; texts 95, 17, 96
+euclid 0.22.14: MIT OR Apache-2.0; texts 48, 4, 49
+event-listener 5.4.2: Apache-2.0 OR MIT; texts 4, 7
+event-listener-strategy 0.5.4: Apache-2.0 OR MIT; texts 4, 7
 fancy-regex 0.20.2: MIT; texts 97
 fast-float2 0.2.4: MIT OR Apache-2.0; texts 98, 7
-fastrand 2.5.0: Apache-2.0 OR MIT; texts 8, 7
+fastrand 2.5.0: Apache-2.0 OR MIT; texts 4, 7
 fax 0.2.7: MIT; texts 99
 fdeflate 0.3.7: MIT OR Apache-2.0; texts 1, 3
 fearless_simd 1.3.0: Apache-2.0 OR MIT; texts 1, 100
 fearless_simd_macros 0.1.0: Apache-2.0 OR MIT; texts 1, 101
-fixedbitset 0.5.9: MIT OR Apache-2.0; texts 8, 102
-flate2 1.1.11: MIT OR Apache-2.0; texts 8, 103
+fixedbitset 0.5.9: MIT OR Apache-2.0; texts 4, 102
+flate2 1.1.11: MIT OR Apache-2.0; texts 4, 103
 foldhash 0.1.5: Zlib; texts 104  (only on Linux)
 foldhash 0.2.0: Zlib; texts 104
 font-types 0.12.7: MIT OR Apache-2.0; texts 105, 106
 foreign-types 0.5.0: MIT/Apache-2.0; texts 39, 107  (only on macOS)
 foreign-types-macros 0.2.4: MIT/Apache-2.0; texts 39, 107  (only on macOS)
 foreign-types-shared 0.3.1: MIT/Apache-2.0; texts 39, 107  (only on macOS)
-form_urlencoded 1.2.3: MIT OR Apache-2.0; texts 8, 108
+form_urlencoded 1.2.3: MIT OR Apache-2.0; texts 4, 108
 funty 2.0.0: MIT; texts 109
 futures-channel 0.3.34: MIT OR Apache-2.0; texts 110, 111  (only on Linux)
-futures-concurrency 7.7.1: MIT OR Apache-2.0; texts 23, 24
+futures-concurrency 7.7.1: MIT OR Apache-2.0; texts 22, 23
 futures-core 0.3.34: MIT OR Apache-2.0; texts 110, 111
 futures-io 0.3.34: MIT OR Apache-2.0; texts 110, 111
-futures-lite 2.7.0: Apache-2.0 OR MIT; texts 8, 7, 25
+futures-lite 2.7.0: Apache-2.0 OR MIT; texts 4, 7, 24
 futures-macro 0.3.34: MIT OR Apache-2.0; texts 110, 111  (only on Linux)
 futures-task 0.3.34: MIT OR Apache-2.0; texts 110, 111  (only on Linux)
 futures-util 0.3.34: MIT OR Apache-2.0; texts 110, 111  (only on Linux)
 get-size-derive2 0.11.1: MIT OR Apache-2.0; texts 112
 get-size2 0.11.1: MIT OR Apache-2.0; texts 113
-gethostname 1.1.0: Apache-2.0; texts 8  (only on Linux)
+gethostname 1.1.0: Apache-2.0; texts 4  (only on Linux)
 getrandom 0.3.4: MIT OR Apache-2.0; texts 114, 115  (only on Linux)
 getrandom 0.4.4: MIT OR Apache-2.0; texts 114, 116
-glifo 0.5.0: Apache-2.0 OR MIT; texts 14, 117
-glow 0.17.0: MIT OR Apache-2.0 OR Zlib; texts 8, 7, 118
+glifo 0.5.0: Apache-2.0 OR MIT; texts 13, 117
+glow 0.17.0: MIT OR Apache-2.0 OR Zlib; texts 4, 7, 118
 glutin 0.32.3: Apache-2.0; texts 119
 glutin-winit 0.5.0: MIT; texts 120
 glutin_egl_sys 0.7.1: Apache-2.0; texts 119  (only on Linux, Windows)
@@ -176,11 +176,11 @@ gpu-allocator 0.28.0: MIT OR Apache-2.0; texts 121, 122
 guillotiere 0.7.0: MIT/Apache-2.0; texts 123, 124
 half 2.7.1: MIT OR Apache-2.0; texts 1, 55
 harfrust 0.15.0: MIT; texts 125
-hashbrown 0.14.5: MIT OR Apache-2.0; texts 8, 126
-hashbrown 0.15.5: MIT OR Apache-2.0; texts 8, 126  (only on Linux)
-hashbrown 0.16.1: MIT OR Apache-2.0; texts 8, 126
-hashbrown 0.17.2: MIT OR Apache-2.0; texts 8, 126
-heck 0.5.0: MIT OR Apache-2.0; texts 8, 127
+hashbrown 0.14.5: MIT OR Apache-2.0; texts 4, 126
+hashbrown 0.15.5: MIT OR Apache-2.0; texts 4, 126  (only on Linux)
+hashbrown 0.16.1: MIT OR Apache-2.0; texts 4, 126
+hashbrown 0.17.2: MIT OR Apache-2.0; texts 4, 126
+heck 0.5.0: MIT OR Apache-2.0; texts 4, 127
 hex 0.4.3: MIT OR Apache-2.0; texts 39, 128  (only on Linux)
 hmac-sha1-compact 1.1.10: ISC; texts 129
 hybrid-array 0.4.16: MIT OR Apache-2.0; texts 35, 130
@@ -191,65 +191,65 @@ icu_normalizer_data 2.3.0: Unicode-3.0; texts 131
 icu_properties 2.3.0: Unicode-3.0; texts 131
 icu_properties_data 2.3.0: Unicode-3.0; texts 131
 icu_provider 2.4.0: Unicode-3.0; texts 131
-idna 1.1.0: MIT OR Apache-2.0; texts 8, 132
-idna_adapter 1.2.1: Apache-2.0 OR MIT; texts 8, 133
+idna 1.1.0: MIT OR Apache-2.0; texts 4, 132
+idna_adapter 1.2.1: Apache-2.0 OR MIT; texts 4, 133
 image 0.25.10: MIT OR Apache-2.0; texts 1, 3
-indexmap 2.15.0: Apache-2.0 OR MIT; texts 8, 134
-interpolator 0.5.0: MIT OR Apache-2.0; texts 27, 135
-intrusive-collections 0.10.3: MIT OR Apache-2.0; texts 8, 126
-is-macro 0.3.8: Apache-2.0; texts 18
-itertools 0.15.0: MIT OR Apache-2.0; texts 8, 78
-itertools 0.16.0: MIT OR Apache-2.0; texts 8, 78
-itoa 1.0.19: MIT OR Apache-2.0; texts 14, 7
-jiff 1.1.1: Unlicense OR MIT; texts 10, 11, 12
-jiff-core 1.1.1: Unlicense OR MIT; texts 10, 11, 12
+indexmap 2.15.0: Apache-2.0 OR MIT; texts 4, 134
+interpolator 0.5.0: MIT OR Apache-2.0; texts 26, 135
+intrusive-collections 0.10.3: MIT OR Apache-2.0; texts 4, 126
+is-macro 0.3.8: Apache-2.0; texts 17
+itertools 0.15.0: MIT OR Apache-2.0; texts 4, 78
+itertools 0.16.0: MIT OR Apache-2.0; texts 4, 78
+itoa 1.0.19: MIT OR Apache-2.0; texts 13, 7
+jiff 1.1.1: Unlicense OR MIT; texts 9, 10, 11
+jiff-core 1.1.1: Unlicense OR MIT; texts 9, 10, 11
 jiter 0.19.0: MIT; texts 136
-json-escape-simd 3.1.3: MIT; texts 95, 18, 96
-keyboard-types 0.8.3: MIT OR Apache-2.0; texts 8, 137  (only on macOS)
-khronos-egl 6.0.0: MIT/Apache-2.0; texts 8, 7
-kurbo 0.13.2: Apache-2.0 OR MIT; texts 18, 100
-lexical-parse-float 1.0.6: MIT/Apache-2.0; texts 4, 7, 138
-lexical-parse-integer 1.0.6: MIT/Apache-2.0; texts 4, 7, 138
-lexical-util 1.0.7: MIT/Apache-2.0; texts 4, 7
-libc 0.2.191: MIT OR Apache-2.0; texts 14, 139
+json-escape-simd 3.1.3: MIT; texts 95, 17, 96
+keyboard-types 0.8.3: MIT OR Apache-2.0; texts 4, 137  (only on macOS)
+khronos-egl 6.0.0: MIT/Apache-2.0; texts 4, 7
+kurbo 0.13.2: Apache-2.0 OR MIT; texts 17, 100
+lexical-parse-float 1.0.6: MIT/Apache-2.0; texts 30, 7, 138
+lexical-parse-integer 1.0.6: MIT/Apache-2.0; texts 30, 7, 138
+lexical-util 1.0.7: MIT/Apache-2.0; texts 30, 7
+libc 0.2.191: MIT OR Apache-2.0; texts 13, 139
 libloading 0.8.9: ISC; texts 140
 libm 0.2.16: MIT; texts 141
 linebender_resource_handle 0.1.1: Apache-2.0 OR MIT; texts 1, 55
-linux-raw-sys 0.12.1: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 142, 8, 143, 7  (only on Linux)
-linux-raw-sys 0.4.15: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 142, 8, 143, 7  (only on Linux)
+linux-raw-sys 0.12.1: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 142, 4, 143, 7  (only on Linux)
+linux-raw-sys 0.4.15: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 142, 4, 143, 7  (only on Linux)
 litemap 0.8.3: Unicode-3.0; texts 131
-litrs 1.1.0: MIT OR Apache-2.0; texts 14, 144
-lock_api 0.4.14: MIT OR Apache-2.0; texts 8, 145
-log 0.4.35: MIT OR Apache-2.0; texts 8, 33
-manyhow 0.14.1: MIT OR Apache-2.0; texts 27, 135
-manyhow-macros 0.14.1: MIT OR Apache-2.0; texts 29
-memchr 2.8.4: Unlicense OR MIT; texts 10, 11, 12
+litrs 1.1.0: MIT OR Apache-2.0; texts 13, 144
+lock_api 0.4.14: MIT OR Apache-2.0; texts 4, 145
+log 0.4.35: MIT OR Apache-2.0; texts 4, 33
+manyhow 0.14.1: MIT OR Apache-2.0; texts 26, 135
+manyhow-macros 0.14.1: MIT OR Apache-2.0; texts 28
+memchr 2.8.4: Unlicense OR MIT; texts 9, 10, 11
 memmap2 0.9.12: MIT OR Apache-2.0; texts 146, 147
 minicbor 2.3.1: BlueOak-1.0.0; texts 148
 minicbor-serde 0.7.2: BlueOak-1.0.0; texts 148
-minimal-lexical 0.2.1: MIT/Apache-2.0; texts 4, 7, 149
+minimal-lexical 0.2.1: MIT/Apache-2.0; texts 30, 7, 149
 miniz_oxide 0.8.9: MIT OR Zlib OR Apache-2.0; texts 150, 1, 151, 152
 miniz_oxide 0.9.1: MIT OR Zlib OR Apache-2.0; texts 150, 1, 151, 152
 monty 1.7.0: MIT AND Python-2.0.1; texts 153
 monty-macros 1.7.0: MIT; its package carries no text; the usual one is texts 3; by Samuel Colvin <samuel@pydantic.dev>
 monty-types 1.7.0: MIT; its package carries no text; the usual one is texts 3; by Samuel Colvin <samuel@pydantic.dev>
 moxcms 0.8.2: BSD-3-Clause OR Apache-2.0; texts 154, 155
-muda 0.22.3: Apache-2.0 OR MIT; texts 8, 156, 157  (only on macOS)
-multiversion_no_op 1.0.0: Apache-2.0 OR MIT; texts 158, 18, 82
+muda 0.22.3: Apache-2.0 OR MIT; texts 4, 156, 157  (only on macOS)
+multiversion_no_op 1.0.0: Apache-2.0 OR MIT; texts 158, 17, 82
 naga 30.0.2: MIT OR Apache-2.0; texts 1, 159
 naga-types 30.0.2: MIT OR Apache-2.0; texts 1, 159
 nix 0.31.4: MIT; texts 160  (only on Linux)
-nohash-hasher 0.2.0: Apache-2.0 OR MIT; texts 18, 161
+nohash-hasher 0.2.0: Apache-2.0 OR MIT; texts 17, 161
 nom 7.1.3: MIT; texts 162
 nom 8.0.0: MIT; texts 162  (only on Linux)
 nonmax 0.5.5: MIT OR Apache-2.0; texts 163, 164
-num-bigint 0.4.8: MIT OR Apache-2.0; texts 8, 33
-num-bigint 0.5.1: MIT OR Apache-2.0; texts 8, 33
+num-bigint 0.4.8: MIT OR Apache-2.0; texts 4, 33
+num-bigint 0.5.1: MIT OR Apache-2.0; texts 4, 33
 num-conv 0.2.2: MIT OR Apache-2.0; texts 1, 165
-num-integer 0.1.47: MIT OR Apache-2.0; texts 8, 33
-num-traits 0.2.19: MIT OR Apache-2.0; texts 8, 33
-num_enum 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 14, 166, 7
-num_enum_derive 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 14, 166, 7
+num-integer 0.1.47: MIT OR Apache-2.0; texts 4, 33
+num-traits 0.2.19: MIT OR Apache-2.0; texts 4, 33
+num_enum 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 13, 166, 7
+num_enum_derive 0.7.6: BSD-3-Clause OR MIT OR Apache-2.0; texts 13, 166, 7
 num_threads 0.1.8: MIT OR Apache-2.0; texts 167, 168  (only on Linux, macOS)
 objc-sys 0.3.5: MIT; its package carries no text; the usual one is texts 3; by Mads Marquart <mads@marquart.dk>  (only on macOS)
 objc2 0.5.3: MIT; its package carries no text; the usual one is texts 3; by Steven Sheldon, Mads Marquart <mads@marquart.dk>  (only on macOS)
@@ -269,11 +269,11 @@ objc2-metal 0.3.2: Zlib OR Apache-2.0 OR MIT; its package carries no text; the u
 objc2-quartz-core 0.2.2: MIT; its package carries no text; the usual one is texts 3  (only on macOS)
 objc2-quartz-core 0.3.2: Zlib OR Apache-2.0 OR MIT; its package carries no text; the usual one is texts 3, 4, 71  (only on macOS)
 oem_cp 2.1.2: MIT; texts 169
-once_cell 1.21.4: MIT OR Apache-2.0; texts 8, 7
-oneshot 0.2.1: MIT OR Apache-2.0; texts 14, 7
+once_cell 1.21.4: MIT OR Apache-2.0; texts 4, 7
+oneshot 0.2.1: MIT OR Apache-2.0; texts 13, 7
 ordered-float 5.5.1: MIT; texts 170
-ordered-stream 0.2.0: MIT OR Apache-2.0; texts 8, 7  (only on Linux)
-ordermap 1.3.0: Apache-2.0 OR MIT; texts 8, 134
+ordered-stream 0.2.0: MIT OR Apache-2.0; texts 4, 7  (only on Linux)
+ordermap 1.3.0: Apache-2.0 OR MIT; texts 4, 134
 os_pipe 1.2.4: MIT; texts 171  (only on Linux)
 outref 0.5.2: MIT; texts 172
 owned_ttf_parser 0.25.3: Apache-2.0; texts 1
@@ -298,13 +298,13 @@ oxc_str 0.163.0: MIT; its package carries no text; the usual one is texts 3; by 
 oxc_syntax 0.163.0: MIT; its package carries no text; the usual one is texts 3; by Boshen <boshenc@gmail.com>, Oxc contributors
 oxc_transformer 0.163.0: MIT; its package carries no text; the usual one is texts 3; by Boshen <boshenc@gmail.com>, Oxc contributors
 oxc_traverse 0.163.0: MIT; its package carries no text; the usual one is texts 3; by Boshen <boshenc@gmail.com>, Oxc contributors
-parking 2.2.1: Apache-2.0 OR MIT; texts 8, 7, 175
-parking_lot 0.12.5: MIT OR Apache-2.0; texts 8, 145
-parking_lot_core 0.9.12: MIT OR Apache-2.0; texts 8, 145
-pastey 0.2.3: MIT OR Apache-2.0; texts 14, 7
-peniko 0.6.1: Apache-2.0 OR MIT; texts 18, 100
-percent-encoding 2.3.2: MIT OR Apache-2.0; texts 8, 132
-petgraph 0.8.3: MIT OR Apache-2.0; texts 8, 78  (only on Linux)
+parking 2.2.1: Apache-2.0 OR MIT; texts 4, 7, 175
+parking_lot 0.12.5: MIT OR Apache-2.0; texts 4, 145
+parking_lot_core 0.9.12: MIT OR Apache-2.0; texts 4, 145
+pastey 0.2.3: MIT OR Apache-2.0; texts 13, 7
+peniko 0.6.1: Apache-2.0 OR MIT; texts 17, 100
+percent-encoding 2.3.2: MIT OR Apache-2.0; texts 4, 132
+petgraph 0.8.3: MIT OR Apache-2.0; texts 4, 78  (only on Linux)
 phf 0.11.3: MIT; texts 176
 phf 0.13.1: MIT; texts 176
 phf 0.14.0: MIT; texts 176
@@ -318,21 +318,21 @@ phf_shared 0.14.0: MIT; texts 176
 pin-project 1.2.0: Apache-2.0 OR MIT; texts 1, 7
 pin-project-internal 1.2.0: Apache-2.0 OR MIT; texts 1, 7
 pin-project-lite 0.2.19: Apache-2.0 OR MIT; texts 1, 7
-piper 0.2.5: MIT OR Apache-2.0; texts 8, 7  (only on Linux)
-png 0.18.1: MIT OR Apache-2.0; texts 8, 177
-polling 3.12.0: Apache-2.0 OR MIT; texts 8, 7  (only on Linux)
-pollster 0.4.0: Apache-2.0/MIT; texts 8, 178  (only on Linux)
-pollster 1.0.3: MIT OR Apache-2.0; texts 8, 178
-polycool 0.4.0: MIT OR Apache-2.0; texts 18, 100
+piper 0.2.5: MIT OR Apache-2.0; texts 4, 7  (only on Linux)
+png 0.18.1: MIT OR Apache-2.0; texts 4, 177
+polling 3.12.0: Apache-2.0 OR MIT; texts 4, 7  (only on Linux)
+pollster 0.4.0: Apache-2.0/MIT; texts 4, 178  (only on Linux)
+pollster 1.0.3: MIT OR Apache-2.0; texts 4, 178
+polycool 0.4.0: MIT OR Apache-2.0; texts 17, 100
 portable-atomic 1.15.0: Apache-2.0 OR MIT; texts 1, 7
-postcard 1.2.0: MIT OR Apache-2.0; texts 8, 179
+postcard 1.2.0: MIT OR Apache-2.0; texts 4, 179
 potential_utf 0.1.6: Unicode-3.0; texts 131
 powerfmt 0.2.1: MIT OR Apache-2.0; texts 180, 181
 ppv-lite86 0.2.21: MIT OR Apache-2.0; texts 182, 183  (only on Linux)
-presser 0.3.1: MIT OR Apache-2.0; texts 4, 184
+presser 0.3.1: MIT OR Apache-2.0; texts 30, 184
 proc-macro-crate 3.5.0: MIT OR Apache-2.0; texts 6, 7
-proc-macro-utils 0.10.0: MIT OR Apache-2.0; texts 27, 135
-proc-macro2 1.0.107: MIT OR Apache-2.0; texts 14, 7
+proc-macro-utils 0.10.0: MIT OR Apache-2.0; texts 26, 135
+proc-macro2 1.0.107: MIT OR Apache-2.0; texts 13, 7
 profiling 1.0.18: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4; by Philip Degarmo <aclysma@gmail.com>
 pxfm 0.2.1: BSD-3-Clause OR Apache-2.0; texts 154, 155
 pyo3 0.30.1: MIT OR Apache-2.0; texts 185, 186
@@ -342,7 +342,7 @@ pyo3-macros-backend 0.30.1: MIT OR Apache-2.0; texts 185, 186
 quick-error 2.0.1: MIT/Apache-2.0; texts 39, 187
 quick-xml 0.36.2: MIT; texts 188
 quick-xml 0.41.0: MIT; texts 188  (only on Linux)
-quote 1.0.47: MIT OR Apache-2.0; texts 14, 7
+quote 1.0.47: MIT OR Apache-2.0; texts 13, 7
 quote-use 0.9.0: MIT; texts 189
 quote-use-macros 0.9.0: MIT; texts 189
 radium 0.7.0: MIT; texts 190
@@ -353,12 +353,12 @@ rand_core 0.10.1: MIT OR Apache-2.0; texts 195, 196, 197
 rand_core 0.9.5: MIT OR Apache-2.0; texts 194, 196, 193  (only on Linux)
 range-alloc 0.1.5: MIT OR Apache-2.0; texts 1, 198  (only on Windows)
 raw-window-handle 0.6.2: MIT OR Apache-2.0 OR Zlib; texts 1, 199, 200
-raw-window-metal 1.1.0: MIT OR Apache-2.0; texts 18, 77  (only on macOS)
+raw-window-metal 1.1.0: MIT OR Apache-2.0; texts 17, 77  (only on macOS)
 read-fonts 0.46.0: MIT OR Apache-2.0; texts 105, 106
-regex-automata 0.4.19: MIT OR Apache-2.0; texts 8, 33
-regex-syntax 0.8.12: MIT OR Apache-2.0; texts 8, 33
+regex-automata 0.4.19: MIT OR Apache-2.0; texts 4, 33
+regex-syntax 0.8.12: MIT OR Apache-2.0; texts 4, 33
 regress 0.12.0: MIT OR Apache-2.0; texts 201, 202
-renderdoc-sys 1.1.0: MIT OR Apache-2.0; texts 8, 203
+renderdoc-sys 1.1.0: MIT OR Apache-2.0; texts 4, 203
 rfd 0.15.4: MIT; texts 204
 ruff_python_ast 0.0.21: MIT; its package carries no text; the usual one is texts 3; by Charlie Marsh <charlie.r.marsh@gmail.com>
 ruff_python_codegen 0.0.21: MIT; its package carries no text; the usual one is texts 3; by Charlie Marsh <charlie.r.marsh@gmail.com>
@@ -368,60 +368,60 @@ ruff_python_stdlib 0.0.21: MIT; its package carries no text; the usual one is te
 ruff_python_trivia 0.0.21: MIT; its package carries no text; the usual one is texts 3; by Charlie Marsh <charlie.r.marsh@gmail.com>
 ruff_source_file 0.0.21: MIT; its package carries no text; the usual one is texts 3; by Charlie Marsh <charlie.r.marsh@gmail.com>
 ruff_text_size 0.0.21: MIT; its package carries no text; the usual one is texts 3; by Charlie Marsh <charlie.r.marsh@gmail.com>
-ruff_unicode_names2 0.0.21: (MIT OR Apache-2.0) AND Unicode-DFS-2016; texts 8, 205
-rustc-hash 1.1.0: Apache-2.0/MIT; texts 8, 7
-rustc-hash 2.1.4: Apache-2.0 OR MIT; texts 14, 7
-rustix 0.38.44: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 206, 8, 143, 7  (only on Linux)
-rustix 1.1.6: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 206, 8, 143, 7  (only on Linux)
-rustversion 1.0.23: MIT OR Apache-2.0; texts 14, 7
-ryu 1.0.23: Apache-2.0 OR BSL-1.0; texts 14, 52
-ryu-js 1.0.4: Apache-2.0 OR BSL-1.0; texts 14, 52
-scoped-tls 1.0.1: MIT/Apache-2.0; texts 8, 47  (only on Linux)
-scopeguard 1.2.0: MIT OR Apache-2.0; texts 8, 207
+ruff_unicode_names2 0.0.21: (MIT OR Apache-2.0) AND Unicode-DFS-2016; texts 4, 205
+rustc-hash 1.1.0: Apache-2.0/MIT; texts 4, 7
+rustc-hash 2.1.4: Apache-2.0 OR MIT; texts 13, 7
+rustix 0.38.44: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 206, 4, 143, 7  (only on Linux)
+rustix 1.1.6: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; texts 206, 4, 143, 7  (only on Linux)
+rustversion 1.0.23: MIT OR Apache-2.0; texts 13, 7
+ryu 1.0.23: Apache-2.0 OR BSL-1.0; texts 13, 52
+ryu-js 1.0.4: Apache-2.0 OR BSL-1.0; texts 13, 52
+scoped-tls 1.0.1: MIT/Apache-2.0; texts 4, 47  (only on Linux)
+scopeguard 1.2.0: MIT OR Apache-2.0; texts 4, 207
 sctk-adwaita 0.10.1: MIT; texts 204  (only on Linux)
-self_cell 1.3.0: Apache-2.0 OR GPL-2.0-only; texts 18, 208
-seq-macro 0.3.6: MIT OR Apache-2.0; texts 14, 7
-serde 1.0.230: MIT OR Apache-2.0; texts 14, 7
-serde_bytes 0.11.19: MIT OR Apache-2.0; texts 14, 7
-serde_core 1.0.230: MIT OR Apache-2.0; texts 14, 7
-serde_derive 1.0.230: MIT OR Apache-2.0; texts 14, 7
-serde_json 1.0.157: MIT OR Apache-2.0; texts 14, 7
-serde_repr 0.1.21: MIT OR Apache-2.0; texts 14, 7  (only on Linux)
+self_cell 1.3.0: Apache-2.0 OR GPL-2.0-only; texts 17, 208
+seq-macro 0.3.6: MIT OR Apache-2.0; texts 13, 7
+serde 1.0.230: MIT OR Apache-2.0; texts 13, 7
+serde_bytes 0.11.19: MIT OR Apache-2.0; texts 13, 7
+serde_core 1.0.230: MIT OR Apache-2.0; texts 13, 7
+serde_derive 1.0.230: MIT OR Apache-2.0; texts 13, 7
+serde_json 1.0.157: MIT OR Apache-2.0; texts 13, 7
+serde_repr 0.1.21: MIT OR Apache-2.0; texts 13, 7  (only on Linux)
 sha1 0.11.0: MIT OR Apache-2.0; texts 35, 209
 sha2 0.11.3: MIT OR Apache-2.0; texts 35, 209
-signal-hook-registry 1.4.9: MIT OR Apache-2.0; texts 8, 210  (only on Linux)
+signal-hook-registry 1.4.9: MIT OR Apache-2.0; texts 4, 210  (only on Linux)
 simd-adler32 0.3.10: MIT; texts 211
 simdutf8 0.1.5: MIT OR Apache-2.0; texts 1, 55
-siphasher 1.0.5: MIT OR Apache-2.0; texts 212, 18, 77
+siphasher 1.0.5: MIT OR Apache-2.0; texts 212, 17, 77
 skrifa 0.49.0: MIT OR Apache-2.0; texts 105, 106
 slab 0.4.12: MIT; texts 213  (only on Linux)
-small_btree 0.1.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
-smallvec 1.16.6: MIT OR Apache-2.0; texts 8, 214
+small_btree 0.1.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
+smallvec 1.16.6: MIT OR Apache-2.0; texts 4, 214
 smawk 0.3.3: MIT; texts 215
 smithay-client-toolkit 0.19.2: MIT; texts 44  (only on Linux)
 smithay-client-toolkit 0.20.0: MIT; texts 44  (only on Linux)
 smithay-clipboard 0.7.3: MIT; texts 216  (only on Linux)
-smol_str 0.2.2: MIT OR Apache-2.0; texts 8, 7
+smol_str 0.2.2: MIT OR Apache-2.0; texts 4, 7
 speedate 0.18.0: MIT; texts 217
 spirv 0.4.0+sdk-1.4.341.0: Apache-2.0; its package carries no text; the usual one is texts 4; by Lei Zhang <antiagainst@gmail.com>
-stable_deref_trait 1.2.1: MIT OR Apache-2.0; texts 8, 218
+stable_deref_trait 1.2.1: MIT OR Apache-2.0; texts 4, 218
 stacker 0.1.99: MIT; its package carries no text; the usual one is texts 3
-static_assertions 1.1.0: MIT OR Apache-2.0; texts 18, 219
+static_assertions 1.1.0: MIT OR Apache-2.0; texts 17, 219
 strict-num 0.1.1: MIT; texts 220  (only on Linux)
 strum 0.28.0: MIT; texts 221
 strum_macros 0.28.0: MIT; texts 221
-syn 2.0.119: MIT OR Apache-2.0; texts 14, 7
-syn 3.0.10: MIT OR Apache-2.0; texts 14, 7
+syn 2.0.119: MIT OR Apache-2.0; texts 13, 7
+syn 3.0.10: MIT OR Apache-2.0; texts 13, 7
 synstructure 0.14.0: MIT; texts 222
-tag_ptr 0.1.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 12; by boa-dev
+tag_ptr 0.1.0: Unlicense OR MIT; its package carries no text; the usual one is texts 3, 11; by boa-dev
 tap 1.0.1: MIT; texts 223
-termcolor 1.4.1: Unlicense OR MIT; texts 10, 11, 12
+termcolor 1.4.1: Unlicense OR MIT; texts 9, 10, 11
 textwrap 0.16.2: MIT; texts 224
-thin-vec 0.2.21: MIT OR Apache-2.0; texts 14, 7
-thiserror 1.0.69: MIT OR Apache-2.0; texts 14, 7  (only on Linux)
-thiserror 2.0.21: MIT OR Apache-2.0; texts 14, 7
-thiserror-impl 1.0.69: MIT OR Apache-2.0; texts 14, 7  (only on Linux)
-thiserror-impl 2.0.21: MIT OR Apache-2.0; texts 14, 7
+thin-vec 0.2.21: MIT OR Apache-2.0; texts 13, 7
+thiserror 1.0.69: MIT OR Apache-2.0; texts 13, 7  (only on Linux)
+thiserror 2.0.21: MIT OR Apache-2.0; texts 13, 7
+thiserror-impl 1.0.69: MIT OR Apache-2.0; texts 13, 7  (only on Linux)
+thiserror-impl 2.0.21: MIT OR Apache-2.0; texts 13, 7
 tiff 0.11.3: MIT; texts 225
 time 0.3.55: MIT OR Apache-2.0; texts 1, 226
 time-core 0.1.9: MIT OR Apache-2.0; texts 1, 226
@@ -429,7 +429,7 @@ time-macros 0.2.32: MIT OR Apache-2.0; texts 1, 226
 tiny-skia 0.11.4: BSD-3-Clause; texts 227  (only on Linux)
 tiny-skia-path 0.11.4: BSD-3-Clause; texts 227  (only on Linux)
 tinystr 0.8.5: Unicode-3.0; texts 131
-tinyvec 1.13.3: Zlib OR Apache-2.0 OR MIT; texts 18, 228, 43
+tinyvec 1.13.3: Zlib OR Apache-2.0 OR MIT; texts 17, 228, 43
 toml_datetime 1.1.3+spec-1.1.0: MIT OR Apache-2.0; texts 229, 230
 toml_edit 0.25.21+spec-1.1.0: MIT OR Apache-2.0; texts 229, 230
 toml_parser 1.1.7+spec-1.1.0: MIT OR Apache-2.0; texts 229, 230
@@ -437,24 +437,24 @@ tracing 0.1.44: MIT; texts 231
 tracing-attributes 0.1.32: MIT; texts 231
 tracing-core 0.1.37: MIT; texts 231
 tree_magic_mini 3.2.2: MIT; texts 232  (only on Linux)
-ttf-parser 0.25.1: MIT OR Apache-2.0; texts 8, 233
+ttf-parser 0.25.1: MIT OR Apache-2.0; texts 4, 233
 type-map 0.5.1: MIT/Apache-2.0; texts 234, 235
 typenum 1.20.1: MIT OR Apache-2.0; texts 236, 237, 238
 unicode-general-category 1.1.0: Apache-2.0; texts 39
-unicode-id-start 1.5.0: (MIT OR Apache-2.0) AND Unicode-3.0; texts 14, 7, 239
-unicode-ident 1.0.27: (MIT OR Apache-2.0) AND Unicode-3.0; texts 14, 7, 239
-unicode-linebreak 0.1.5: Apache-2.0; texts 18
-unicode-normalization 0.1.26: (MIT OR Apache-2.0) AND Unicode-3.0; texts 240, 8, 127, 239
-unicode-properties 0.1.5: (MIT OR Apache-2.0) AND Unicode-3.0; texts 240, 8, 127, 241
-unicode-segmentation 1.14.0: MIT OR Apache-2.0; texts 240, 8, 127
-unicode-width 0.2.3: MIT OR Apache-2.0; texts 240, 8, 127
-unicode_names2 4.0.0: (MIT OR Apache-2.0) AND Unicode-DFS-2016; texts 8, 205
-url 2.5.9: MIT OR Apache-2.0; texts 8, 132
+unicode-id-start 1.5.0: (MIT OR Apache-2.0) AND Unicode-3.0; texts 13, 7, 239
+unicode-ident 1.0.27: (MIT OR Apache-2.0) AND Unicode-3.0; texts 13, 7, 239
+unicode-linebreak 0.1.5: Apache-2.0; texts 17
+unicode-normalization 0.1.26: (MIT OR Apache-2.0) AND Unicode-3.0; texts 240, 4, 127, 239
+unicode-properties 0.1.5: (MIT OR Apache-2.0) AND Unicode-3.0; texts 240, 4, 127, 241
+unicode-segmentation 1.14.0: MIT OR Apache-2.0; texts 240, 4, 127
+unicode-width 0.2.3: MIT OR Apache-2.0; texts 240, 4, 127
+unicode_names2 4.0.0: (MIT OR Apache-2.0) AND Unicode-DFS-2016; texts 4, 205
+url 2.5.9: MIT OR Apache-2.0; texts 4, 132
 urlencoding 2.1.3: MIT; texts 242  (only on Linux)
-utf16_iter 1.1.0: Apache-2.0 OR MIT; texts 243, 18, 82
-utf8_iter 1.1.0: Apache-2.0 OR MIT; texts 244, 18, 82
-utf_types 1.0.0: Apache-2.0 OR MIT; texts 245, 18, 82
-uuid 1.29.3: Apache-2.0 OR MIT; texts 8, 246
+utf16_iter 1.1.0: Apache-2.0 OR MIT; texts 243, 17, 82
+utf8_iter 1.1.0: Apache-2.0 OR MIT; texts 244, 17, 82
+utf_types 1.0.0: Apache-2.0 OR MIT; texts 245, 17, 82
+uuid 1.29.3: Apache-2.0 OR MIT; texts 4, 246
 vello_common 0.4.0: Apache-2.0 OR MIT; texts 1, 247
 vello_cpu 0.4.0: Apache-2.0 OR MIT; texts 1, 247
 vsimd 0.8.0: MIT; its package carries no text; the usual one is texts 3
@@ -471,7 +471,7 @@ wayland-scanner 0.31.11: MIT; texts 248  (only on Linux)
 wayland-sys 0.31.11: MIT; texts 248  (only on Linux, macOS)
 web-time 1.1.0: MIT OR Apache-2.0; texts 249, 250
 webbrowser 1.2.8: MIT OR Apache-2.0; texts 251, 252
-weezl 0.1.12: MIT OR Apache-2.0; texts 8, 253
+weezl 0.1.12: MIT OR Apache-2.0; texts 4, 253
 wgpu 30.0.2: MIT OR Apache-2.0; texts 1, 159
 wgpu-core 30.0.2: MIT OR Apache-2.0; texts 1, 159
 wgpu-core-deps-apple 30.0.2: MIT OR Apache-2.0; texts 1, 159  (only on macOS)
@@ -482,7 +482,7 @@ wgpu-types 30.0.2: MIT OR Apache-2.0; texts 1, 159
 whichever 0.7.3: MIT OR Apache-2.0; texts 254, 255
 whichever-macros 0.7.3: MIT OR Apache-2.0; its package carries no text; the usual one is texts 3, 4
 wide 1.8.0: Zlib OR Apache-2.0 OR MIT; texts 256, 257, 258
-winapi-util 0.1.11: Unlicense OR MIT; texts 10, 259, 12  (only on Windows)
+winapi-util 0.1.11: Unlicense OR MIT; texts 9, 259, 11  (only on Windows)
 windows 0.62.2: MIT OR Apache-2.0; texts 260, 261  (only on Windows)
 windows-collections 0.3.2: MIT OR Apache-2.0; texts 260, 261  (only on Windows)
 windows-core 0.62.2: MIT OR Apache-2.0; texts 260, 261  (only on Windows)
@@ -501,13 +501,13 @@ windows-threading 0.2.1: MIT OR Apache-2.0; texts 260, 261  (only on Windows)
 windows_x86_64_msvc 0.52.6: MIT OR Apache-2.0; texts 260, 261  (only on Windows)
 winit 0.30.13: Apache-2.0; texts 39
 winnow 1.0.5: MIT; texts 262
-wl-clipboard-rs 0.9.5: MIT OR Apache-2.0; texts 8, 263  (only on Linux)
-write16 1.0.0: Apache-2.0 OR MIT; texts 245, 18, 82
+wl-clipboard-rs 0.9.5: MIT OR Apache-2.0; texts 4, 263  (only on Linux)
+write16 1.0.0: Apache-2.0 OR MIT; texts 245, 17, 82
 writeable 0.6.4: Unicode-3.0; texts 131
 wyz 0.5.1: MIT; texts 34
 x11-dl 2.21.0: MIT; texts 7  (only on Linux)
-x11rb 0.13.2: MIT OR Apache-2.0; texts 18, 264  (only on Linux)
-x11rb-protocol 0.13.2: MIT OR Apache-2.0; texts 18, 264  (only on Linux)
+x11rb 0.13.2: MIT OR Apache-2.0; texts 17, 264  (only on Linux)
+x11rb-protocol 0.13.2: MIT OR Apache-2.0; texts 17, 264  (only on Linux)
 xcursor 0.3.12: MIT; texts 265  (only on Linux)
 xkbcommon-dl 0.4.2: MIT; texts 266  (only on Linux)
 xkeysym 0.2.1: MIT OR Apache-2.0 OR Zlib; texts 267, 268, 269  (only on Linux)
@@ -530,8 +530,8 @@ zerovec-derive 0.11.7: Unicode-3.0; texts 131
 zlib-rs 0.6.9: Zlib; texts 275
 zmij 1.0.23: MIT; texts 7
 zmij_ecma 1.0.23: MIT; texts 7
-zune-core 0.5.4: MIT OR Apache-2.0 OR Zlib; texts 18, 276, 277
-zune-jpeg 0.5.15: MIT OR Apache-2.0 OR Zlib; texts 18, 276, 277
+zune-core 0.5.4: MIT OR Apache-2.0 OR Zlib; texts 17, 276, 277
+zune-jpeg 0.5.15: MIT OR Apache-2.0 OR Zlib; texts 17, 276, 277
 zvariant 5.15.1: MIT; texts 270  (only on Linux)
 zvariant_derive 5.15.1: MIT; texts 270  (only on Linux)
 zvariant_utils 4.2.0: MIT; texts 7  (only on Linux)
@@ -1322,7 +1322,7 @@ Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
 
-    http://www.apache.org/licenses/LICENSE-2.0
+	http://www.apache.org/licenses/LICENSE-2.0
 
 Unless required by applicable law or agreed to in writing, software
 distributed under the License is distributed on an "AS IS" BASIS,
@@ -1577,210 +1577,6 @@ DEALINGS IN THE SOFTWARE.
 
 ---- text 8 ----
 
-Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
-
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
-
-1. Definitions.
-
-   "License" shall mean the terms and conditions for use, reproduction,
-   and distribution as defined by Sections 1 through 9 of this document.
-
-   "Licensor" shall mean the copyright owner or entity authorized by
-   the copyright owner that is granting the License.
-
-   "Legal Entity" shall mean the union of the acting entity and all
-   other entities that control, are controlled by, or are under common
-   control with that entity. For the purposes of this definition,
-   "control" means (i) the power, direct or indirect, to cause the
-   direction or management of such entity, whether by contract or
-   otherwise, or (ii) ownership of fifty percent (50%) or more of the
-   outstanding shares, or (iii) beneficial ownership of such entity.
-
-   "You" (or "Your") shall mean an individual or Legal Entity
-   exercising permissions granted by this License.
-
-   "Source" form shall mean the preferred form for making modifications,
-   including but not limited to software source code, documentation
-   source, and configuration files.
-
-   "Object" form shall mean any form resulting from mechanical
-   transformation or translation of a Source form, including but
-   not limited to compiled object code, generated documentation,
-   and conversions to other media types.
-
-   "Work" shall mean the work of authorship, whether in Source or
-   Object form, made available under the License, as indicated by a
-   copyright notice that is included in or attached to the work
-   (an example is provided in the Appendix below).
-
-   "Derivative Works" shall mean any work, whether in Source or Object
-   form, that is based on (or derived from) the Work and for which the
-   editorial revisions, annotations, elaborations, or other modifications
-   represent, as a whole, an original work of authorship. For the purposes
-   of this License, Derivative Works shall not include works that remain
-   separable from, or merely link (or bind by name) to the interfaces of,
-   the Work and Derivative Works thereof.
-
-   "Contribution" shall mean any work of authorship, including
-   the original version of the Work and any modifications or additions
-   to that Work or Derivative Works thereof, that is intentionally
-   submitted to Licensor for inclusion in the Work by the copyright owner
-   or by an individual or Legal Entity authorized to submit on behalf of
-   the copyright owner. For the purposes of this definition, "submitted"
-   means any form of electronic, verbal, or written communication sent
-   to the Licensor or its representatives, including but not limited to
-   communication on electronic mailing lists, source code control systems,
-   and issue tracking systems that are managed by, or on behalf of, the
-   Licensor for the purpose of discussing and improving the Work, but
-   excluding communication that is conspicuously marked or otherwise
-   designated in writing by the copyright owner as "Not a Contribution."
-
-   "Contributor" shall mean Licensor and any individual or Legal Entity
-   on behalf of whom a Contribution has been received by Licensor and
-   subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   copyright license to reproduce, prepare Derivative Works of,
-   publicly display, publicly perform, sublicense, and distribute the
-   Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   (except as stated in this section) patent license to make, have made,
-   use, offer to sell, sell, import, and otherwise transfer the Work,
-   where such license applies only to those patent claims licensable
-   by such Contributor that are necessarily infringed by their
-   Contribution(s) alone or by combination of their Contribution(s)
-   with the Work to which such Contribution(s) was submitted. If You
-   institute patent litigation against any entity (including a
-   cross-claim or counterclaim in a lawsuit) alleging that the Work
-   or a Contribution incorporated within the Work constitutes direct
-   or contributory patent infringement, then any patent licenses
-   granted to You under this License for that Work shall terminate
-   as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the
-   Work or Derivative Works thereof in any medium, with or without
-   modifications, and in Source or Object form, provided that You
-   meet the following conditions:
-
-   (a) You must give any other recipients of the Work or
-       Derivative Works a copy of this License; and
-
-   (b) You must cause any modified files to carry prominent notices
-       stating that You changed the files; and
-
-   (c) You must retain, in the Source form of any Derivative Works
-       that You distribute, all copyright, patent, trademark, and
-       attribution notices from the Source form of the Work,
-       excluding those notices that do not pertain to any part of
-       the Derivative Works; and
-
-   (d) If the Work includes a "NOTICE" text file as part of its
-       distribution, then any Derivative Works that You distribute must
-       include a readable copy of the attribution notices contained
-       within such NOTICE file, excluding those notices that do not
-       pertain to any part of the Derivative Works, in at least one
-       of the following places: within a NOTICE text file distributed
-       as part of the Derivative Works; within the Source form or
-       documentation, if provided along with the Derivative Works; or,
-       within a display generated by the Derivative Works, if and
-       wherever such third-party notices normally appear. The contents
-       of the NOTICE file are for informational purposes only and
-       do not modify the License. You may add Your own attribution
-       notices within Derivative Works that You distribute, alongside
-       or as an addendum to the NOTICE text from the Work, provided
-       that such additional attribution notices cannot be construed
-       as modifying the License.
-
-   You may add Your own copyright statement to Your modifications and
-   may provide additional or different license terms and conditions
-   for use, reproduction, or distribution of Your modifications, or
-   for any such Derivative Works as a whole, provided Your use,
-   reproduction, and distribution of the Work otherwise complies with
-   the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise,
-   any Contribution intentionally submitted for inclusion in the Work
-   by You to the Licensor shall be under the terms and conditions of
-   this License, without any additional terms or conditions.
-   Notwithstanding the above, nothing herein shall supersede or modify
-   the terms of any separate license agreement you may have executed
-   with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade
-   names, trademarks, service marks, or product names of the Licensor,
-   except as required for reasonable and customary use in describing the
-   origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or
-   agreed to in writing, Licensor provides the Work (and each
-   Contributor provides its Contributions) on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-   implied, including, without limitation, any warranties or conditions
-   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-   PARTICULAR PURPOSE. You are solely responsible for determining the
-   appropriateness of using or redistributing the Work and assume any
-   risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory,
-   whether in tort (including negligence), contract, or otherwise,
-   unless required by applicable law (such as deliberate and grossly
-   negligent acts) or agreed to in writing, shall any Contributor be
-   liable to You for damages, including any direct, indirect, special,
-   incidental, or consequential damages of any character arising as a
-   result of this License or out of the use or inability to use the
-   Work (including but not limited to damages for loss of goodwill,
-   work stoppage, computer failure or malfunction, or any and all
-   other commercial damages or losses), even if such Contributor
-   has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing
-   the Work or Derivative Works thereof, You may choose to offer,
-   and charge a fee for, acceptance of support, warranty, indemnity,
-   or other liability obligations and/or rights consistent with this
-   License. However, in accepting such obligations, You may act only
-   on Your own behalf and on Your sole responsibility, not on behalf
-   of any other Contributor, and only if You agree to indemnify,
-   defend, and hold each Contributor harmless for any liability
-   incurred by, or claims asserted against, such Contributor by reason
-   of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
-
-APPENDIX: How to apply the Apache License to your work.
-
-   To apply the Apache License to your work, attach the following
-   boilerplate notice, with the fields enclosed by brackets "[]"
-   replaced with your own identifying information. (Don't include
-   the brackets!)  The text should be enclosed in the appropriate
-   comment syntax for the file format. We also recommend that a
-   file or class name and description of purpose be included on the
-   same "printed page" as the copyright notice for easier
-   identification within third-party archives.
-
-Copyright [yyyy] [name of copyright owner]
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-	http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
----- text 9 ----
-
 Copyright (c) 2018 Tom Kaitchuck
 
 Permission is hereby granted, free of charge, to any
@@ -1807,13 +1603,13 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- text 10 ----
+---- text 9 ----
 
 This project is dual-licensed under the Unlicense and MIT licenses.
 
 You may use this code under the terms of either license.
 
----- text 11 ----
+---- text 10 ----
 
 The MIT License (MIT)
 
@@ -1837,7 +1633,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
----- text 12 ----
+---- text 11 ----
 
 This is free and unencumbered software released into the public domain.
 
@@ -1864,7 +1660,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 For more information, please refer to <http://unlicense.org/>
 
----- text 13 ----
+---- text 12 ----
 
 MIT License
 
@@ -1888,7 +1684,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 14 ----
+---- text 13 ----
 
 Apache License
                         Version 2.0, January 2004
@@ -2067,7 +1863,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
----- text 15 ----
+---- text 14 ----
 
 MIT License
 
@@ -2091,7 +1887,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 16 ----
+---- text 15 ----
 
 Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
 All rights reserved.
@@ -2120,7 +1916,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
----- text 17 ----
+---- text 16 ----
 
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
 
@@ -2148,7 +1944,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- text 18 ----
+---- text 17 ----
 
 Apache License
                            Version 2.0, January 2004
@@ -2352,7 +2148,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
----- text 19 ----
+---- text 18 ----
 
 Copyright 2019 as-raw-xcb-connection Contributers
 
@@ -2380,7 +2176,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- text 20 ----
+---- text 19 ----
 
 Apache License
 
@@ -2450,7 +2246,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
----- text 21 ----
+---- text 20 ----
 
 Copyright (c) 2016 ASH
 
@@ -2478,7 +2274,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- text 22 ----
+---- text 21 ----
 
 MIT License
 
@@ -2502,7 +2298,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 23 ----
+---- text 22 ----
 
 Apache License
                            Version 2.0, January 2004
@@ -2695,7 +2491,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
----- text 24 ----
+---- text 23 ----
 
 The MIT License (MIT)
 
@@ -2719,7 +2515,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 25 ----
+---- text 24 ----
 
 ===============================================================================
 
@@ -2767,7 +2563,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
----- text 26 ----
+---- text 25 ----
 
 Copyright (c) 2022 Tait Hoyem <tait@tait.tech>
 
@@ -2789,7 +2585,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
----- text 27 ----
+---- text 26 ----
 
 Apache License
                            Version 2.0, January 2004
@@ -2993,7 +2789,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
----- text 28 ----
+---- text 27 ----
 
 MIT License
 
@@ -3017,7 +2813,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 29 ----
+---- text 28 ----
 
 MIT License
 
@@ -3041,7 +2837,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----- text 30 ----
+---- text 29 ----
 
 The MIT License (MIT)
 
@@ -3064,6 +2860,210 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+---- text 30 ----
+
+Apache License
+                        Version 2.0, January 2004
+                     http://www.apache.org/licenses/
+
+TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+1. Definitions.
+
+   "License" shall mean the terms and conditions for use, reproduction,
+   and distribution as defined by Sections 1 through 9 of this document.
+
+   "Licensor" shall mean the copyright owner or entity authorized by
+   the copyright owner that is granting the License.
+
+   "Legal Entity" shall mean the union of the acting entity and all
+   other entities that control, are controlled by, or are under common
+   control with that entity. For the purposes of this definition,
+   "control" means (i) the power, direct or indirect, to cause the
+   direction or management of such entity, whether by contract or
+   otherwise, or (ii) ownership of fifty percent (50%) or more of the
+   outstanding shares, or (iii) beneficial ownership of such entity.
+
+   "You" (or "Your") shall mean an individual or Legal Entity
+   exercising permissions granted by this License.
+
+   "Source" form shall mean the preferred form for making modifications,
+   including but not limited to software source code, documentation
+   source, and configuration files.
+
+   "Object" form shall mean any form resulting from mechanical
+   transformation or translation of a Source form, including but
+   not limited to compiled object code, generated documentation,
+   and conversions to other media types.
+
+   "Work" shall mean the work of authorship, whether in Source or
+   Object form, made available under the License, as indicated by a
+   copyright notice that is included in or attached to the work
+   (an example is provided in the Appendix below).
+
+   "Derivative Works" shall mean any work, whether in Source or Object
+   form, that is based on (or derived from) the Work and for which the
+   editorial revisions, annotations, elaborations, or other modifications
+   represent, as a whole, an original work of authorship. For the purposes
+   of this License, Derivative Works shall not include works that remain
+   separable from, or merely link (or bind by name) to the interfaces of,
+   the Work and Derivative Works thereof.
+
+   "Contribution" shall mean any work of authorship, including
+   the original version of the Work and any modifications or additions
+   to that Work or Derivative Works thereof, that is intentionally
+   submitted to Licensor for inclusion in the Work by the copyright owner
+   or by an individual or Legal Entity authorized to submit on behalf of
+   the copyright owner. For the purposes of this definition, "submitted"
+   means any form of electronic, verbal, or written communication sent
+   to the Licensor or its representatives, including but not limited to
+   communication on electronic mailing lists, source code control systems,
+   and issue tracking systems that are managed by, or on behalf of, the
+   Licensor for the purpose of discussing and improving the Work, but
+   excluding communication that is conspicuously marked or otherwise
+   designated in writing by the copyright owner as "Not a Contribution."
+
+   "Contributor" shall mean Licensor and any individual or Legal Entity
+   on behalf of whom a Contribution has been received by Licensor and
+   subsequently incorporated within the Work.
+
+2. Grant of Copyright License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   copyright license to reproduce, prepare Derivative Works of,
+   publicly display, publicly perform, sublicense, and distribute the
+   Work and such Derivative Works in Source or Object form.
+
+3. Grant of Patent License. Subject to the terms and conditions of
+   this License, each Contributor hereby grants to You a perpetual,
+   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+   (except as stated in this section) patent license to make, have made,
+   use, offer to sell, sell, import, and otherwise transfer the Work,
+   where such license applies only to those patent claims licensable
+   by such Contributor that are necessarily infringed by their
+   Contribution(s) alone or by combination of their Contribution(s)
+   with the Work to which such Contribution(s) was submitted. If You
+   institute patent litigation against any entity (including a
+   cross-claim or counterclaim in a lawsuit) alleging that the Work
+   or a Contribution incorporated within the Work constitutes direct
+   or contributory patent infringement, then any patent licenses
+   granted to You under this License for that Work shall terminate
+   as of the date such litigation is filed.
+
+4. Redistribution. You may reproduce and distribute copies of the
+   Work or Derivative Works thereof in any medium, with or without
+   modifications, and in Source or Object form, provided that You
+   meet the following conditions:
+
+   (a) You must give any other recipients of the Work or
+       Derivative Works a copy of this License; and
+
+   (b) You must cause any modified files to carry prominent notices
+       stating that You changed the files; and
+
+   (c) You must retain, in the Source form of any Derivative Works
+       that You distribute, all copyright, patent, trademark, and
+       attribution notices from the Source form of the Work,
+       excluding those notices that do not pertain to any part of
+       the Derivative Works; and
+
+   (d) If the Work includes a "NOTICE" text file as part of its
+       distribution, then any Derivative Works that You distribute must
+       include a readable copy of the attribution notices contained
+       within such NOTICE file, excluding those notices that do not
+       pertain to any part of the Derivative Works, in at least one
+       of the following places: within a NOTICE text file distributed
+       as part of the Derivative Works; within the Source form or
+       documentation, if provided along with the Derivative Works; or,
+       within a display generated by the Derivative Works, if and
+       wherever such third-party notices normally appear. The contents
+       of the NOTICE file are for informational purposes only and
+       do not modify the License. You may add Your own attribution
+       notices within Derivative Works that You distribute, alongside
+       or as an addendum to the NOTICE text from the Work, provided
+       that such additional attribution notices cannot be construed
+       as modifying the License.
+
+   You may add Your own copyright statement to Your modifications and
+   may provide additional or different license terms and conditions
+   for use, reproduction, or distribution of Your modifications, or
+   for any such Derivative Works as a whole, provided Your use,
+   reproduction, and distribution of the Work otherwise complies with
+   the conditions stated in this License.
+
+5. Submission of Contributions. Unless You explicitly state otherwise,
+   any Contribution intentionally submitted for inclusion in the Work
+   by You to the Licensor shall be under the terms and conditions of
+   this License, without any additional terms or conditions.
+   Notwithstanding the above, nothing herein shall supersede or modify
+   the terms of any separate license agreement you may have executed
+   with Licensor regarding such Contributions.
+
+6. Trademarks. This License does not grant permission to use the trade
+   names, trademarks, service marks, or product names of the Licensor,
+   except as required for reasonable and customary use in describing the
+   origin of the Work and reproducing the content of the NOTICE file.
+
+7. Disclaimer of Warranty. Unless required by applicable law or
+   agreed to in writing, Licensor provides the Work (and each
+   Contributor provides its Contributions) on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied, including, without limitation, any warranties or conditions
+   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+   PARTICULAR PURPOSE. You are solely responsible for determining the
+   appropriateness of using or redistributing the Work and assume any
+   risks associated with Your exercise of permissions under this License.
+
+8. Limitation of Liability. In no event and under no legal theory,
+   whether in tort (including negligence), contract, or otherwise,
+   unless required by applicable law (such as deliberate and grossly
+   negligent acts) or agreed to in writing, shall any Contributor be
+   liable to You for damages, including any direct, indirect, special,
+   incidental, or consequential damages of any character arising as a
+   result of this License or out of the use or inability to use the
+   Work (including but not limited to damages for loss of goodwill,
+   work stoppage, computer failure or malfunction, or any and all
+   other commercial damages or losses), even if such Contributor
+   has been advised of the possibility of such damages.
+
+9. Accepting Warranty or Additional Liability. While redistributing
+   the Work or Derivative Works thereof, You may choose to offer,
+   and charge a fee for, acceptance of support, warranty, indemnity,
+   or other liability obligations and/or rights consistent with this
+   License. However, in accepting such obligations, You may act only
+   on Your own behalf and on Your sole responsibility, not on behalf
+   of any other Contributor, and only if You agree to indemnify,
+   defend, and hold each Contributor harmless for any liability
+   incurred by, or claims asserted against, such Contributor by reason
+   of your accepting any such warranty or additional liability.
+
+END OF TERMS AND CONDITIONS
+
+APPENDIX: How to apply the Apache License to your work.
+
+   To apply the Apache License to your work, attach the following
+   boilerplate notice, with the fields enclosed by brackets "[]"
+   replaced with your own identifying information. (Don't include
+   the brackets!)  The text should be enclosed in the appropriate
+   comment syntax for the file format. We also recommend that a
+   file or class name and description of purpose be included on the
+   same "printed page" as the copyright notice for easier
+   identification within third-party archives.
+
+Copyright [yyyy] [name of copyright owner]
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
 
 ---- text 31 ----
 
@@ -5341,20 +5341,14 @@ DEALINGS IN THE SOFTWARE.
 
 ---- text 71 ----
 
-This software is provided 'as-is', without any express or implied
-warranty.  In no event will the authors be held liable for any damages
-arising from the use of this software.
+This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
 
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
+Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
 
-1. The origin of this software must not be misrepresented; you must not
-claim that you wrote the original software. If you use this software
-in a product, an acknowledgment in the product documentation would be
-appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be
-misrepresented as being the original software.
+1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+
+2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+
 3. This notice may not be removed or altered from any source distribution.
 
 ---- text 72 ----
