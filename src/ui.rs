@@ -129,13 +129,6 @@ fn style_of(base: &egui::Style, dark: bool) -> egui::Style {
     v.widgets.open.corner_radius = round;
     // (BIMCraft's own windows are as round as the main window is on Linux)
     v.window_corner_radius = egui::CornerRadius::same(crate::frame::ROUND as u8);
-    // letters snapped to whole pixels, each drawn once in its place (sharper than in between)
-    v.text_options.font_hinting = true;
-    v.text_options.subpixel_binning = false;
-    // dark letters on light ground drawn a little fuller, as other programs draw them
-    if !dark {
-        v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(0.6);
-    }
     v.menu_corner_radius = egui::CornerRadius::same(5);
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(7.0, 5.0);
@@ -164,90 +157,22 @@ pub fn heavy() -> egui::FontFamily {
 /// (Inter's licence: assets/fonts/Inter-LICENSE.txt.)
 fn fonts() -> egui::FontDefinitions {
     let mut f = egui::FontDefinitions::default();
-    // a little smaller than the sizes asked for, as the original's 12-pixel letters
-    let tweak = || egui::FontTweak { scale: SCALE, ..Default::default() };
-    let data = |(b, at): (Vec<u8>, Vec<(&str, f32)>)| std::sync::Arc::new(egui::FontData { tweak: egui::FontTweak { coords: egui::epaint::text::VariationCoords::new(at), ..tweak() }, ..egui::FontData::from_owned(b) });
-    f.font_data.insert("Inter".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")) }));
-    f.font_data.insert("Inter SemiBold".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")) }));
-    let (regular, bold) = system_letters();
-    let mut first = vec!["Inter".to_string()];
-    let mut heavy_first = vec!["Inter SemiBold".to_string()];
-    if let Some(b) = regular {
-        f.font_data.insert("System".into(), data(b));
-        first.insert(0, "System".into());
-    }
-    if let Some(b) = bold {
-        f.font_data.insert("System Bold".into(), data(b));
-        heavy_first.insert(0, "System Bold".into());
-    }
+    // Instrument Sans: one file of all weights, normal for text and semibold for headings;
+    // then Inter, for the few signs it lacks (², ±, µ, ½)
+    const INSTRUMENT: &[u8] = include_bytes!("../assets/fonts/InstrumentSans.ttf");
+    // (8% above the size asked for: the window library draws letters that much smaller than
+    // the one BIMCraft 0.8.0 was built with, and this keeps that size)
+    let at = |weight: f32| egui::FontTweak { scale: 1.08, coords: egui::epaint::text::VariationCoords::new([(b"wght", weight)]), ..Default::default() };
+    let font = |b: &'static [u8], tweak| std::sync::Arc::new(egui::FontData { tweak, ..egui::FontData::from_static(b) });
+    f.font_data.insert("Instrument Sans".into(), font(INSTRUMENT, at(400.0)));
+    f.font_data.insert("Instrument Sans SemiBold".into(), font(INSTRUMENT, at(600.0)));
+    f.font_data.insert("Inter".into(), font(include_bytes!("../assets/fonts/Inter-Regular.ttf"), egui::FontTweak { scale: 1.08, ..Default::default() }));
+    f.font_data.insert("Inter SemiBold".into(), font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"), egui::FontTweak { scale: 1.08, ..Default::default() }));
     let usual = f.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
-    for (family, top) in [(egui::FontFamily::Proportional, first), (heavy(), heavy_first)] {
-        f.families.insert(family, top.into_iter().chain(usual.clone()).collect());
+    for (family, first, then) in [(egui::FontFamily::Proportional, "Instrument Sans", "Inter"), (heavy(), "Instrument Sans SemiBold", "Inter SemiBold")] {
+        f.families.insert(family, [first.to_string(), then.to_string()].into_iter().chain(usual.clone()).collect());
     }
     f
-}
-/// How much smaller than its size the window's text is drawn.
-const SCALE: f32 = 0.92;
-
-/// The name of the letters the window uses, for the About window.
-pub fn letters_name() -> &'static str {
-    LETTERS.get().map(|s| s.as_str()).unwrap_or("Inter")
-}
-static LETTERS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-
-/// A font file, with the weight (and size setting) to draw it at where one file holds many.
-type Letters = Option<(Vec<u8>, Vec<(&'static str, f32)>)>;
-
-/// The computer's interface letters, normal and heavier, where they can be read (each checked
-/// to be a font file).
-fn system_letters() -> (Letters, Letters) {
-    if std::env::var_os("BIMCRAFT_INTER").is_some() {
-        return (None, None);
-    }
-    let read = |p: &std::path::Path| std::fs::read(p).ok().filter(|b| ab_glyph::FontRef::try_from_slice(b).is_ok());
-    if cfg!(target_os = "windows") {
-        let fonts = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
-        let regular = read(&fonts.join("segoeui.ttf"));
-        if regular.is_some() {
-            let _ = LETTERS.set("Segoe UI".into());
-        }
-        (regular.map(|b| (b, vec![])), read(&fonts.join("seguisb.ttf")).map(|b| (b, vec![])))
-    } else if cfg!(target_os = "macos") {
-        // San Francisco comes as one file of all sizes and weights: its small-text size, normal
-        // and semibold, as the system draws menus and buttons
-        let Some(b) = read(std::path::Path::new("/System/Library/Fonts/SFNS.ttf")) else { return (None, None) };
-        let _ = LETTERS.set("San Francisco".into());
-        (Some((b.clone(), vec![("opsz", 13.0), ("wght", 400.0)])), Some((b, vec![("opsz", 13.0), ("wght", 590.0)])))
-    } else {
-        linux_letters(&read)
-    }
-}
-
-/// Linux: the desktop's interface font, by its name in the desktop's settings; the files are
-/// found by the system's font list. Inter (as BIMCraft brings it) when that is the font.
-fn linux_letters(read: &dyn Fn(&std::path::Path) -> Option<Vec<u8>>) -> (Letters, Letters) {
-    let run = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-    // ('Ubuntu Sans 11': the name, then the size)
-    let Some(setting) = run("gsettings", &["get", "org.gnome.desktop.interface", "font-name"]) else { return (None, None) };
-    let setting = setting.trim_matches('\'');
-    let family = setting.rsplit_once(' ').filter(|(_, n)| n.parse::<f32>().is_ok()).map_or(setting, |x| x.0).trim();
-    if family.is_empty() || family.eq_ignore_ascii_case("Inter") {
-        return (None, None);
-    }
-    let find = |weight: &str| {
-        let got = run("fc-match", &["-f", "%{family[0]}\n%{file}", &format!("{family}:weight={weight}")])?;
-        let (named, file) = got.split_once('\n')?;
-        named.eq_ignore_ascii_case(family).then(|| std::path::PathBuf::from(file))
-    };
-    let Some(regular_file) = find("regular") else { return (None, None) };
-    let Some(regular) = read(&regular_file) else { return (None, None) };
-    let _ = LETTERS.set(family.to_string());
-    // (a font of all weights in one file is drawn at its semibold weight for headings)
-    let bold = match find("semibold") {
-        Some(f) if f != regular_file => read(&f).map(|b| (b, vec![])),
-        _ => Some((regular.clone(), vec![("wght", 600.0)])),
-    };
-    (Some((regular, vec![("wght", 400.0)])), bold)
 }
 
 pub fn apply_theme(ctx: &egui::Context) {
@@ -3383,8 +3308,7 @@ impl App {
                 ui.label("A building design program made for you with Craft Anything.");
                 ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions, tags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
                 ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and families can be opened; changed names, numbers, notes, view scales and moved furniture can be saved into a copy of projects and templates.").color(grey_text()));
-                let letters = if letters_name() == "Inter" { String::new() } else { format!("{}, the computer's own; where it lacks a letter: ", letters_name()) };
-                ui.label(RichText::new(format!("Letters: {letters}Inter, (c) 2016 The Inter Project Authors, under the SIL Open Font License 1.1.")).color(grey_text()));
+                ui.label(RichText::new("Letters: Instrument Sans, (c) 2022 The Instrument Sans Project Authors; where it lacks a sign: Inter, (c) 2016 The Inter Project Authors; both under the SIL Open Font License 1.1.").color(grey_text()));
                 ui.separator();
                 let lines = license_lines();
                 ui.label(format!("BIMCraft is built from {} libraries made by others, each used under its own license (MIT, Apache 2.0, BSD, Zlib, MPL 2.0, OFL and others).", license_count()));
@@ -3567,8 +3491,9 @@ mod browser_tests {
                 held.insert(format!("{name} {}", v.trim_matches('"')));
             }
         }
-        let listed: Vec<&str> = license_lines().iter().take_while(|l| !l.starts_with("License texts")).filter_map(|l| l.split_once(": ").map(|x| x.0)).filter(|n| n.split(' ').count() == 2 && !n.starts_with("Inter")).collect();
-        assert_eq!(listed.len() + 1, license_count());
+        let listed: Vec<&str> = license_lines().iter().take_while(|l| !l.starts_with("License texts")).filter_map(|l| l.split_once(": ").map(|x| x.0)).filter(|n| !n.contains("(letters")).collect();
+        // (and the two fonts BIMCraft brings itself)
+        assert_eq!(listed.len() + 2, license_count());
         let stale = "run python3 make-licenses.py after a change of libraries";
         for n in &listed {
             assert!(held.contains(*n), "{n} is listed but not in Cargo.lock: {stale}");

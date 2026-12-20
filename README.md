@@ -314,8 +314,9 @@ come with Revit 2027, and are skipped when those are not on the computer.
 [MECHANICS.md](MECHANICS.md) lists the rules and numbers BIMCraft uses, where each one comes
 from, and which are estimates.
 
-The letters in the window are [Inter](assets/fonts/Inter-LICENSE.txt), by The Inter Project
-Authors, under the SIL Open Font License.
+The letters in the window are [Instrument Sans](assets/fonts/InstrumentSans-OFL.txt), by The
+Instrument Sans Project Authors, with [Inter](assets/fonts/Inter-LICENSE.txt), by The Inter Project
+Authors, for the few signs it lacks; both under the SIL Open Font License.
 
 BIMCraft is built with libraries of others, each under its own licence: egui and eframe (MIT
 or Apache-2.0) for the window, Boa (MIT or Unlicense) for JavaScript, oxc (MIT) for

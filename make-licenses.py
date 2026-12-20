@@ -102,12 +102,13 @@ def main():
             texts_of = "its package carries no text; the usual one is " + texts_of + ("; by " + ", ".join(p["authors"]) if p["authors"] else "")
         lines.append(f"{p['name']} {p['version']}: {lic}; {texts_of}{where}")
     # the letters BIMCraft brings itself
-    body = open("assets/fonts/Inter-LICENSE.txt", encoding="utf-8").read().strip()
-    h = hashlib.sha256(body.encode()).hexdigest()
-    if h not in texts:
-        texts[h] = (len(order) + 1, body)
-        order.append(h)
-    lines.append(f"Inter (letters of the window): OFL-1.1; texts {texts[h][0]}")
+    for name, file in [("Instrument Sans (letters of the window)", "InstrumentSans-OFL.txt"), ("Inter (letters the first lacks)", "Inter-LICENSE.txt")]:
+        body = open("assets/fonts/" + file, encoding="utf-8").read().strip()
+        h = hashlib.sha256(body.encode()).hexdigest()
+        if h not in texts:
+            texts[h] = (len(order) + 1, body)
+            order.append(h)
+        lines.append(f"{name}: OFL-1.1; texts {texts[h][0]}")
     out = ["BIMCraft is built from these libraries. Each is used under the license named after it",
            "(where several are offered, under any of them). The texts their packages carry follow the list.",
            "", f"{len(lines)} libraries:", ""] + lines + ["", "", "License texts", "============="]
