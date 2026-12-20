@@ -26,7 +26,7 @@ pub fn run(id: &str, doc: &Doc, sel: &[Id], active: Id) -> Option<Report> {
         "heating_cooling" => heat_loads(doc),
         "systems_analysis" => energy_year(doc),
         "scenarios" => scenarios(doc),
-        "load_report" => member_check(doc),
+        "load_report" | "results_explorer" => member_check(doc),
         "loads_report" => loads(doc),
         "carbon" => carbon(doc),
         "carbon_view" => carbon_view(doc),
@@ -975,7 +975,7 @@ mod tests {
         assert!(!list.is_empty());
         let h: f64 = list.iter().map(|x| heat(&d, x, &NO_CHANGE).heating).sum();
         assert!(h > 500.0 && h < 100000.0, "{}", h);
-        for id in ["check_ducts", "check_pipes", "check_circuits", "system_browser", "sizing", "pressure_loss", "panel_schedules", "energy_model", "heating_cooling", "systems_analysis", "scenarios", "load_report", "loads_report", "carbon", "carbon_view", "bar_list", "route_analysis", "project_report", "rooms_report"] {
+        for id in ["check_ducts", "check_pipes", "check_circuits", "system_browser", "sizing", "pressure_loss", "panel_schedules", "energy_model", "heating_cooling", "systems_analysis", "scenarios", "load_report", "loads_report", "carbon", "carbon_view", "results_explorer", "bar_list", "route_analysis", "project_report", "rooms_report"] {
             let r = run(id, &d, &[], d.views[0].id).unwrap();
             assert!(!r.notes.is_empty() && r.rows.iter().all(|x| x.len() == r.head.len()), "{}", id);
             assert_eq!(r.rows.len(), r.ids.len());

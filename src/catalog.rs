@@ -389,8 +389,9 @@ pub const TABS: &[Tab] = &[
                 i("route_analysis", "Route Analysis Settings", "Settings of the route analysis"),
             ]),
             WORK_PLANE,
+            p("Structural Analysis", &[b("results_explorer", "Results Explorer", "The results of the analytical members: moments, shears, and what each one needs")]),
         ],
-        more: "Electrical Analysis|Results Explorer",
+        more: "Electrical Analysis",
     },
     Tab {
         name: "Massing & Site",

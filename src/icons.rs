@@ -1740,6 +1740,15 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
                 pen.rect((x, 0.8 - hgt), (x + 0.14, 0.8), leaf, thin);
             }
         }
+        "results_explorer" => {
+            pen.line((0.06, 0.4), (0.94, 0.4), Stroke::new(2.0, pale));
+            let curve: Vec<(f32, f32)> = (0..=10).map(|k| { let t = k as f32 / 10.0; (0.06 + t * 0.88, 0.4 + (t * std::f32::consts::PI).sin() * 0.4) }).collect();
+            for w in curve.windows(2) {
+                pen.line(w[0], w[1], Stroke::new(1.4, blue));
+            }
+            pen.circle((0.72, 0.22), 0.12, paper, Stroke::new(1.3, ink));
+            pen.line((0.8, 0.3), (0.94, 0.12), Stroke::new(1.6, ink));
+        }
         _ => return false,
     }
     true
