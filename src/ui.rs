@@ -3455,6 +3455,20 @@ mod browser_tests {
         assert!(app.active_ws.is_empty() && app.active_opt.is_empty());
     }
     #[test]
+    fn a_view_of_a_sheet_is_activated_and_deactivated() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let ctx = egui::Context::default();
+        let sheet = app.doc.views.iter().find(|v| v.kind == ViewKind::Sheet && !v.placed.is_empty()).expect("a sheet with a view").clone();
+        app.open_view(sheet.id);
+        app.cmd("activate_view", &ctx);
+        assert_eq!(app.active, sheet.id, "nothing selected: it stays");
+        app.sel = vec![sheet.placed[0].id];
+        app.cmd("activate_view", &ctx);
+        assert_eq!(app.active, sheet.placed[0].view);
+        app.cmd("deactivate_view", &ctx);
+        assert_eq!(app.active, sheet.id);
+    }
+    #[test]
     fn design_options_take_the_selection_and_give_it_back() {
         let mut app = crate::app::App::with(Doc::sample(), None);
         let ctx = egui::Context::default();

@@ -1684,6 +1684,12 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.5, 0.5), (0.72, 0.78), Stroke::new(1.1, blue));
             pen.rect((0.6, 0.72), (0.96, 0.94), paper, thin);
         }
+        "activate_view" | "deactivate_view" => {
+            pen.rect((0.06, 0.1), (0.94, 0.9), paper, s);
+            pen.rect((0.18, 0.22), (0.62, 0.62), if id == "deactivate_view" { paper } else { pale }, Stroke::new(1.3, blue));
+            pen.line((0.68, 0.74), (0.88, 0.74), thin);
+            pen.line((0.68, 0.82), (0.82, 0.82), thin);
+        }
         _ => return false,
     }
     true

@@ -482,6 +482,7 @@ pub const TABS: &[Tab] = &[
                 b("guide_grid", "Guide Grid", "A grid to line up views on sheets"),
                 s("matchline", "Matchline", "Draw where a view goes on in another"),
                 s("view_ref", "View Reference", "Name the view that shows the rest"),
+                s("activate_view", "Viewports", "Activate a view placed on the sheet to work in it, or go back to the sheet"),
             ]),
             p("Windows", &[
                 b("switch_windows", "Switch Windows", "Go to the next open view (all of them are listed at the right end of the view tabs)"),
@@ -492,7 +493,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("", &[b("canvas_theme", "Canvas Theme", "Colours of the drawing area")]),
         ],
-        more: "Cloud Rendering|Viewports",
+        more: "Cloud Rendering",
     },
     Tab {
         name: "Manage",
@@ -691,6 +692,7 @@ pub const DROPS: &[(&str, &[(&str, &str)])] = &[
     ("legend", &[("Legend", "legend"), ("Keynote Legend", "legend_keynotes")]),
     ("schedule", &[("Schedule/Quantities", "schedule"), ("Material Takeoff", "takeoff"), ("Sheet List", "sheet_list"), ("Graphical Column Schedule", "column_schedule"), ("Note Block", "note_block"), ("View List", "view_list")]),
     ("new_sheet", &[("Sheet", "new_sheet"), ("Sheet List", "sheet_list"), ("Title Block", "title_block"), ("Revisions", "revisions")]),
+    ("activate_view", &[("Activate View", "activate_view"), ("Deactivate View", "deactivate_view")]),
     ("toggle_browser", &[("Project Browser", "toggle_browser"), ("Properties", "toggle_props"), ("System Browser", "system_browser"), ("Navigation Wheel", "nav_wheel"), ("Keyboard Shortcuts", "shortcuts"), ("Theme: Same as the System", "theme_system"), ("Theme: Light", "theme_light"), ("Theme: Dark", "theme_dark")]),
     ("mech_settings", &[("Mechanical Settings", "mech_settings"), ("Electrical Settings", "elec_settings"), ("Load Classifications", "load_class"), ("Demand Factors", "demand_factors")]),
     ("line_styles", &[("Line Styles", "line_styles"), ("Line Weights", "line_weights"), ("Line Patterns", "line_patterns"), ("Fill Patterns", "fill_patterns"), ("Material Assets", "material_assets"), ("Halftone / Underlay", "halftone"), ("Detail Level Table", "detail_table"), ("Arrowheads", "arrowheads"), ("Temporary Dimensions", "temp_dims"), ("Callout Tags", "callout_tags"), ("Elevation Tags", "elevation_tags"), ("Section Tags", "section_tags"), ("Assembly Code", "assembly_code"), ("Keynoting Settings", "keynotes"), ("Keynotes by Type", "keynote_types"), ("Browser Organization", "browser_org")]),
