@@ -862,6 +862,41 @@ fn door_family_fitted_to_its_sizes() {
     assert!(lo < -2.5 && hi < 0.8, "and so is its plan: {lo} {hi}");
 }
 
+#[test]
+fn window_family_trim_in_plans() {
+    let file = std::path::Path::new("handoff/samples/doors-windows/Window-Double-Hung.rfa");
+    if !file.exists() {
+        return;
+    }
+    let (f, _) = crate::orig::read_all(file).unwrap();
+    let fam = f.family.unwrap();
+    let shape = crate::rvt_family::family_shape(file).unwrap().shape.unwrap();
+    // the family draws no trim of its own: its plan has it from its shape, on both sides of the
+    // wall it was made in, cut at the plan's height (the casings) and seen below it (the sill)
+    let host = shape.host.expect("the wall it was made in");
+    let side = |k: f64| shape.plan.iter().filter(|l| l.iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01)).count();
+    assert!(side(host[0]) >= 4 && side(host[1]) >= 4, "{} {}", side(host[0]), side(host[1]));
+    let sill = shape.plan.iter().filter(|l| l.iter().all(|p| p[1] as f64 > host[1] + 0.1)).count();
+    assert!(sill >= 1, "the sill's outer edge");
+    // nothing above the cut, such as the head casing
+    let outside = || shape.plan.iter().filter(|l| l.iter().all(|p| p[1] as f64 > host[1] - 0.01 || (p[1] as f64) < host[0] + 0.01));
+    assert!(outside().flatten().all(|p| p[2] <= 4.0 + 1e-3), "{:?}", outside().map(|l| l[0][2]).collect::<Vec<_>>());
+    // placed in a wall thicker than the one it was made in, its trim stands on that wall's faces
+    let mut d = Doc::sample();
+    crate::orig::add_family_with(&mut d, &fam, Some(&shape));
+    let t = d.types.iter().find(|t| t.name.contains("20\" x 36\"")).unwrap().clone();
+    assert!((t.w - 20.5 / 12.0).abs() < 1e-3, "each type at its own size: {}", t.w);
+    let wall = d.elems.iter().find(|e| e.kind == Kind::Wall).unwrap().clone();
+    let mut e = d.make(Kind::Window, wall.level, Some(&t.name));
+    e.host = Some(wall.id);
+    e.pts = vec![p2(4.0, 0.0)];
+    let (c, _, n, hw) = d.hosted_frame(&e).unwrap();
+    assert!(hw > 0.3, "a thick wall: {hw}");
+    let across: Vec<f64> = d.plan_marks(&e).unwrap().0.iter().flat_map(|k| k.pts.clone()).map(|p| (p[0] - c.x) * n.x + (p[1] - c.y) * n.y).collect();
+    let (lo, hi) = (across.iter().cloned().fold(f64::MAX, f64::min), across.iter().cloned().fold(f64::MIN, f64::max));
+    assert!((hi - hw - 0.125).abs() < 0.01 && (lo + hw + 0.125).abs() < 0.01, "{lo} {hi} {hw}");
+}
+
 /// For study (BIMCRAFT_STUDY_PLACE = a project file to write): the sample house with the door and
 /// window families of the folder BIMCRAFT_STUDY_FAMILIES loaded, its doors and windows turned
 /// into theirs, and one more of each family's types along its walls.
@@ -913,6 +948,13 @@ fn study_place_families() {
             let arc = marks.iter().filter(|k| k.pts.len() > 2).map(|k| format!("{:.2}->{:.2}", dist(&k.pts[0]), dist(k.pts.last().unwrap()))).collect::<Vec<_>>();
             println!("MARKS {:55} w {:.2} {} marks, reach {:.2}, arcs from middle {:?} flip {} {}", e.ty, e.w, marks.len(), reach, arc, e.flip, e.flip2);
             let (c, dd, n, hw) = d.hosted_frame(e).unwrap();
+            if let Ok(dir) = std::env::var("BIMCRAFT_STUDY_MARKS_OUT") {
+                // the lines along (x) and across (y) its wall, with the wall's half thickness
+                let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); [v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y] };
+                let lines: Vec<Vec<[f64; 2]>> = marks.iter().map(|k| k.pts.iter().map(rel).collect()).collect();
+                let name: String = e.ty.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+                std::fs::write(format!("{dir}/{name}.json"), serde_json::to_string(&serde_json::json!({"half": hw, "w": e.w, "lines": lines})).unwrap()).unwrap();
+            }
             let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); (v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y) };
             let ys: Vec<f64> = marks.iter().flat_map(|k| k.pts.iter()).map(|p| rel(p).1).collect();
             println!("      across the wall {:.2}..{:.2} (wall half {:.2}), wall {:?} pts {:?}", ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max), hw, e.shape.as_ref().unwrap().wall, e.pts);

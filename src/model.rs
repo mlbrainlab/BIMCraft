@@ -1168,14 +1168,10 @@ impl Doc {
             let q = p2(m[0] * p[0] + m[3] * p[1] + m[9], m[1] * p[0] + m[4] * p[1] + m[10]).rot(angle);
             [o[0] + q.x, o[1] + q.y]
         };
-        // (a line of a door or window's plan: around its opening as a face is, at the middle
-        // height of the opening; one reaching well out of the wall is the leaf or its swing)
-        let around = |k: &PlanMark| {
-            let n = k.pts.len().max(1) as f64;
-            let x = k.pts.iter().map(|p| p[0]).sum::<f64>() / n;
-            let out = fit.is_some_and(|(f, _)| k.pts.iter().any(|p| p[1] > f[1] as f64 + 0.5 || p[1] < f[0] as f64 - 0.5));
-            !out && around_opening(u.hole, x, u.hole.map_or(1.0, |h| h[1] as f64 * 0.5))
-        };
+        // (a line of a door or window's plan that lies outside the faces of the wall its family
+        // was made in, such as trim or a sill, moves to the faces of this one; one reaching well
+        // out of the wall is a door's leaf or its swing, and stays with the leaf)
+        let around = |k: &PlanMark| !fit.is_some_and(|(f, _)| k.pts.iter().any(|p| p[1] > f[1] as f64 + 0.5 || p[1] < f[0] as f64 - 0.5));
         Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(|p| at(p, around(k))).collect(), ..k.clone() }).collect(), def.both))
     }
     /// How a door or window's shape stands: its directions, mirrored when the door or window is

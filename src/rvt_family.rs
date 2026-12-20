@@ -255,7 +255,89 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
             }
         }
     }
+    // (a door or window whose family draws nothing outside the wall it was made in, such as a
+    // window's trim: the plan shows its shape, as a plan view of it would)
+    if let Some(h) = host {
+        let outside = |p: &[f32; 3]| (p[1] as f64) < h[0] - 0.01 || (p[1] as f64) > h[1] + 0.01;
+        if !plan.iter().flatten().any(outside) {
+            plan.extend(trim_plan(&faces, h));
+        }
+    }
     Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, host }), pieces: found.len(), hollows })
+}
+
+/// The height a plan is cut at in a family, above its level (Revit's usual 4'-0").
+const PLAN_CUT: f32 = 4.0;
+
+/// The plan lines of what stands out of the faces of the wall `host` (across y, about 0) a door or window
+/// was made in, its trim and sill: what is cut at the plan's height, and the tops of what lies
+/// below it, less the edges that something higher hides.
+pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) -> Vec<Vec<[f32; 3]>> {
+    // (wholly on one side of the wall, and not only on its face: the frame inside it is drawn by
+    // the family's own lines)
+    let side = |f: &crate::rvt_shapes::ShapeFace, k: f64| f.pts.iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01) && f.pts.iter().any(|p| (p[1] as f64 - k) * k.signum() > 0.01);
+    let out = |f: &&crate::rvt_shapes::ShapeFace| side(f, host[0]) || side(f, host[1]);
+    let trim: Vec<&crate::rvt_shapes::ShapeFace> = faces.iter().filter(|f| f.pts.len() >= 3 && !f.glass).filter(out).collect();
+    let zs = |f: &crate::rvt_shapes::ShapeFace| (f.pts.iter().map(|p| p[2]).fold(f32::MAX, f32::min), f.pts.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
+    let mut segs: Vec<([f32; 2], [f32; 2], f32)> = vec![];
+    // what the cut goes through: where each face crosses its height, in pairs along the cut
+    for f in &trim {
+        let n = f.pts.len();
+        let mut hits: Vec<[f32; 2]> = (0..n)
+            .filter_map(|i| {
+                let (a, b) = (f.pts[i], f.pts[(i + 1) % n]);
+                ((a[2] - PLAN_CUT) * (b[2] - PLAN_CUT) < 0.0).then(|| {
+                    let t = (PLAN_CUT - a[2]) / (b[2] - a[2]);
+                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                })
+            })
+            .collect();
+        let spread = |k: usize| hits.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hits.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
+        let k = if spread(0) >= spread(1) { 0 } else { 1 };
+        hits.sort_by(|a, b| a[k].total_cmp(&b[k]));
+        segs.extend(hits.chunks_exact(2).map(|c| (c[0], c[1], PLAN_CUT)));
+    }
+    // the tops below it: the edges of what lies flat, where nothing higher covers them
+    let flat: Vec<(&crate::rvt_shapes::ShapeFace, f32)> = trim.iter().map(|f| (*f, zs(f))).filter(|(_, (lo, hi))| hi - lo < 0.01 && *hi < PLAN_CUT).map(|(f, z)| (f, z.1)).collect();
+    let covers = |g: &crate::rvt_shapes::ShapeFace, m: [f32; 2]| {
+        let n = g.pts.len();
+        let mut inside = false;
+        for i in 0..n {
+            let (a, b) = (g.pts[i], g.pts[(i + 1) % n]);
+            // (on its edge is not under it)
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 0.0 { (((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+            if (m[0] - a[0] - t * dx).hypot(m[1] - a[1] - t * dy) < 0.005 {
+                return false;
+            }
+            if (a[1] > m[1]) != (b[1] > m[1]) && m[0] < a[0] + (m[1] - a[1]) / (b[1] - a[1]) * dx {
+                inside = !inside;
+            }
+        }
+        inside
+    };
+    for (f, z) in &flat {
+        let n = f.pts.len();
+        for i in 0..n {
+            let (a, b) = ([f.pts[i][0], f.pts[i][1]], [f.pts[(i + 1) % n][0], f.pts[(i + 1) % n][1]]);
+            let m = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            if !flat.iter().any(|(g, zg)| *zg > z + 0.005 && covers(g, m)) {
+                segs.push((a, b, *z));
+            }
+        }
+    }
+    // each once
+    let key = |p: [f32; 2]| [(p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64];
+    let mut seen = HashSet::new();
+    segs.into_iter()
+        .filter(|(a, b, _)| (a[0] - b[0]).hypot(a[1] - b[1]) > 1e-3)
+        .filter(|(a, b, _)| {
+            let (ka, kb) = (key(*a), key(*b));
+            seen.insert(if ka <= kb { (ka, kb) } else { (kb, ka) })
+        })
+        .map(|(a, b, z)| vec![[a[0], a[1], z], [b[0], b[1], z]])
+        .collect()
 }
 
 /// The whole-number value (set to 1) a line drawn for views has, and a form's outline has not.
