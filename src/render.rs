@@ -980,6 +980,13 @@ fn plan(c: &mut Ctx, hide: &Hide) {
         c.line(e.id, cp - d * half - n * hw, cp - d * half + n * hw, 4);
         c.line(e.id, cp + d * half - n * hw, cp + d * half + n * hw, 4);
         if !ceiling && own_symbol(c, e, shaded) {
+            // a window's family draws only itself: the faces of the wall below it, seen past the
+            // cut, run across its opening as in the original's plans
+            if e.kind == Window {
+                for s in [-1.0, 1.0] {
+                    c.line(e.id, cp - d * half + n * (hw * s), cp + d * half + n * (hw * s), 1);
+                }
+            }
             continue;
         }
         if e.kind == Window || ceiling {
