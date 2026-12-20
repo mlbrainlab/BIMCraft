@@ -1732,6 +1732,14 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
                 pen.rect((x - 0.04, 0.24), (x + 0.04, 0.76), blue, thin);
             }
         }
+        "carbon_view" => {
+            let leaf = pick(0x5AA05A, 0x7CC47C);
+            pen.rect((0.06, 0.1), (0.94, 0.9), paper, s);
+            for (k, hgt) in [0.5f32, 0.3, 0.16].iter().enumerate() {
+                let x = 0.2 + k as f32 * 0.24;
+                pen.rect((x, 0.8 - hgt), (x + 0.14, 0.8), leaf, thin);
+            }
+        }
         _ => return false,
     }
     true

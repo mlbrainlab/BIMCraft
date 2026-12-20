@@ -378,7 +378,7 @@ pub const TABS: &[Tab] = &[
                 i("systems_analysis", "Systems Analysis", "Work out the energy use of the systems"),
                 i("export_gbxml", "Export gbXML", "Save rooms and spaces as a gbXML file"),
             ]),
-            p("Carbon", &[b("carbon", "Analyze", "Work out the carbon of the building's materials")]),
+            p("Carbon", &[b("carbon", "Analyze", "Work out the carbon of the building's materials"), b("carbon_view", "View", "Carbon Results View: the carbon by category; a row selects its elements")]),
             p("Route Analysis", &[
                 i("travel", "Path of Travel", "Find the shortest way on foot between two points, round walls and through doors"),
                 i("multiple_paths", "Multiple Paths", "Paths of travel from several points"),
@@ -390,7 +390,7 @@ pub const TABS: &[Tab] = &[
             ]),
             WORK_PLANE,
         ],
-        more: "Carbon Results View|Electrical Analysis|Results Explorer",
+        more: "Electrical Analysis|Results Explorer",
     },
     Tab {
         name: "Massing & Site",

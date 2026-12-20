@@ -29,6 +29,7 @@ pub fn run(id: &str, doc: &Doc, sel: &[Id], active: Id) -> Option<Report> {
         "load_report" => member_check(doc),
         "loads_report" => loads(doc),
         "carbon" => carbon(doc),
+        "carbon_view" => carbon_view(doc),
         "bar_list" => bars(doc),
         "route_analysis" => routes(doc, active),
         "project_report" => everything(doc),
@@ -761,6 +762,56 @@ fn bars(doc: &Doc) -> Report {
     r.note(format!("{:.0} kg of reinforcement in all.", all));
     r
 }
+/// The carbon of one element's materials (kgCO2e), and whether every material was known.
+fn carbon_of(doc: &Doc, e: &Element, assets: &[Vec<String>]) -> (f64, bool) {
+    let v = doc.volume(e) * M3;
+    if v <= 0.0 {
+        return (0.0, true);
+    }
+    let layers = doc.layers.iter().find(|l| l.0 == e.kind && l.1 == e.ty).map(|l| l.2.clone()).unwrap_or_default();
+    let total: f64 = layers.iter().map(|l| l.1).sum();
+    let parts: Vec<(String, f64)> = if total > 1e-6 {
+        layers.into_iter().map(|(n, t)| (n, v * t / total)).collect()
+    } else {
+        vec![(doc.materials_of(e).into_iter().next().unwrap_or_default(), v)]
+    };
+    let mut sum = 0.0;
+    let mut known = true;
+    for (n, v) in parts {
+        let low = n.to_lowercase();
+        let row = assets.iter().find(|a| a[0] == n).or_else(|| assets.iter().filter(|a| !low.is_empty() && low.contains(&a[0].to_lowercase())).max_by_key(|a| a[0].len()));
+        match row.and_then(|a| a.get(5)).and_then(|x| x.trim().parse::<f64>().ok()) {
+            Some(c) => sum += v * c,
+            None => known = false,
+        }
+    }
+    (sum, known)
+}
+/// Forma-like results view: the carbon by category, each row selecting its elements.
+fn carbon_view(doc: &Doc) -> Report {
+    let mut r = Report::new("Carbon Results", &["Category", "Elements", "Carbon (kgCO2e)", "Share"]);
+    let assets = doc.table("Material Assets");
+    let mut by: BTreeMap<String, (Vec<Id>, f64)> = BTreeMap::new();
+    let mut unknown = 0;
+    for e in doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.linked && !matches!(e.kind, Kind::Room | Kind::Space | Kind::Mass | Kind::Topo) && e.prop("In Parts").is_empty()) {
+        let (c, known) = carbon_of(doc, e, &assets);
+        unknown += (!known) as usize;
+        if c > 0.0 {
+            let x = by.entry(e.kind.label().to_string()).or_default();
+            x.0.push(e.id);
+            x.1 += c;
+        }
+    }
+    let all: f64 = by.values().map(|x| x.1).sum();
+    let mut rows: Vec<(String, (Vec<Id>, f64))> = by.into_iter().collect();
+    rows.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+    for (k, (ids, c)) in rows {
+        r.row_of(&ids, &[k, ids.len().to_string(), s(c, 0), format!("{:.0}%", if all > 0.0 { c / all * 100.0 } else { 0.0 })]);
+    }
+    r.row(&["All".into(), String::new(), s(all, 0), "100%".into()]);
+    r.note(format!("Volumes times the numbers in Material Assets; click a row to select its elements{}.", if unknown > 0 { format!(". {} element(s) have a material not in that table", unknown) } else { String::new() }));
+    r
+}
 fn carbon(doc: &Doc) -> Report {
     let mut r = Report::new("Total Carbon Analysis", &["Material", "Volume (m³)", "Weight (t)", "Carbon (kgCO2e)", "Cost"]);
     let mut m: BTreeMap<String, f64> = BTreeMap::new();
@@ -924,7 +975,7 @@ mod tests {
         assert!(!list.is_empty());
         let h: f64 = list.iter().map(|x| heat(&d, x, &NO_CHANGE).heating).sum();
         assert!(h > 500.0 && h < 100000.0, "{}", h);
-        for id in ["check_ducts", "check_pipes", "check_circuits", "system_browser", "sizing", "pressure_loss", "panel_schedules", "energy_model", "heating_cooling", "systems_analysis", "scenarios", "load_report", "loads_report", "carbon", "bar_list", "route_analysis", "project_report", "rooms_report"] {
+        for id in ["check_ducts", "check_pipes", "check_circuits", "system_browser", "sizing", "pressure_loss", "panel_schedules", "energy_model", "heating_cooling", "systems_analysis", "scenarios", "load_report", "loads_report", "carbon", "carbon_view", "bar_list", "route_analysis", "project_report", "rooms_report"] {
             let r = run(id, &d, &[], d.views[0].id).unwrap();
             assert!(!r.notes.is_empty() && r.rows.iter().all(|x| x.len() == r.head.len()), "{}", id);
             assert_eq!(r.rows.len(), r.ids.len());
