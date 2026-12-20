@@ -1,4 +1,4 @@
-<img src="assets/bimcraft.png" alt="BIMCraft icon" width="96">
+<img src="assets/social-preview.png" alt="BIMCraft: building design for Windows, macOS and Linux" width="100%">
 
 # BIMCraft
 
