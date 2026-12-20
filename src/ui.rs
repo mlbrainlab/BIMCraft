@@ -3455,6 +3455,21 @@ mod browser_tests {
         assert!(app.active_ws.is_empty() && app.active_opt.is_empty());
     }
     #[test]
+    fn the_panel_template_leaves_columns_out() {
+        let mut doc = Doc::sample();
+        let all = crate::reports::run("panel_schedules", &doc, &[], 0).unwrap();
+        assert!(all.head.iter().any(|h| h == "Amps"));
+        let mut t = crate::panels::usual("Panel Schedule Templates");
+        for r in t.iter_mut().filter(|r| r[0] == "Amps" || r[0] == "Panel") {
+            r[1] = "No".into();
+        }
+        doc.kit.tables.insert("Panel Schedule Templates".into(), t);
+        let some = crate::reports::run("panel_schedules", &doc, &[], 0).unwrap();
+        assert!(!some.head.iter().any(|h| h == "Amps"));
+        assert!(some.head.iter().any(|h| h == "Panel"), "the panel always shows");
+        assert!(some.rows.iter().all(|r| r.len() == some.head.len()));
+    }
+    #[test]
     fn a_view_of_a_sheet_is_activated_and_deactivated() {
         let mut app = crate::app::App::with(Doc::sample(), None);
         let ctx = egui::Context::default();

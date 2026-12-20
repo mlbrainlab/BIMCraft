@@ -514,6 +514,7 @@ pub const TABS: &[Tab] = &[
                 b("numbering", "Numbering", "Number elements in the order you click them"),
                 s("struct_settings", "Structural Settings", "Settings of structural elements"),
                 s("mech_settings", "MEP Settings", "Mechanical and electrical settings"),
+                s("panel_templates", "Panel Schedule Templates", "Which columns panel schedules show"),
                 b("line_styles", "Additional Settings", "Line styles, weights and patterns, fill patterns, tags and more"),
             ]),
             p("Project Location", &[
@@ -551,7 +552,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Visual Programming", &[b("visual_prog", "Visual Programming", "Build a script by joining boxes"), b("script_player", "Script Player", "Run a saved script")]),
         ],
-        more: "Parameters Service|Panel Schedule Templates",
+        more: "Parameters Service",
     },
     // Extra tools that come with the original as separate add-ins (seen in its install folder).
     Tab {

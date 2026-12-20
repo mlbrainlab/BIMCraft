@@ -378,6 +378,19 @@ fn panel_schedules(doc: &Doc) -> Report {
     for (p, (n, l, d)) in sums {
         r.row(&[p, format!("{} circuit(s)", n), "Panel total".into(), s(l, 0), s(d, 0), s(d / v, 1), String::new()]);
     }
+    // the columns the template leaves out (Manage > Panel Schedule Templates); panel and circuit stay
+    let keep: Vec<bool> = r.head.iter().enumerate().map(|(k, h)| k < 2 || !doc.setting("Panel Schedule Templates", h, 1).trim().eq_ignore_ascii_case("no")).collect();
+    let cut = |v: &mut Vec<String>| {
+        let mut k = 0;
+        v.retain(|_| {
+            k += 1;
+            keep.get(k - 1).copied().unwrap_or(true)
+        });
+    };
+    cut(&mut r.head);
+    for row in r.rows.iter_mut() {
+        cut(row);
+    }
     r.note("Circuits are read from the wires: whatever wires connect is one circuit. A device may also name its circuit in a value called \"Circuit\".");
     r
 }

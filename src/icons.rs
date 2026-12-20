@@ -1717,6 +1717,15 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.circle((0.5, 0.9), 0.06, paper, Stroke::new(1.2, blue));
             pen.circle((0.5, 0.42), 0.06, paper, Stroke::new(1.2, blue));
         }
+        "panel_templates" => {
+            pen.rect((0.1, 0.06), (0.9, 0.94), paper, s);
+            for k in 0..4 {
+                let y = 0.26 + k as f32 * 0.17;
+                pen.line((0.18, y), (0.82, y), thin);
+            }
+            pen.line((0.5, 0.18), (0.5, 0.86), thin);
+            pen.rect((0.1, 0.06), (0.9, 0.2), blue, thin);
+        }
         _ => return false,
     }
     true
