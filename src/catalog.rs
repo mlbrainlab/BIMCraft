@@ -426,7 +426,7 @@ pub const TABS: &[Tab] = &[
         panels: &[
             SELECT,
             p("Communicate", &[b("edit_requests", "Editing Requests", "Ask for, give or refuse elements others are working on")]),
-            pd("Manage Collaboration", &[b("worksets", "Worksets", "Divide the project into worksets"), s("active_ws", "Active Workset", "What you make from now on belongs to it"), s("gray_worksets", "Gray Inactive Worksets", "Draw what is not in the active workset in grey")], &[("Collaborate (Worksharing)", "worksharing")]),
+            p("Manage Collaboration", &[b("worksharing", "Collaborate", "Share this project so that others can work on it with you"), b("worksets", "Worksets", "Divide the project into worksets"), s("active_ws", "Active Workset", "What you make from now on belongs to it"), s("gray_worksets", "Gray Inactive Worksets", "Draw what is not in the active workset in grey")]),
             pd("Synchronize", &[
                 b("sync", "Synchronize with Central", "Save your work to the central project and take others' work"),
                 b("reload_latest", "Reload Latest", "Take others' work without saving yours"),

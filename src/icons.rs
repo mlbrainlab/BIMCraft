@@ -1267,6 +1267,12 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.round((0.52, 0.08), (0.96, 0.44), 0.08, paper, sb);
             pen.text((0.74, 0.26), "?", 0.3, blue);
         }
+        "worksharing" => {
+            // two people around one shared model
+            pen.block((0.34, 0.14), (0.62, 0.4), 0.1, pale, paper, grey, s);
+            pen.person((0.24, 0.66), 0.32, sand, s);
+            pen.person((0.76, 0.66), 0.32, leaf, s);
+        }
         "worksets" | "gray_worksets" => {
             let fills = if id == "worksets" { [pale, sand, leaf] } else { [grey, grey, pale] };
             for (k, f) in fills.iter().enumerate() {
