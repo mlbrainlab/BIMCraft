@@ -14,17 +14,18 @@ without Revit, with the limits listed below.
 ## Install or update
 
 **macOS and Linux**: one line in the Terminal installs BIMCraft, and the same line updates it
-later. Nothing has to be downloaded first.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh
-```
-
-While the project is private, GitHub answers that line only for someone signed in. With the
-GitHub command line tool signed in (`gh auth login`), use this line instead:
+later. Nothing has to be downloaded first. While the project is private, GitHub gives the
+script only to someone signed in, so this line uses the GitHub command line tool (signed in
+with `gh auth login`):
 
 ```sh
 gh api -H "Accept: application/vnd.github.raw" repos/mlbrainlab/BIMCraft/contents/setup.sh | sh
+```
+
+Once the project is public, this shorter line does the same without a sign-in:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh
 ```
 
 **Windows**: download `BIMCraft-<version>-Windows.zip` from **Releases**, unpack it and start

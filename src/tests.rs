@@ -694,3 +694,24 @@ fn lengths_format_and_parse() {
     assert_eq!(crate::app::next_name("Level 2"), "Level 3");
     assert_eq!(crate::app::next_name("A"), "B");
 }
+
+/// For study (BIMCRAFT_STUDY_OPENINGS = a project file of the original): how many of its doors
+/// and windows came in with the shape the file keeps, and how many fall back to BIMCraft's own.
+#[test]
+fn study_openings() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_OPENINGS") else { return };
+    let (f, extras) = crate::orig::read_all(std::path::Path::new(&file)).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    for kind in [Kind::Door, Kind::Window] {
+        let all: Vec<&Element> = d.elems.iter().filter(|e| e.kind == kind).collect();
+        let shaped = all.iter().filter(|e| e.shape.is_some()).count();
+        let mut families: std::collections::BTreeMap<(String, bool), usize> = Default::default();
+        for e in &all {
+            *families.entry((e.family.clone(), e.shape.is_some())).or_default() += 1;
+        }
+        println!("OPENINGS {:?}: {} in all, {} with the file's shape", kind, all.len(), shaped);
+        for ((fam, s), n) in families.iter().take(40) {
+            println!("   {n:4} {} {fam}", if *s { "shaped" } else { "SYMBOL" });
+        }
+    }
+}
