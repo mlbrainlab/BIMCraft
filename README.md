@@ -284,8 +284,10 @@ Known gaps when opening Revit files:
   plan of the original, not from its documents.
   Doors and windows from an opened project of the original show, in plans, the lines the
   project keeps for each of their types: a door's swing and leaf, a window's frame and sashes,
-  at the size of the type. Their frames are not drawn where the original cuts them from the
-  3D shape (as it does for the sample doors), these lines show at every detail level, and a
+  at the size of the type. A door's frame and trim, which the original cuts from its 3D shape,
+  are cut from the shape at 4'-0" above the level, its closed panel left out (found by looking
+  at the sample doors; the plan's own cut height is not read). These lines show at every
+  detail level, and a
   door or window type that keeps no such lines, like the sample sliding doors, keeps
   BIMCraft's own symbol.
 - Assistants can press the buttons that work on the project, but not those for files,

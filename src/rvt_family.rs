@@ -314,24 +314,7 @@ pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) 
     let out = |f: &&crate::rvt_shapes::ShapeFace| side(f, host[0]) || side(f, host[1]);
     let trim: Vec<&crate::rvt_shapes::ShapeFace> = faces.iter().filter(|f| f.pts.len() >= 3 && !f.glass).filter(out).collect();
     let zs = |f: &crate::rvt_shapes::ShapeFace| (f.pts.iter().map(|p| p[2]).fold(f32::MAX, f32::min), f.pts.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
-    let mut segs: Vec<([f32; 2], [f32; 2], f32)> = vec![];
-    // what the cut goes through: where each face crosses its height, in pairs along the cut
-    for f in &trim {
-        let n = f.pts.len();
-        let mut hits: Vec<[f32; 2]> = (0..n)
-            .filter_map(|i| {
-                let (a, b) = (f.pts[i], f.pts[(i + 1) % n]);
-                ((a[2] - PLAN_CUT) * (b[2] - PLAN_CUT) < 0.0).then(|| {
-                    let t = (PLAN_CUT - a[2]) / (b[2] - a[2]);
-                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-                })
-            })
-            .collect();
-        let spread = |k: usize| hits.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hits.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
-        let k = if spread(0) >= spread(1) { 0 } else { 1 };
-        hits.sort_by(|a, b| a[k].total_cmp(&b[k]));
-        segs.extend(hits.chunks_exact(2).map(|c| (c[0], c[1], PLAN_CUT)));
-    }
+    let mut segs = cut_through(&trim);
     // the tops below it: the edges of what lies flat, where nothing higher covers them
     let flat: Vec<(&crate::rvt_shapes::ShapeFace, f32)> = trim.iter().map(|f| (*f, zs(f))).filter(|(_, (lo, hi))| hi - lo < 0.01 && *hi < PLAN_CUT).map(|(f, z)| (f, z.1)).collect();
     let covers = |g: &crate::rvt_shapes::ShapeFace, m: [f32; 2]| {
@@ -362,7 +345,11 @@ pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) 
             }
         }
     }
-    // each once
+    once(segs)
+}
+
+/// Lines of a cut, each once (and none of no length), as plan lines.
+fn once(segs: Vec<([f32; 2], [f32; 2], f32)>) -> Vec<Vec<[f32; 3]>> {
     let key = |p: [f32; 2]| [(p[0] * 1000.0).round() as i64, (p[1] * 1000.0).round() as i64];
     let mut seen = HashSet::new();
     segs.into_iter()
@@ -373,6 +360,47 @@ pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) 
         })
         .map(|(a, b, z)| vec![[a[0], a[1], z], [b[0], b[1], z]])
         .collect()
+}
+
+/// Where faces cross the plan's cut height: in pairs along the cut, each face's crossings.
+fn cut_through(faces: &[&crate::rvt_shapes::ShapeFace]) -> Vec<([f32; 2], [f32; 2], f32)> {
+    let mut segs: Vec<([f32; 2], [f32; 2], f32)> = vec![];
+    // what the cut goes through: where each face crosses its height, in pairs along the cut
+    for f in faces {
+        let n = f.pts.len();
+        let mut hits: Vec<[f32; 2]> = (0..n)
+            .filter_map(|i| {
+                let (a, b) = (f.pts[i], f.pts[(i + 1) % n]);
+                ((a[2] - PLAN_CUT) * (b[2] - PLAN_CUT) < 0.0).then(|| {
+                    let t = (PLAN_CUT - a[2]) / (b[2] - a[2]);
+                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                })
+            })
+            .collect();
+        let spread = |k: usize| hits.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hits.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
+        let k = if spread(0) >= spread(1) { 0 } else { 1 };
+        hits.sort_by(|a, b| a[k].total_cmp(&b[k]));
+        segs.extend(hits.chunks_exact(2).map(|c| (c[0], c[1], PLAN_CUT)));
+    }
+    segs
+}
+
+/// How far in from each end of a door's shape its frame and trim reach, at most (the sample
+/// doors' reach about 4", with their trim).
+const FRAME_BAND: f32 = 0.4;
+
+/// A door's frame in a plan, from its 3D shape (as the original draws the frames of its sample
+/// doors): where the shape is cut at the plan's height, less its glass and what spans most of
+/// the opening, which is the door's panel, closed in the 3D shape (the plan shows it open).
+pub(crate) fn frame_plan(faces: &[crate::rvt_shapes::ShapeFace]) -> Vec<Vec<[f32; 3]>> {
+    let xs = || faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[0]);
+    let wide = xs().fold(f32::MIN, f32::max) - xs().fold(f32::MAX, f32::min);
+    let span = |f: &crate::rvt_shapes::ShapeFace| f.pts.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - f.pts.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+    // (the frame stands at the two ends of the opening; the bars of a glazed panel, between them)
+    let (lo, hi) = (xs().fold(f32::MAX, f32::min), xs().fold(f32::MIN, f32::max));
+    let at_end = |f: &crate::rvt_shapes::ShapeFace| f.pts.iter().any(|p| p[0] < lo + FRAME_BAND || p[0] > hi - FRAME_BAND);
+    let frame: Vec<&crate::rvt_shapes::ShapeFace> = faces.iter().filter(|f| f.pts.len() >= 3 && !f.glass && span(f) < wide * 0.3 && at_end(f)).collect();
+    once(cut_through(&frame))
 }
 
 /// The whole-number value (set to 1) a line drawn for views has, and a form's outline has not.

@@ -2562,9 +2562,11 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
     if m.iter().any(|v| !v.is_finite()) {
         return false;
     }
+    // (a door type that keeps plan lines: its frame too, cut from its shape)
+    let frame = if e.kind == crate::model::Kind::Door && !shape.plan.is_empty() { crate::rvt_family::frame_plan(&shape.faces) } else { vec![] };
     defs.entry(key as u64).or_insert_with(|| ShapeDef {
         // (a door or window type's plan lines, where its record keeps them)
-        plan: shape.plan.iter().zip(shape.plan_levels.iter().chain(std::iter::repeat(&0))).filter(|(l, _)| l.len() >= 2).map(|(l, lv)| crate::model::PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: *lv }).collect(),
+        plan: shape.plan.iter().zip(shape.plan_levels.iter().chain(std::iter::repeat(&0))).chain(frame.iter().zip(std::iter::repeat(&0))).filter(|(l, _)| l.len() >= 2).map(|(l, lv)| crate::model::PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: *lv }).collect(),
         both: false,
         faces: shape
             .faces
