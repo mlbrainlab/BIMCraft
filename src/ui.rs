@@ -127,7 +127,8 @@ fn style_of(base: &egui::Style, dark: bool) -> egui::Style {
     v.widgets.hovered.rounding = round;
     v.widgets.active.rounding = round;
     v.widgets.open.rounding = round;
-    v.window_rounding = egui::Rounding::same(5.0);
+    // (BIMCraft's own windows are as round as the main window is on Linux)
+    v.window_rounding = egui::Rounding::same(crate::frame::ROUND);
     v.menu_rounding = egui::Rounding::same(5.0);
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(7.0, 5.0);

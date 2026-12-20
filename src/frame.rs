@@ -24,7 +24,7 @@ const MAC: bool = cfg!(target_os = "macos");
 /// off. (macOS rounds a window's corners itself, and Windows 11 does when asked: see `soften`.)
 pub const ROUNDED: bool = cfg!(target_os = "linux");
 /// How round the window's corners are, as other windows on Ubuntu's desktop draw them.
-const ROUND: f32 = 18.0;
+pub const ROUND: f32 = 18.0;
 
 /// The window without the system's title bar (macOS: its window buttons stay, over the bar).
 pub fn plain(v: egui::ViewportBuilder) -> egui::ViewportBuilder {
@@ -119,9 +119,10 @@ impl App {
                 NorthEast | SouthWest => CursorIcon::ResizeNeSw,
             });
         }
-        // (Windows and macOS draw a thin line round a window themselves)
+        // Linux: one even thin line round the whole window, so it stands apart from what lies
+        // behind it (Windows and macOS draw their own)
         if cfg!(target_os = "linux") {
-            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.screen_rect().shrink(0.5), corner(ctx), Stroke::new(1.0, pick(0x9A9A9A, 0x15191F)));
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.screen_rect().shrink(0.5), corner(ctx), Stroke::new(1.0, pick(0x9A9A9A, 0x5A6270)));
         }
     }
     /// The bar's contents; gives the command of the button that was pressed.
@@ -197,7 +198,9 @@ impl App {
             let hot = resp.hovered();
             let p = ui.painter();
             if hot {
-                p.rect_filled(r, 0.0, if n == 0 { Color32::from_rgb(196, 43, 28) } else { hover() });
+                // (the red of Close keeps to the window's round corner)
+                let round = if n == 0 { egui::Rounding { ne: corner(ui.ctx()), ..Default::default() } } else { egui::Rounding::ZERO };
+                p.rect_filled(r, round, if n == 0 { Color32::from_rgb(196, 43, 28) } else { hover() });
             }
             let s = Stroke::new(1.1, if hot && n == 0 { Color32::WHITE } else { pick(0x282828, 0xE6E6E6) });
             let c = r.center();
