@@ -937,7 +937,9 @@ impl App {
                         ui.painter().rect_stroke(r.rect, 4.0, egui::Stroke::new(1.0, crate::ui::focus()));
                     }
                     if r.clicked() && agreed {
-                        self.kit.chat.text = q.to_string();
+                        // (after what is typed already, not in its place)
+                        let t = &mut self.kit.chat.text;
+                        *t = if t.trim().is_empty() { q.to_string() } else { format!("{}\n{}", t.trim_end(), q) };
                         ui.memory_mut(|m| m.request_focus(egui::Id::new("assistant input")));
                     }
                     ui.add_space(4.0);

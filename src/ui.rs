@@ -437,6 +437,14 @@ fn want(label: &str) -> bool {
         }
     })
 }
+/// Whether one of these rows can be drawn now: false only while another row is being drawn
+/// in an order by name, so that costly values are worked out once.
+fn may_want(labels: &[&str]) -> bool {
+    ROWS.with(|r| {
+        let r = r.borrow();
+        r.0 != 2 || labels.contains(&r.1.as_str())
+    })
+}
 /// Draws the rows `body` gives in the order chosen: 0 in their groups, 1 from A to Z, 2 from Z to A.
 fn rows_in_order(ui: &mut egui::Ui, order: u8, mut body: impl FnMut(&mut egui::Ui)) {
     if order == 0 {
@@ -617,8 +625,8 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             ro(ui, "Length", fmt_len(doc.length(e), u));
             ro(ui, "Height", fmt_len(z1 - z0, u));
             ro(ui, "Width", fmt_len(e.w, u));
-            ro(ui, "Area", doc.area_text(doc.area(e)));
-            ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+            ro(ui, "Area", if may_want(&["Area"]) { doc.area_text(doc.area(e)) } else { String::new() });
+            ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
         }
         Door | Window => {
             sect(ui, "Constraints");
@@ -677,9 +685,9 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             }
             len_row(ui, if k == Shaft { "Height" } else { "Thickness" }, &mut e.h, u);
             ro(ui, "Perimeter", fmt_len(poly_perimeter(&e.pts), u));
-            ro(ui, "Area", doc.area_text(doc.area(e)));
+            ro(ui, "Area", if may_want(&["Area"]) { doc.area_text(doc.area(e)) } else { String::new() });
             if k != Shaft {
-                ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+                ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
             }
         }
         Column | StructColumn => {
@@ -692,7 +700,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             len_row(ui, "Depth", &mut e.d, u);
             deg_row(ui, "Rotation", &mut e.rot);
             ro(ui, "Height", fmt_len(z1 - z0, u));
-            ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+            ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
         }
         Foundation => {
             sect(ui, "Constraints");
@@ -703,7 +711,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             len_row(ui, "Length", &mut e.d, u);
             len_row(ui, "Thickness", &mut e.h, u);
             deg_row(ui, "Rotation", &mut e.rot);
-            ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+            ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
         }
         Beam | Brace | WallFooting | Duct | Pipe | CableTray | Conduit => {
             sect(ui, "Constraints");
@@ -723,7 +731,7 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
                 len_row(ui, "Height", &mut e.h, u);
             }
             ro(ui, "Length", fmt_len(doc.length(e), u));
-            ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+            ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
         }
         Stair if e.steps.is_some() => {
             let s = e.steps.clone().unwrap_or_default();
@@ -839,10 +847,10 @@ fn elem_rows(ui: &mut egui::Ui, doc: &Doc, e: &mut Element, u: UnitSys) {
             sect(ui, "Constraints");
             level_row(ui, "Level", doc, &mut e.level);
             sect(ui, "Dimensions");
-            let size = doc.room_size(e);
+            let size = if may_want(&["Area", "Perimeter"]) { doc.room_size(e) } else { None };
             ro(ui, "Area", size.map(|s| doc.area_text(s.0)).unwrap_or_else(|| "Not Enclosed".into()));
             ro(ui, "Perimeter", size.map(|s| fmt_len(s.1, u)).unwrap_or_else(|| "-".into()));
-            ro(ui, "Volume", fmt_vol(doc.volume(e), u));
+            ro(ui, "Volume", if may_want(&["Volume"]) { fmt_vol(doc.volume(e), u) } else { String::new() });
             sect(ui, "Identity Data");
             text_row(ui, "Number", &mut e.mark);
             text_row(ui, "Name", &mut e.text);
