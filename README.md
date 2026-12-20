@@ -4,11 +4,12 @@
 
 BIMCraft is a desktop app for designing buildings. You draw walls, doors, floors and roofs
 once, and the plans, elevations, sections, 3D views, schedules and sheets all come from that
-one model. It is written in Rust and runs on Windows; build scripts for macOS and Ubuntu are
-included.
+one model. It is written in Rust and runs on Windows, macOS and Linux.
 
 It can also open Autodesk Revit projects, templates and families (`.rvt`, `.rte`, `.rfa`)
 without Revit, with the limits listed below.
+
+![BIMCraft on Windows, macOS and Linux](assets/platforms.png)
 
 ## Install or update
 
