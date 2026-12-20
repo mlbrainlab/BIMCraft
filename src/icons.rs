@@ -1699,6 +1699,16 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.94, 0.1), (0.94, 0.6), Stroke::new(1.6, blue));
             pen.pencil(sand, ink);
         }
+        "cope_skewed" => {
+            // (two convex pieces, then the outline)
+            pen.shape(&[(0.06, 0.4), (0.94, 0.4), (0.94, 0.62), (0.06, 0.62)], pale, Stroke::NONE);
+            pen.shape(&[(0.4, 0.4), (0.62, 0.2), (0.94, 0.2), (0.94, 0.4)], pale, Stroke::NONE);
+            for (p, q) in [((0.06, 0.4), (0.4, 0.4)), ((0.62, 0.2), (0.94, 0.2)), ((0.94, 0.2), (0.94, 0.62)), ((0.94, 0.62), (0.06, 0.62)), ((0.06, 0.62), (0.06, 0.4))] {
+                pen.line(p, q, s);
+            }
+            pen.line((0.4, 0.4), (0.62, 0.2), Stroke::new(1.6, red));
+            pen.dashed(&[(0.06, 0.2), (0.62, 0.2)], Stroke::new(1.0, blue));
+        }
         _ => return false,
     }
     true

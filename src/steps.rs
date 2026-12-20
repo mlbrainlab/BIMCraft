@@ -1538,6 +1538,17 @@ fn end_cut(a: &mut App, g: &Got) -> Out {
             let pts = vec![end - d * 0.05 - n * wide, end + d * l - n * wide, end + d * l + n * wide, end - d * 0.05 + n * wide];
             cut(a, pts, zl, zh, "Cope");
         }
+        "cope_skewed" => {
+            // a cope whose inner edge runs across the beam at an angle
+            let (l, t) = (a.num("Length"), a.num("Depth").min(h.h * 0.8));
+            let skew = a.num("Skew (°)").clamp(-60.0, 60.0).to_radians().tan() * wide;
+            if l - skew.abs() < 0.01 {
+                return no("At that skew the cope would be shorter than nothing; make it longer.");
+            }
+            let (zl, zh) = if a.word("Where") == "Bottom" { (lo, z0 - base + t) } else { (z1 - base - t, hi) };
+            let pts = vec![end - d * 0.05 - n * wide, end + d * (l + skew) - n * wide, end + d * (l - skew) + n * wide, end - d * 0.05 + n * wide];
+            cut(a, pts, zl, zh, "Cope");
+        }
         "corner_cut" => {
             let l = a.num("Length");
             let s = if (g.at[0] - end).dot(n) >= 0.0 { 1.0 } else { -1.0 };
@@ -2338,6 +2349,7 @@ pub const STEPS: &[Step] = &[
     Step { id: "steel_studs", title: "Shear Studs", place: 'a', gets: &[Get::Elem(is_beam, "click a beam.")], opts: &[], run: steel_part },
     Step { id: "steel_welds", title: "Welds", place: 'a', gets: &[Get::Elem(is_frame, "click a beam or column.")], opts: &[], run: steel_part },
     Step { id: "corner_cut", title: "Corner Cut", place: 'p', gets: &[Get::Elem(is_beam, "click a beam near the corner.")], opts: &[Opt::Len("Length", 100.0)], run: end_cut },
+    Step { id: "cope_skewed", title: "Cope Skewed", place: 'a', gets: &[Get::Elem(is_beam, "click a beam near its end.")], opts: &[Opt::Len("Length", 150.0), Opt::Len("Depth", 50.0), Opt::Num("Skew (°)", 30.0), Opt::Pick("Where", &["Top", "Bottom"])], run: end_cut },
     Step { id: "cope", title: "Cope", place: 'a', gets: &[Get::Elem(is_beam, "click a beam near its end.")], opts: &[Opt::Len("Length", 100.0), Opt::Len("Depth", 50.0), Opt::Pick("Where", &["Top", "Bottom"])], run: end_cut },
     Step { id: "miter", title: "Miter", place: 'p', gets: &[Get::Elem(is_beam, "click the first beam."), Get::Elem(is_beam, "click the second beam.")], opts: &[], run: miter },
     Step { id: "shorten", title: "Shorten", place: 'a', gets: &[Get::Elem(is_beam, "click a beam near its end.")], opts: &[Opt::Len("Length", 100.0)], run: end_cut },

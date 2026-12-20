@@ -169,6 +169,7 @@ pub const TABS: &[Tab] = &[
             ]),
             p("Modifiers", &[
                 b("corner_cut", "Corner Cut", "Cut a corner off a plate"),
+                b("cope_skewed", "Cope Skewed", "Cope the end of a beam with its inner edge at an angle"),
                 b("shorten", "Shorten", "Shorten the end of a member"),
                 b("contour_cut", "Contour Cut", "Cut a plate along a drawn outline"),
             ]),
@@ -180,7 +181,7 @@ pub const TABS: &[Tab] = &[
             ]),
             WORK_PLANE,
         ],
-        more: "Connection Automation|Cope Skewed",
+        more: "Connection Automation",
     },
     Tab {
         name: "Systems",
