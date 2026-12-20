@@ -211,13 +211,13 @@ jobs:
 
           New in this version:
 
-          - Save a Revit Copy also writes things that were taken away, and new things made as copies of one in the file, when they stand by themselves (furniture, plants and the like). Resized things, walls, doors, levels set to another height and anything in a group or attached to a wall are still not written; BIMCraft lists them after saving.
-          - Family files: the other sizes of a family show its shape stretched to their own width, depth and height where the sizes tell how. This is not the family's own rules.
-          - Materials show their pictures (brick, wood, tiles) in level 3D views set to the new Realistic style, read from the picture library that comes with Revit when it is installed on the same computer.
-          - New kinds of files can be brought in: DGN version 8 (lines, arcs, words, placed symbols), the flat pages of older DWF files, and SketchUp models saved by SketchUp 2021 or later (faces, groups, components, colours). NWC files, older SketchUp files and the 3D pages of DWF files are still not read.
-          - Opening Revit files: areas and rooms now agree with Revit's own area report to 1% on the sample project (two of 57 rooms differ more), and curtain panels, doors, windows and roofs count as in Revit's own export of it.
-          - Starting values measured in Revit itself: the snap step for each zoom, temporary dimensions from wall centres, the detail level for each scale (1:50 is Coarse, 1:10 Medium), contours every 1000 mm, rebar cover 25 mm, and the five usual phase filters. Other settings stay BIMCraft's own estimates; MECHANICS.md says which.
-          - Nobody has used the Mac version on a real Mac yet.
+          - Pictures on every button of the ribbon, drawn for BIMCraft, with picture-only buttons and names on two lines at most where the original has them. The ribbon is laid out in the original's panels and can be folded to its tabs with the small button after them.
+          - The window follows the original more closely: the Properties pane (type box with a picture, the selection by kind, Edit Type, rows in groups or from A to Z), the row of small pictures under the drawing (scale, detail level, visual style, sun, hide and isolate, zoom), view tabs with the list of open views, the navigation bar, a Project Browser grouped by discipline with tree lines and a search, and the Assistant docked at the right.
+          - Status bar: the selection filter with the number selected, the switch for picking pinned things, and the active workset and design option, which new things go into.
+          - New buttons: Isolate Annotations; Beam System, Area, Path and Fabric reinforcement symbols; Viewports with Activate View and Deactivate View; Switch Windows and Tab Views; Add to Set and Pick to Edit for design options; selection sets; Panel Schedule Templates; Zoning By Sketch; the carbon View by category; Results Explorer; Cope Skewed; Ductwork Stiffener; Activate Controls; Piping Diagram.
+          - On a Mac: the menu bar shows BIMCraft's name and the window buttons sit in the quick-access row. On Linux the window has rounded corners.
+          - The About window shows the version and the licenses of the libraries BIMCraft is built from, and can save them as a text file.
+          - Settings that last only while BIMCraft is open: the A to Z order, the folded ribbon, the active workset and design option, Activate Controls.
 
           The README lists what is still missing.
           EOF

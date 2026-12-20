@@ -286,8 +286,7 @@ publishes them together under **Releases**, once for each version number in `Car
 - On a Mac the menus are in the system's menu bar at the top of the screen (BIMCraft, File,
   Edit, View, Tools, Window, Help) with the usual Command keys, and the window has the
   system's own title bar. The Tools menu holds every button of the ribbon, so the search box
-  of the Help menu finds them. The File button inside the window is left out there. This
-  was built and checked by machine only and has not been used on a real Mac yet.
+  of the Help menu finds them. The File button inside the window is left out there.
 - The Windows program is not signed either, so Windows may warn the first time.
 - The Linux program is built on Ubuntu 22.04 and needs that version or a newer one.
 
@@ -322,7 +321,10 @@ BIMCraft is built with libraries of others, each under its own licence: egui and
 or Apache-2.0) for the window, Boa (MIT or Unlicense) for JavaScript, oxc (MIT) for
 TypeScript, Monty (MIT; the Python language itself under the Python Software Foundation
 License) for Python, and acadrust (MPL-2.0) for DWG, SAT, FBX, COLLADA and glTF files. The
-readers and writers for Revit, DGN and DWFx files are BIMCraft's own.
+readers and writers for Revit, DGN and DWFx files are BIMCraft's own. All of them, with
+their licenses and the license texts their packages carry, are listed in
+[assets/licenses.txt](assets/licenses.txt), which the About window shows and can save; after a
+change of libraries, `python3 make-licenses.py` writes it again.
 
 BIMCraft is an independent project and is not affiliated with or endorsed by Autodesk. Autodesk
 and Revit are trademarks of Autodesk, Inc.

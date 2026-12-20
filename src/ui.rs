@@ -3264,10 +3264,39 @@ impl App {
                 });
                 ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
                 ui.label(RichText::new("BIMCraft").heading());
+                ui.label(RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).strong());
                 ui.label("A building design program made for you with Craft Anything.");
                 ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions, tags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
                 ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and families can be opened; changed names, numbers, notes, view scales and moved furniture can be saved into a copy of projects and templates.").color(grey_text()));
                 ui.label(RichText::new("Letters: Inter, (c) 2016 The Inter Project Authors, under the SIL Open Font License 1.1.").color(grey_text()));
+                ui.separator();
+                let lines = license_lines();
+                ui.label(format!("BIMCraft is built from {} libraries made by others, each used under its own license (MIT, Apache 2.0, BSD, Zlib, MPL 2.0, OFL and others).", license_count()));
+                let key = egui::Id::new("about licenses");
+                let mut shown = ui.ctx().data(|m| m.get_temp::<bool>(key)).unwrap_or(false);
+                ui.horizontal(|ui| {
+                    if ui.button(if shown { "Hide Licenses" } else { "Show Licenses" }).clicked() {
+                        shown = !shown;
+                    }
+                    if ui.button("Save Licenses as Text…").clicked() {
+                        if let Some(p) = rfd::FileDialog::new().set_file_name("BIMCraft licenses.txt").add_filter("Text", &["txt"]).save_file() {
+                            if let Err(e) = std::fs::write(&p, LICENSES) {
+                                self.status = format!("The licenses could not be saved: {e}");
+                            }
+                        }
+                    }
+                });
+                ui.ctx().data_mut(|m| m.insert_temp(key, shown));
+                if shown {
+                    // (the list is long: only the lines in sight are laid out)
+                    let h = ui.text_style_height(&egui::TextStyle::Monospace);
+                    ui.set_min_width(560.0);
+                    egui::ScrollArea::both().min_scrolled_height(300.0).max_height(300.0).auto_shrink([false, false]).show_rows(ui, h, lines.len(), |ui, rows| {
+                        for l in &lines[rows] {
+                            ui.add(egui::Label::new(RichText::new(*l).monospace().size(11.0)).extend());
+                        }
+                    });
+                }
             }
             Dlg::Original => {
                 ui.label(RichText::new(self.orig_title.clone()).strong());
@@ -3391,9 +3420,55 @@ impl App {
     }
 }
 
+/// What BIMCraft's libraries are used under (written by make-licenses.py from Cargo.lock).
+pub const LICENSES: &str = include_str!("../assets/licenses.txt");
+
+fn license_lines() -> &'static [&'static str] {
+    static L: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    L.get_or_init(|| LICENSES.lines().collect())
+}
+
+/// How many libraries the list names.
+fn license_count() -> usize {
+    LICENSES.lines().find_map(|l| l.strip_suffix(" libraries:")?.parse().ok()).unwrap_or(0)
+}
+
 #[cfg(test)]
 mod browser_tests {
     use super::*;
+
+    #[test]
+    fn the_license_list_names_every_library() {
+        // every library BIMCraft asks for itself, at the version Cargo.lock holds, is in the
+        // list, and the list names no library that Cargo.lock no longer holds
+        let lock = include_str!("../Cargo.lock");
+        let mut held = std::collections::HashSet::new();
+        let mut name = "";
+        for l in lock.lines() {
+            if let Some(n) = l.strip_prefix("name = ") {
+                name = n.trim_matches('"');
+            } else if let Some(v) = l.strip_prefix("version = ") {
+                held.insert(format!("{name} {}", v.trim_matches('"')));
+            }
+        }
+        let listed: Vec<&str> = license_lines().iter().take_while(|l| !l.starts_with("License texts")).filter_map(|l| l.split_once(": ").map(|x| x.0)).filter(|n| n.split(' ').count() == 2 && !n.starts_with("Inter")).collect();
+        assert_eq!(listed.len() + 1, license_count());
+        let stale = "run python3 make-licenses.py after a change of libraries";
+        for n in &listed {
+            assert!(held.contains(*n), "{n} is listed but not in Cargo.lock: {stale}");
+        }
+        let toml = include_str!("../Cargo.toml");
+        let mut deps = false;
+        for l in toml.lines() {
+            if l.starts_with('[') {
+                deps = l.ends_with("dependencies]");
+                continue;
+            }
+            let Some(dep) = l.split_once(" = ").map(|x| x.0.trim()).filter(|d| deps && !d.is_empty() && !d.starts_with('#')) else { continue };
+            assert!(listed.iter().any(|n| n.split(' ').next() == Some(dep)), "{dep} is not in the license list: {stale}");
+        }
+        assert!(LICENSES.contains("Permission is hereby granted") && LICENSES.contains("Apache License") && LICENSES.contains("SIL OPEN FONT LICENSE"));
+    }
 
     #[test]
     fn properties_show_one_kind_of_a_mixed_selection() {
