@@ -913,8 +913,6 @@ fn study_place_families() {
             let arc = marks.iter().filter(|k| k.pts.len() > 2).map(|k| format!("{:.2}->{:.2}", dist(&k.pts[0]), dist(k.pts.last().unwrap()))).collect::<Vec<_>>();
             println!("MARKS {:55} w {:.2} {} marks, reach {:.2}, arcs from middle {:?} flip {} {}", e.ty, e.w, marks.len(), reach, arc, e.flip, e.flip2);
             let (c, dd, n, hw) = d.hosted_frame(e).unwrap();
-                }
-            }
             let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); (v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y) };
             let ys: Vec<f64> = marks.iter().flat_map(|k| k.pts.iter()).map(|p| rel(p).1).collect();
             println!("      across the wall {:.2}..{:.2} (wall half {:.2}), wall {:?} pts {:?}", ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max), hw, e.shape.as_ref().unwrap().wall, e.pts);
@@ -1142,5 +1140,27 @@ fn study_fit_faces() {
         if xs(b) > limit {
             println!("   face {i}: {} pts; saved x {:?} z {:?} -> x {:?} z {:?}", a.pts.len(), span(&a.pts, 0), span(&a.pts, 2), span(&b.pts, 0), span(&b.pts, 2));
         }
+    }
+}
+
+/// For study (BIMCRAFT_STUDY_TRIM = family file): the 3D faces that stand out of the wall,
+/// grouped by how far across the wall they reach.
+#[test]
+fn study_trim_faces() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_TRIM") else { return };
+    let s = crate::rvt_family::family_shape(std::path::Path::new(&file)).unwrap().shape.unwrap();
+    println!("HOST {:?} lo {:?} hi {:?} plan {}", s.host, s.lo, s.hi, s.plan.len());
+    let [a, b] = s.host.unwrap_or([-0.25, 0.25]);
+    for (i, f) in s.faces.iter().enumerate() {
+        let span = |k: usize| (f.pts.iter().map(|p| p[k]).fold(f32::MAX, f32::min), f.pts.iter().map(|p| p[k]).fold(f32::MIN, f32::max));
+        let (y0, y1) = span(1);
+        if (y0 as f64) < a - 0.01 || (y1 as f64) > b + 0.01 {
+            let r = |v: (f32, f32)| ((v.0 * 100.0).round() / 100.0, (v.1 * 100.0).round() / 100.0);
+            println!("  face {i}: x {:?} y {:?} z {:?} glass {}", r(span(0)), r(span(1)), r(span(2)), f.glass);
+        }
+    }
+    for l in &s.plan {
+        let r: Vec<_> = l.iter().map(|p| [(p[0] * 100.0).round() / 100.0, (p[1] * 100.0).round() / 100.0]).collect();
+        println!("  PLAN {:?}", r);
     }
 }
