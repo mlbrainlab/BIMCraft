@@ -24,6 +24,11 @@ pub struct RvtShape {
     pub faces: Vec<ShapeFace>,
     pub lo: [f64; 3],
     pub hi: [f64; 3],
+    /// a family's own plan symbol, where it has one: its lines, each a few points along it
+    pub plan: Vec<Vec<[f32; 3]>>,
+    /// a family made to stand in a wall: where the faces of the block of wall it was made in
+    /// stand, across the wall
+    pub host: Option<[f64; 2]>,
 }
 
 /// What reading shapes came to, for checks and study.
@@ -489,13 +494,13 @@ fn with_holes(mut outer: Vec<Uv>, holes: Vec<Vec<Uv>>) -> Vec<Uv> {
 }
 
 /// A placing: nine turning numbers (three rows) and the zero point. point' = rows * point + zero.
-type Trf = [f64; 12];
+pub(crate) type Trf = [f64; 12];
 
-fn place(t: &Trf, p: P3) -> P3 {
+pub(crate) fn place(t: &Trf, p: P3) -> P3 {
     [t[0] * p[0] + t[1] * p[1] + t[2] * p[2] + t[9], t[3] * p[0] + t[4] * p[1] + t[5] * p[2] + t[10], t[6] * p[0] + t[7] * p[1] + t[8] * p[2] + t[11]]
 }
 /// The placing that does `inner` first and `outer` after it.
-fn then(outer: &Trf, inner: &Trf) -> Trf {
+pub(crate) fn then(outer: &Trf, inner: &Trf) -> Trf {
     let mut out = [0.0; 12];
     for r in 0..3 {
         for c in 0..3 {
@@ -669,7 +674,7 @@ impl Shapes {
                 kept += 1;
                 kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
             });
-            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3] };
+            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan: vec![], host: None };
             for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
                 for a in 0..3 {
                     shape.lo[a] = shape.lo[a].min(p[a] as f64);

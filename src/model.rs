@@ -1127,19 +1127,51 @@ impl<'de> Deserialize<'de> for ShapeStore {
 /// colour of its own material.
 pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>, u32);
 
+/// Across a door or window's wall: its trim moves to the faces of the wall it stands in, and
+/// what lies between keeps its depth, in the middle of the wall (`Doc::opening_fit`).
+pub fn across_wall(fit: Option<([f32; 2], f64)>, y: f64) -> f64 {
+    match fit {
+        Some(([lo, _], half)) if y <= lo as f64 => y - lo as f64 - half,
+        Some(([_, hi], half)) if y >= hi as f64 => y - hi as f64 + half,
+        Some(([lo, hi], _)) => y - (lo as f64 + hi as f64) * 0.5,
+        None => y,
+    }
+}
+
 impl Doc {
     /// The plan symbol of an element's family where the element stands, and whether the shape
     /// is drawn under it; nothing when the family has none.
     pub fn plan_marks(&self, e: &Element) -> Option<(Vec<PlanMark>, bool)> {
-        let u = e.shape.as_ref().filter(|u| u.family)?;
-        let def = self.kit.family_shapes.0.get(&u.def).filter(|d| !d.plan.is_empty())?;
+        let u = e.shape.as_ref()?;
+        // (a family of the project's own, or one a family file brought: a door or window's)
+        let def = if u.family { self.kit.family_shapes.0.get(&u.def) } else { self.shapes.0.get(&u.def).filter(|_| matches!(e.kind, Kind::Door | Kind::Window)) };
+        let def = def.filter(|d| !d.plan.is_empty())?;
         let (o, angle) = self.shape_frame(e)?;
-        let m = &u.m;
+        let (m, fit) = if u.family { (u.m, None) } else { self.opening_fit(e, u) };
+        let m = &m;
         let at = |p: &[f64; 2]| {
+            let p = [p[0], across_wall(fit, p[1])];
             let q = p2(m[0] * p[0] + m[3] * p[1] + m[9], m[1] * p[0] + m[4] * p[1] + m[10]).rot(angle);
             [o[0] + q.x, o[1] + q.y]
         };
         Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(at).collect(), ..k.clone() }).collect(), def.both))
+    }
+    /// How a door or window's shape stands: its directions, mirrored when the door or window is
+    /// turned to its other hand or its other side, and where the faces of the wall the shape was
+    /// made in stood with half the width of the wall it stands in (other things: as they are).
+    pub fn opening_fit(&self, e: &Element, u: &ShapeUse) -> ([f64; 12], Option<([f32; 2], f64)>) {
+        let mut m = u.m;
+        if !matches!(e.kind, Kind::Door | Kind::Window) {
+            return (m, None);
+        }
+        for (on, k) in [(e.flip, 0), (e.flip2, 3)] {
+            if on {
+                m[k] = -m[k];
+                m[k + 1] = -m[k + 1];
+                m[k + 2] = -m[k + 2];
+            }
+        }
+        (m, u.wall.zip(self.hosted_frame(e).map(|f| f.3)).filter(|(f, _)| f[0] < f[1]))
     }
     /// An element's own place: its point (at its lowest height) and the angle of its x direction.
     pub fn shape_frame(&self, e: &Element) -> Option<([f64; 3], f64)> {
@@ -1200,27 +1232,9 @@ impl Doc {
         let def = if u.family { &self.kit.family_shapes } else { &self.shapes }.0.get(&u.def)?;
         let (o, angle) = self.shape_frame(e)?;
         let (s, c) = angle.sin_cos();
-        // a door or window turned to its other hand or its other side is mirrored
-        let mut m = u.m;
-        if matches!(e.kind, Kind::Door | Kind::Window) {
-            for (on, k) in [(e.flip, 0), (e.flip2, 3)] {
-                if on {
-                    m[k] = -m[k];
-                    m[k + 1] = -m[k + 1];
-                    m[k + 2] = -m[k + 2];
-                }
-            }
-        }
+        let (m, fit) = self.opening_fit(e, u);
         let m = &m;
-        // its trim moves to the faces of the wall it stands in (the part between keeps its depth,
-        // in the middle of the wall)
-        let fit = u.wall.zip(self.hosted_frame(e).map(|f| f.3)).filter(|(f, _)| f[0] < f[1]);
-        let across = |y: f64| match fit {
-            Some(([lo, _], half)) if y <= lo as f64 => y - lo as f64 - half,
-            Some(([_, hi], half)) if y >= hi as f64 => y - hi as f64 + half,
-            Some(([lo, hi], _)) => y - (lo as f64 + hi as f64) * 0.5,
-            None => y,
-        };
+        let across = |y: f64| across_wall(fit, y);
         let at = |p: &[f32; 3]| -> [f64; 3] {
             let (px, py, pz) = (p[0] as f64, across(p[1] as f64), p[2] as f64);
             let l = [m[0] * px + m[3] * py + m[6] * pz + m[9], m[1] * px + m[4] * py + m[7] * pz + m[10], m[2] * px + m[5] * py + m[8] * pz + m[11]];

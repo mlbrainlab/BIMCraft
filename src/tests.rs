@@ -817,7 +817,14 @@ fn door_family_fitted_to_its_sizes() {
     assert!((w0 - 28.0 / 12.0).abs() < 1e-6 && (h0 - 7.0).abs() < 1e-6 && z0 == 0.0, "{w0} {h0} {z0}");
     // (width, height) -> half the width and the top of the project's shape for that size
     for ((w, h), (half, top)) in [((32.0, 96.0), (1.563, 8.229)), ((36.0, 96.0), (1.729, 8.229)), ((28.0, 84.0), (1.396, 7.229))] {
-        let (faces, wall) = crate::orig::reshape_opening(&shape, Kind::Door, w0, h0, z0, w / 12.0, h / 12.0);
+        let (faces, wall, plan) = crate::orig::reshape_opening(&shape, Kind::Door, w0, h0, z0, w / 12.0, h / 12.0);
+        // the swing in its plan: round, as wide as the door, from the hinge to the far side
+        let arc = plan.iter().find(|k| k.pts.len() > 2).expect("the swing");
+        let r = |p: &[f64; 2], c: [f64; 2]| ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2)).sqrt();
+        let (a, b) = (arc.pts[0], *arc.pts.last().unwrap());
+        let (end, open) = if a[1] < b[1] { (a, b) } else { (b, a) };
+        let c = [open[0], end[1]];
+        assert!((r(&end, c) - w / 12.0).abs() < 0.003 && arc.pts.iter().all(|p| (r(p, c) - w / 12.0).abs() < 0.003), "{w}: {:?}", arc.pts);
         let wall = wall.expect("the wall it was made in");
         assert!((wall[0] + 0.198).abs() < 0.005 && (wall[1] - 0.177).abs() < 0.005, "{wall:?}");
         let pts = || faces.iter().flat_map(|f| f.pts.iter());
@@ -837,9 +844,19 @@ fn door_family_fitted_to_its_sizes() {
     e.pts = vec![p2(4.0, 0.0)];
     assert!(e.shape.is_some(), "a door placed with the type shows its shape");
     let a = d.shape_faces(&e).unwrap();
+    // in a plan it shows the family's own lines: its swing reaches out of the wall on one side
+    let reach = |d: &Doc, e: &Element| {
+        let (c, _, n, _) = d.hosted_frame(e).unwrap();
+        let across: Vec<f64> = d.plan_marks(e).unwrap().0.iter().flat_map(|k| k.pts.clone()).map(|p| (p[0] - c.x) * n.x + (p[1] - c.y) * n.y).collect();
+        (across.iter().cloned().fold(f64::MAX, f64::min), across.iter().cloned().fold(f64::MIN, f64::max))
+    };
+    let (lo, hi) = reach(&d, &e);
+    assert!(hi > 2.5 && lo > -0.8, "{lo} {hi}");
     e.flip2 = true;
     let b = d.shape_faces(&e).unwrap();
     assert!(a[0].0[0] != b[0].0[0], "turned to its other side, the shape is mirrored");
+    let (lo, hi) = reach(&d, &e);
+    assert!(lo < -2.5 && hi < 0.8, "and so is its plan: {lo} {hi}");
 }
 
 /// For study (BIMCRAFT_STUDY_PLACE = a project file to write): the sample house with the door and
@@ -880,6 +897,193 @@ fn study_place_families() {
         at[k] += room;
         d.elems.push(e);
     }
+    for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
+        if let Some((marks, _)) = d.plan_marks(e) {
+            let c = d.hosted_frame(e).unwrap().0;
+            let dist = |p: &[f64; 2]| ((p[0] - c.x).powi(2) + (p[1] - c.y).powi(2)).sqrt();
+            let reach = marks.iter().flat_map(|k| k.pts.iter()).map(dist).fold(0.0, f64::max);
+            let arc = marks.iter().filter(|k| k.pts.len() > 2).map(|k| format!("{:.2}->{:.2}", dist(&k.pts[0]), dist(k.pts.last().unwrap()))).collect::<Vec<_>>();
+            println!("MARKS {:55} w {:.2} {} marks, reach {:.2}, arcs from middle {:?} flip {} {}", e.ty, e.w, marks.len(), reach, arc, e.flip, e.flip2);
+            let (c, dd, n, hw) = d.hosted_frame(e).unwrap();
+            let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); (v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y) };
+            let ys: Vec<f64> = marks.iter().flat_map(|k| k.pts.iter()).map(|p| rel(p).1).collect();
+            println!("      across the wall {:.2}..{:.2} (wall half {:.2}), wall {:?} pts {:?}", ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max), hw, e.shape.as_ref().unwrap().wall, e.pts);
+        } else {
+            println!("MARKS {:55} none", e.ty);
+        }
+    }
     println!("PLACED {}", d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window) && e.shape.is_some()).count());
     std::fs::write(out, serde_json::to_string_pretty(&d).unwrap()).unwrap();
+}
+
+/// For study (BIMCRAFT_STUDY_CURVES = a family file): its line elements, with the family they
+/// belong to, their view and their fields.
+#[test]
+fn study_family_curves() {
+    let Ok(path) = std::env::var("BIMCRAFT_STUDY_CURVES") else { return };
+    let mut classes: std::collections::BTreeMap<String, usize> = Default::default();
+    crate::rvt::scan_records(std::path::Path::new(&path), &mut |l, r| {
+        if r.header || r.class == 0 {
+            return;
+        }
+        let Some(c) = l.by_index(r.class) else { return };
+        *classes.entry(c.name.clone()).or_default() += 1;
+        if c.name == "CurveElem" && std::env::var("BIMCRAFT_STUDY_BRIEF").is_ok() {
+            let (objs, _) = l.graph(r);
+            let Some(e) = objs.first() else { return };
+            let cls = |o: &crate::rvt::Obj| l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+            let sketch = objs.iter().any(|o| cls(o) == "SketchMembership");
+            let ints: Vec<String> = objs.iter().filter(|o| cls(o) == "ParamValueSetInt").flat_map(|o| match o.get("m_paramSet") { Some(crate::rvt::Val::Rows(rows)) => rows.iter().map(|r| format!("{:?}", r.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>())).collect(), _ => vec![] }).collect();
+            let crv = objs.iter().find(|o| cls(o) == "GArc").or_else(|| objs.iter().find(|o| cls(o) == "GLine"));
+            let geo = crv.map(|c| {
+                let cat = match c.part("m_GInfo", "m_categoryId") { Some(crate::rvt::Val::Int(i)) => *i, _ => 0 };
+                let fl = match c.part("m_GInfo", "m_flags") { Some(crate::rvt::Val::Int(i)) => *i, _ => 0 };
+                if cls(c) == "GLine" {
+                    let (t, o, d) = (c.nums("m_endParams", 2).unwrap_or_default(), c.nums("m_origin", 3).unwrap_or_default(), c.nums("m_dirVec", 3).unwrap_or_default());
+                    let a: Vec<f64> = (0..3).map(|k| (100.0 * (o[k] + d[k] * t[0])).round() / 100.0).collect();
+                    let b: Vec<f64> = (0..3).map(|k| (100.0 * (o[k] + d[k] * t[1])).round() / 100.0).collect();
+                    format!("cat {cat} fl {fl:x} LINE {a:?} -> {b:?}")
+                } else {
+                    let (t, o, r) = (c.nums("m_endParams", 2).unwrap_or_default(), c.nums("m_center", 3).unwrap_or_default(), c.num("m_radius").unwrap_or(0.0));
+                    format!("cat {cat} fl {fl:x} ARC c {:?} r {:.2} t {:.2}..{:.2} x {:?} y {:?}", o.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>(), r, t[0], t[1], c.nums("m_xVec", 3), c.nums("m_yVec", 3))
+                }
+            });
+            let owners: Vec<String> = ["m_ownerDBViewId", "m_famId", "m_assocLevelId"].iter().map(|k| format!("{}={:?}", &k[2..], e.int(k))).collect();
+            let others: Vec<String> = objs.iter().skip(1).map(cls).filter(|n| !["ParamValueSetInt", "GeomStepList", "GeomTable", "CellList", "CurveElemDriver", "CurveElemGStep", "PatternHelper", "GLine", "GArc"].contains(&n.as_str())).collect();
+            println!("C {} sketch {} {} ints {:?} {} also {:?}", r.id, sketch, owners.join(" "), ints, geo.unwrap_or_default(), others);
+            return;
+        }
+        if c.name == "GElement" && std::env::var("BIMCRAFT_STUDY_GSUM").is_ok() {
+            // each cached record: its curves, under which view-direction conditions
+            let (objs, _) = l.graph(r);
+            let cls = |o: &crate::rvt::Obj| l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+            let mut cond_of: std::collections::HashMap<usize, String> = Default::default();
+            let mut stack: Vec<(usize, String)> = vec![(0, String::new())];
+            let mut seen = std::collections::HashSet::new();
+            let mut out: std::collections::BTreeMap<String, usize> = Default::default();
+            while let Some((k, cond)) = stack.pop() {
+                let Some(o) = objs.get(k) else { continue };
+                if !seen.insert(k) { continue }
+                let mut cond = cond;
+                for (_, t) in o.links.iter().filter(|(n, _)| n == "m_oConditions") {
+                    if let Some(cd) = objs.get(*t) {
+                        let d = cd.nums("m_dir", 3).map(|d| d.iter().map(|v| v.round() as i64).collect::<Vec<_>>());
+                        cond = format!("{cond}{}:{:?}:{:?} ", cls(cd), cd.int("m_comp"), d);
+                    }
+                }
+                let n = cls(o);
+                if n == "GArc" || n == "GLine" {
+                    let z: Vec<f64> = if n == "GLine" { let (t, or, d) = (o.nums("m_endParams", 2).unwrap_or_default(), o.nums("m_origin", 3).unwrap_or_default(), o.nums("m_dirVec", 3).unwrap_or_default()); vec![or[2] + d[2] * t[0], or[2] + d[2] * t[1]] } else { vec![o.nums("m_center", 3).map(|c| c[2]).unwrap_or(0.0)] };
+                    let flat = z.iter().all(|v| (v - z[0]).abs() < 1e-6);
+                    let cat = match o.part("m_GInfo", "m_categoryId") { Some(crate::rvt::Val::Int(i)) => *i, _ => 0 };
+                    *out.entry(format!("{n} cat {cat} {} [{}]", if flat { "flat" } else { "upright" }, cond)).or_default() += 1;
+                }
+                cond_of.insert(k, cond.clone());
+                for (name, t) in &o.links {
+                    if name != "m_oConditions" { stack.push((*t, cond.clone())); }
+                }
+            }
+            if !out.is_empty() {
+                println!("GS {} {:?}", r.id, out);
+            }
+            return;
+        }
+        if c.name == "GElement" && std::env::var("BIMCRAFT_STUDY_GREP").ok().is_some_and(|w| w.split(',').any(|x| x == r.id.to_string())) {
+            let (objs, _) = l.graph(r);
+            let cls = |o: &crate::rvt::Obj| l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+            println!("GREP {} ({} objs)", r.id, objs.len());
+            for (i, o) in objs.iter().enumerate() {
+                let n = cls(o);
+                if ["Edge", "EdgeLoop", "Face", "Plane", "CylSurf", "Geometry"].contains(&n.as_str()) {
+                    continue;
+                }
+                let t = o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ");
+                let links = o.links.iter().map(|(k, v)| format!("{k}->{v}")).collect::<Vec<_>>().join(" ");
+                println!("   [{i}] {n}: {} | {}", t.chars().take(330).collect::<String>(), links.chars().take(200).collect::<String>());
+            }
+            return;
+        }
+        if let Some(want) = std::env::var("BIMCRAFT_STUDY_REC").ok().filter(|w| w.split(',').any(|x| x == r.id.to_string())) {
+            let _ = want;
+            let (objs, _) = l.graph(r);
+            for (i, o) in objs.iter().enumerate().take(8) {
+                let name = l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+                let t = o.vals.iter().filter(|(k, _)| !k.starts_with("m_pParam") && !["m_geomSteps","m_pGeomTable","m_constrInfo","m_cellList","m_docAccess","m_locked","m_moribund","m_dummy","m_createdPhaseId","m_demolishedPhaseId","m_designOptionId","m_unplacedOwnerId"].contains(&k.as_str())).map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ");
+                println!("   <{i}> {name}: {}", t.chars().take(700).collect::<String>());
+            }
+            let cls = |o: &crate::rvt::Obj| l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+            let mut count: std::collections::BTreeMap<String, usize> = Default::default();
+            for o in &objs {
+                *count.entry(cls(o)).or_default() += 1;
+            }
+            println!("REC {} {} {:?}", r.id, c.name, count);
+            for o in objs.iter().filter(|o| matches!(cls(o).as_str(), "Plane" | "VarSketch")) {
+                println!("   {}: {}", cls(o), o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ").chars().take(500).collect::<String>());
+            }
+            for o in objs.iter().filter(|o| matches!(cls(o).as_str(), "GArc" | "GLine")).take(60) {
+                let t = o.vals.iter().filter(|(k, _)| k != "m_GInfo").map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ");
+                let cat = o.part("m_GInfo", "m_categoryId");
+                println!("   {} cat {:?} {}", cls(o), cat, t.chars().take(300).collect::<String>());
+            }
+            return;
+        }
+        if c.name == "FamilySymbol" && std::env::var("BIMCRAFT_STUDY_BRIEF").is_ok() {
+            if let Some(e) = l.own_fields(r) {
+                println!("FS {} fam {:?} {:?}", r.id, e.int("m_familyId"), e.int("m_famId"));
+            }
+            return;
+        }
+        if c.name == "Family" && std::env::var("BIMCRAFT_STUDY_BRIEF").is_ok() {
+            let (objs, _) = l.graph(r);
+            if let Some(e) = objs.first() {
+                let name = objs.iter().find_map(|o| o.text("m_name").map(|t| t.to_string()));
+                println!("FAM {} inside {:?} name {:?}", r.id, e.int("m_famId"), name);
+            }
+            return;
+        }
+        if c.name == "FamilyInstance" && std::env::var("BIMCRAFT_STUDY_BRIEF").is_ok() {
+            let (objs, _) = l.graph(r);
+            println!("FI {} ({} objs)", r.id, objs.len());
+            for (i, o) in objs.iter().enumerate().take(40) {
+                let name = l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+                let t = o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ");
+                if t.contains("Nums") || i == 0 || name.contains("Info") || name.contains("Param") {
+                    println!("   [{i}] {name}: {}", t.chars().take(900).collect::<String>());
+                }
+            }
+            return;
+        }
+        if c.name.contains("Curve") || c.name.contains("Symbolic") || c.name.contains("Detail") {
+            let (objs, _) = l.graph(r);
+            println!("REC {} {} ({} objs)", r.id, c.name, objs.len());
+            for (i, o) in objs.iter().enumerate().take(12) {
+                let name = l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+                println!("   [{i}] {name}: {:?}", o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ").chars().take(700).collect::<String>());
+            }
+        }
+    })
+    .unwrap();
+    println!("CLASSES {classes:?}");
+}
+
+/// For study (BIMCRAFT_STUDY_PLANS = a folder of family files): the plan lines each one gives.
+#[test]
+fn study_family_plans() {
+    let Ok(folder) = std::env::var("BIMCRAFT_STUDY_PLANS") else { return };
+    let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|x| x == "rfa")).collect();
+    files.sort();
+    for path in files {
+        let s = crate::rvt_family::family_shape(&path).unwrap().shape.unwrap();
+        let pts = || s.plan.iter().flatten();
+        let lo = [0, 1].map(|k| pts().map(|p| p[k]).fold(f32::MAX, f32::min));
+        let hi = [0, 1].map(|k| pts().map(|p| p[k]).fold(f32::MIN, f32::max));
+        let arcs = s.plan.iter().filter(|l| l.len() > 2).count();
+        if std::env::var("BIMCRAFT_STUDY_PLAN_LINES").is_ok() {
+            for l in &s.plan {
+                println!("   {} pts {:?} .. {:?}", l.len(), l[0].map(|v| (v * 100.0).round() / 100.0), l.last().unwrap().map(|v| (v * 100.0).round() / 100.0));
+            }
+        }
+        println!("WALL {:60} block {:?} faces rule {:?}", path.file_name().unwrap().to_string_lossy(), s.host, crate::orig::opening_wall(&crate::rvt_shapes::RvtShape { host: None, ..s.clone() }));
+        println!("PLAN {:60} {:3} lines ({arcs} curved), x {:.2}..{:.2} y {:.2}..{:.2}; 3D x {:.2}..{:.2} y {:.2}..{:.2}", path.file_name().unwrap().to_string_lossy(), s.plan.len(), lo[0], hi[0], lo[1], hi[1], s.lo[0], s.hi[0], s.lo[1], s.hi[1]);
+    }
 }

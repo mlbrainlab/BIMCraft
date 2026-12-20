@@ -272,8 +272,11 @@ Known gaps when opening Revit files:
   unchanged where the sizes do not tell how); doors and windows show it fitted, with frame and
   trim keeping their width while the leaf or glass between them grows or shrinks, and their trim
   moved to the faces of the wall they stand in. For the sample families this matches the shapes
-  a project of the original keeps for their other sizes. In plans, doors and windows keep
-  BIMCraft's own swing and window lines rather than the family's.
+  a project of the original keeps for their other sizes. In plans they show the family's own
+  lines (its swing, frame and trim, or its window symbol), fitted the same way, with the swing
+  kept round; the family's settings for which lines show at which level of detail are not
+  read, and a window's trim, which these families leave to the 3D shape, is not drawn in plans.
+  Doors and windows from an opened project of the original keep BIMCraft's own plan symbols.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.
 

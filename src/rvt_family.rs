@@ -8,7 +8,7 @@
 //! are nothing but hollows. Lengths are in feet.
 
 use crate::rvt::{scan_records, Val};
-use crate::rvt_shapes::{read_shapes, RvtShape};
+use crate::rvt_shapes::{place, read_shapes, then, RvtShape, Trf};
 use std::collections::{HashMap, HashSet};
 
 /// The classes of the forms a family is built of.
@@ -55,6 +55,11 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     // whole family of its own right after it, whose forms belong to that second one
     let mut inner: HashMap<i64, i64> = HashMap::new();
     let mut waiting: Option<i64> = None;
+    // the lines of plan symbols drawn in the families: (family, sketch, points), whether each
+    // sketch lies flat, and where each placed family stands
+    let mut lines: Vec<(i64, i64, Vec<[f64; 3]>)> = vec![];
+    let mut flat_sketches: HashMap<i64, bool> = HashMap::new();
+    let mut placings: HashMap<i64, Trf> = HashMap::new();
     scan_records(path, &mut |l, r| {
         if r.header || r.class == 0 {
             return;
@@ -93,7 +98,47 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
             let (objs, _) = l.graph(r);
             let Some(e) = objs.first() else { return };
             let symbol = e.link("m_pInstanceInfo").and_then(|i| objs.get(i)).and_then(|i| i.int("m_symbolId")).filter(|s| *s > 0).or_else(|| e.int("m_masterSymbolId")).unwrap_or(-1);
+            if let Some(info) = e.link("m_pInstanceInfo").and_then(|i| objs.get(i)) {
+                if let (Some(m), Some(at)) = (info.part_nums("m_Trf", "m_3x3", 9), info.part_nums("m_Trf", "m_or", 3)) {
+                    let mut t: Trf = [0.0; 12];
+                    t[..9].copy_from_slice(m);
+                    t[9..].copy_from_slice(at);
+                    if t.iter().all(|v| v.is_finite() && v.abs() < 1.0e6) {
+                        placings.insert(r.id, t);
+                    }
+                }
+            }
             pieces.insert(r.id, Piece { family: e.int("m_famId").unwrap_or(-1), symbol, ..Default::default() });
+        } else if name == "CurveElem" {
+            // a line drawn for a view (a symbolic line or the edge of a filled area), not one
+            // of a form's outlines
+            let (objs, _) = l.graph(r);
+            let Some(e) = objs.first() else { return };
+            if e.int("m_ownerDBViewId").unwrap_or(-1) != -1 {
+                return;
+            }
+            let (ints, region, member) = (l.number("ParamValueSetInt"), l.number("FilledRegionCurveData"), l.number("SketchMembership"));
+            let symbolic = objs.iter().filter(|o| o.class == ints).any(|o| match o.get("m_paramSet") {
+                Some(Val::Rows(rows)) => rows.iter().any(|row| {
+                    let v = |k: &str| row.iter().find(|(n, _)| n == k).and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None });
+                    v("m_paramId") == Some(SYMBOLIC) && v("m_value") == Some(1)
+                }),
+                _ => false,
+            });
+            if !symbolic && !objs.iter().any(|o| o.class == region) {
+                return;
+            }
+            let Some(sketch) = objs.iter().find(|o| o.class == member).and_then(|o| o.int("m_groupId")) else { return };
+            let Some(curve) = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)) else { return };
+            if let Some(pts) = curve_points(l, curve) {
+                lines.push((e.int("m_famId").unwrap_or(-1), sketch, pts));
+            }
+        } else if name == "VarSketch" {
+            let (objs, _) = l.graph(r);
+            let plane = l.number("Plane");
+            if let Some((x, y)) = objs.iter().find(|o| o.class == plane).and_then(|p| p.nums("m_xVec", 3).zip(p.nums("m_yVec", 3))) {
+                flat_sketches.insert(r.id, (x[0] * y[1] - x[1] * y[0]).abs() > 0.99);
+            }
         } else if name == "FamilyGeomCombination" || FORMS.contains(&name) {
             let (objs, _) = l.graph(r);
             let Some(e) = objs.first() else { return };
@@ -135,8 +180,21 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
         return Ok(FamilyShape { shape: None, pieces: 0, hollows });
     }
     // (a family placed inside shows the shape of its type: that is read along with it)
-    let with_types: HashSet<i64> = wanted.iter().copied().chain(wanted.iter().filter_map(|i| pieces.get(i)).map(|p| p.symbol).filter(|s| *s > 0)).collect();
+    let with_types: HashSet<i64> = wanted.iter().copied().chain(wanted.iter().filter_map(|i| pieces.get(i)).map(|p| p.symbol).filter(|s| *s > 0)).chain(hosts.iter().copied()).collect();
     let mut found = read_shapes(path, with_types)?.found;
+    // the block of wall it was made in, where there is one: the widest of what it is placed on
+    // that runs along x, its faces across y
+    let host = hosts
+        .iter()
+        .filter_map(|h| found.get(h))
+        .map(|f| {
+            let pts = || f.faces.iter().flat_map(|f| f.pts.iter());
+            let span = |k: usize| (pts().map(|p| p[k] as f64).fold(f64::MAX, f64::min), pts().map(|p| p[k] as f64).fold(f64::MIN, f64::max));
+            (span(0), span(1))
+        })
+        .filter(|(x, y)| x.1 - x.0 > 2.0 * (y.1 - y.0) && y.1 > y.0 && y.1 - y.0 < 5.0)
+        .max_by(|a, b| (a.0 .1 - a.0 .0).total_cmp(&(b.0 .1 - b.0 .0)))
+        .map(|(_, y)| [y.0, y.1]);
     found.retain(|id, _| wanted.contains(id));
     let mut ids: Vec<&i64> = found.keys().collect();
     ids.sort();
@@ -165,7 +223,122 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
             hi[k] = hi[k].max(p[k] as f64);
         }
     }
-    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi }), pieces: found.len(), hollows })
+    // its plan symbol: the lines drawn flat in the family itself, and those that the families
+    // placed in it show from above, at the size they are placed at
+    let mut plan: Vec<Vec<[f32; 3]>> = lines.iter().filter(|(f, sketch, _)| *f == main && flat_sketches.get(sketch) == Some(&true)).map(|(_, _, p)| p.iter().map(|q| q.map(|v| v as f32)).collect()).collect();
+    let mut placed: Vec<(i64, Trf)> = pieces.iter().filter(|(id, p)| p.family == main && !p.form && p.symbol > 0 && !hosts.contains(id)).filter_map(|(id, p)| Some((p.symbol, *placings.get(id)?))).collect();
+    placed.sort_by_key(|p| p.0);
+    if !placed.is_empty() {
+        let wanted: HashSet<i64> = placed.iter().map(|p| p.0).collect();
+        let mut seen_from_above: HashMap<i64, (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>)> = HashMap::new();
+        scan_records(path, &mut |l, r| {
+            if !r.header && r.class != 0 && r.class == l.number("GElement") && wanted.contains(&r.id) {
+                seen_from_above.insert(r.id, plan_lines(l, r));
+            }
+        })?;
+        for (symbol, t) in &placed {
+            let Some((down, anywhere)) = seen_from_above.get(symbol) else { continue };
+            let at = |l: &Vec<[f64; 3]>| -> Vec<[f32; 3]> { l.iter().map(|p| place(t, *p).map(|v| v as f32)).collect() };
+            plan.extend(down.iter().map(at));
+            // (lines for every view, where it stands: those at several heights, or upright, are
+            // a drawing of its face, such as the arrows on a window's sashes, not seen in a plan)
+            let anywhere: Vec<Vec<[f32; 3]>> = anywhere.iter().map(at).collect();
+            let zs = || anywhere.iter().flatten().map(|p| p[2]);
+            if zs().fold(f32::MIN, f32::max) - zs().fold(f32::MAX, f32::min) < 1e-3 {
+                plan.extend(anywhere);
+            }
+        }
+    }
+    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, host }), pieces: found.len(), hollows })
+}
+
+/// The whole-number value (set to 1) a line drawn for views has, and a form's outline has not.
+/// Found by looking at the sample door and window families.
+const SYMBOLIC: i64 = -1006206;
+
+/// A line or arc's points, in feet: an arc in steps of at most an eighth of a right angle.
+fn curve_points(l: &crate::rvt::Layout, c: &crate::rvt::Obj) -> Option<Vec<[f64; 3]>> {
+    let ok = |p: &[f64; 3]| p.iter().all(|v| v.is_finite() && v.abs() < 1.0e5);
+    let pts: Vec<[f64; 3]> = if c.class == l.number("GLine") {
+        let (t, o, d) = (c.nums("m_endParams", 2)?, c.nums("m_origin", 3)?, c.nums("m_dirVec", 3)?);
+        t.iter().map(|t| [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t]).collect()
+    } else if c.class == l.number("GArc") {
+        let (t, o, x, y, r) = (c.nums("m_endParams", 2)?, c.nums("m_center", 3)?, c.nums("m_xVec", 3)?, c.nums("m_yVec", 3)?, c.num("m_radius")?);
+        let steps = (((t[1] - t[0]).abs() / (std::f64::consts::PI / 16.0)).ceil() as usize).clamp(2, 64);
+        (0..=steps)
+            .map(|i| {
+                let a = t[0] + (t[1] - t[0]) * i as f64 / steps as f64;
+                let (s, c) = a.sin_cos();
+                [o[0] + r * (c * x[0] + s * y[0]), o[1] + r * (c * x[1] + s * y[1]), o[2] + r * (c * x[2] + s * y[2])]
+            })
+            .collect()
+    } else {
+        return None;
+    };
+    (pts.len() >= 2 && pts.iter().all(ok)).then_some(pts)
+}
+
+/// The lines a placed family's type shows in a plan, as its record of what to draw keeps them:
+/// those kept for looking straight down at it (the record keeps a second set for looking up,
+/// and others for the sides and for 3D); and apart, those kept for every view. Found by looking at the sample door and window
+/// families: their swing and plan symbol stand under that condition, at the size placed.
+fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record) -> (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) {
+    let (objs, whole) = l.graph(r);
+    if !whole {
+        return (vec![], vec![]);
+    }
+    let (dir, ginstance) = (l.number("GConditionDir"), l.number("GInstance"));
+    let (mut out, mut anywhere): (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) = (vec![], vec![]);
+    // (what to look at, where it is placed, whether it stands under the looking-down condition)
+    let mut stack: Vec<(usize, Option<Trf>, bool)> = vec![(0, None, false)];
+    let mut seen: HashSet<usize> = HashSet::new();
+    while let Some((k, trf, down)) = stack.pop() {
+        let Some(o) = objs.get(k) else { continue };
+        if !seen.insert(k) {
+            continue;
+        }
+        let mut down = down;
+        let mut other = false;
+        for cond in o.links.iter().filter(|(n, _)| n == "m_oConditions").filter_map(|(_, t)| objs.get(*t)) {
+            let looking_down = cond.class == dir && cond.int("m_comp") == Some(6) && cond.nums("m_dir", 3).is_some_and(|d| d[2].abs() > 0.99);
+            if looking_down {
+                down = true;
+            } else {
+                other = true;
+            }
+        }
+        if other {
+            continue;
+        }
+        if let Some(pts) = curve_points(l, o) {
+            // (a line under no condition shows in every view: in a plan, unless it stands
+            // upright and so is seen end on)
+            let pts: Vec<[f64; 3]> = pts.into_iter().map(|p| trf.as_ref().map_or(p, |t| place(t, p))).collect();
+            let along = pts.windows(2).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum::<f64>();
+            if down {
+                out.push(pts);
+            } else if along > 1e-3 {
+                anywhere.push(pts);
+            }
+            continue;
+        }
+        if o.class == ginstance {
+            // (a family placed inside it, kept in the record itself)
+            let Some(info) = o.link("m_instanceInfo").and_then(|i| objs.get(i)) else { continue };
+            let (Some(m), Some(at), Some(inner)) = (info.part_nums("m_Trf", "m_3x3", 9), info.part_nums("m_Trf", "m_or", 3), o.link("m_oEmbeddedSymbolGRep")) else { continue };
+            let mut t: Trf = [0.0; 12];
+            t[..9].copy_from_slice(m);
+            t[9..].copy_from_slice(at);
+            stack.push((inner, Some(trf.as_ref().map_or(t, |outer| then(outer, &t))), down));
+            continue;
+        }
+        for (n, t) in &o.links {
+            if n != "m_oConditions" {
+                stack.push((*t, trf, down));
+            }
+        }
+    }
+    (out, anywhere)
 }
 
 #[cfg(test)]
@@ -283,7 +456,7 @@ mod tests {
         use crate::model::*;
         let ft = |mm: f64| mm / 304.8;
         let flat = |z: f64| crate::rvt_shapes::ShapeFace { pts: [[-300.0, 0.0], [300.0, 0.0], [300.0, 1200.0], [-300.0, 1200.0]].iter().map(|p| [ft(p[0]) as f32, ft(p[1]) as f32, ft(z) as f32]).collect(), ..Default::default() };
-        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)] };
+        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)], plan: vec![], host: None };
         let ty = |name: &str, sizes: &[(&str, &str)]| (name.to_string(), sizes.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>());
         let fam = crate::rvt::RvtFamily {
             name: "Desk".into(),

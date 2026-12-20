@@ -1289,7 +1289,7 @@ pub fn opening_fit(fam: &RvtFamily, s: &crate::rvt_shapes::RvtShape, kind: Kind,
 /// rails) moves with them and keeps its width, what lies between stretches. The result's
 /// opening starts at height 0. (Own rule: the family's own rules are not read.)
 /// Also where the faces of the wall the family was made in stand (`opening_wall`).
-pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0: f64, z0: f64, w: f64, h: f64) -> (Vec<ShapeFace>, Option<[f32; 2]>) {
+pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0: f64, z0: f64, w: f64, h: f64) -> (Vec<ShapeFace>, Option<[f32; 2]>, Vec<crate::model::PlanMark>) {
     let bx = 0.4f64.min(0.3 * w0 * 0.5);
     let inner = (w0 * 0.5 - bx).max(1e-6);
     let kx = (w * 0.5 - bx).max(0.01) / inner;
@@ -1313,14 +1313,34 @@ pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0:
     };
     let at = |p: &[f32; 3]| [mx(p[0] as f64) as f32, p[1], mz(p[2] as f64) as f32];
     let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.iter().map(at).collect(), lines: f.lines.as_ref().map(|l| l.iter().map(|[a, b]| [at(a), at(b)]).collect()), glass: f.glass, paint: None, soft: vec![] }).collect();
-    (faces, opening_wall(s))
+    let wall = opening_wall(s);
+    // its plan symbol, fitted the same way; what a door shows beyond the faces of its wall (the
+    // leaf standing open and the arc it sweeps) grows with its width as one piece, about the
+    // middle of the opening on that face, so that the arc stays round and meets the far side
+    let faces_at = wall.map(|f| [f[0] as f64, f[1] as f64]).unwrap_or([s.lo[1], s.hi[1]]);
+    let grow = w / w0.max(1e-6);
+    let flat = |p: &[f32; 3]| -> [f64; 2] {
+        let (x, y) = (p[0] as f64, p[1] as f64);
+        let face = if y > faces_at[1] { Some(faces_at[1]) } else if y < faces_at[0] { Some(faces_at[0]) } else { None };
+        match face {
+            Some(f) if kind == Kind::Door => [x * grow, f + (y - f) * grow],
+            _ => [mx(x), y],
+        }
+    };
+    let plan = s.plan.iter().map(|l| crate::model::PlanMark { pts: l.iter().map(flat).collect(), closed: false, pen: 1, dash: false, fill: None }).collect();
+    (faces, wall, plan)
 }
 
 /// Where the faces of the wall a door or window family was made in stand, across the wall:
-/// its trim lies on them. On each side of the middle, the face of the trim's back is the flat
+/// its trim lies on them. They are those of the block of wall it was made in, where the family
+/// file keeps one; otherwise, on each side of the middle, the face of the trim's back is the flat
 /// face nearest the middle of those about as wide as the widest there. None where a side has
 /// no such face. (Own rule, from the sample families.)
 pub fn opening_wall(s: &crate::rvt_shapes::RvtShape) -> Option<[f32; 2]> {
+    // (the block of wall it was made in, where the file keeps it)
+    if let Some([lo, hi]) = s.host.filter(|h| h[0] < -0.01 && h[1] > 0.01) {
+        return Some([lo as f32, hi as f32]);
+    }
     // flat faces across the wall: their depth and their width along it
     let flat: Vec<(f64, f64)> = s
         .faces
@@ -1402,7 +1422,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
             // the shape fitted to this size: frame and trim keep their own width, the leaf or
             // the glass between them grows or shrinks; its opening starts at the frame's zero
             let z0 = fit.map(|f| f.2).unwrap_or(if kind == Kind::Window { s.lo[2] + ((s.hi[2] - s.lo[2]) - h).max(0.0) * 0.5 } else { 0.0 });
-            let (faces, wall) = match fit {
+            let (faces, wall, plan) = match fit {
                 Some((w0, h0, _)) => reshape_opening(s, kind, w0, h0, z0, w, h),
                 None => reshape_opening(s, kind, 1.0, 1.0, z0, 1.0, 1.0),
             };
@@ -1413,7 +1433,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
                 (&fam.name, type_name).hash(&mut hs);
                 (1u64 << 62) | (hs.finish() >> 3)
             };
-            std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan: vec![], both: false, faces });
+            std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan, both: false, faces });
             d.type_shapes.insert(type_key(kind, &name), ShapeUse { def: own, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: false, wall });
             // (the hole in the wall is the rough opening the family states, where it does)
             let (rw, rh) = (get(&["Rough Width"]).filter(|r| *r >= w).unwrap_or(w), get(&["Rough Height"]).filter(|r| *r >= h).unwrap_or(h));

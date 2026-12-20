@@ -1500,7 +1500,10 @@ impl App {
                             });
                         }
                         Some(s) if matches!(kind, Kind::Door | Kind::Window) => {
-                            lines.push(format!("Its shape came in too: {} faces from {} pieces. Doors and windows placed with these types show it in 3D, elevations and sections; plans keep BIMCraft's own door swing and window lines.", s.faces.len(), made.pieces));
+                            lines.push(match s.plan.len() {
+                                0 => format!("Its shape came in too: {} faces from {} pieces. Doors and windows placed with these types show it in 3D, elevations and sections; the file keeps no plan symbol, so plans show BIMCraft's own door swing and window lines.", s.faces.len(), made.pieces),
+                                n => format!("Its shape came in too: {} faces from {} pieces, and its plan symbol: {n} lines, swing and all. Doors and windows placed with these types show the shape in 3D, elevations and sections and the family's own lines in plans.", s.faces.len(), made.pieces),
+                            });
                             lines.push(match crate::orig::opening_fit(fam, s, kind, self.doc.units) {
                                 Some((w, h, _)) => format!("A family file keeps the shape of one size only, here {} x {}. The other sizes show it fitted to their own width and height: the frame and trim keep their width, the leaf or glass between them grows or shrinks (BIMCraft's own rule; the family's own rules are not read). In a wall of another thickness the trim moves to that wall's faces.", fmt_len(w, self.doc.units), fmt_len(h, self.doc.units)),
                                 None => "The sizes it lists do not match its shape, so every type shows the shape as it was saved.".to_string(),
