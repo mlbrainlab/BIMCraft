@@ -208,15 +208,15 @@ jobs:
           - **Windows (64-bit):** unpack `BIMCraft-VERSION_NUMBER-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
           - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-VERSION_NUMBER-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. MAC_SIGNING_NOTE
           - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** unpack `BIMCraft-VERSION_NUMBER-Linux-x86_64.tar.gz`, then start `bimcraft`.
-          - **macOS and Linux, to install or update in one step:** `sh install.sh` from the project (see the README).
+          - **macOS and Linux, to install or update with one line in the Terminal:** see "Install or update" in the README (`setup.sh`).
 
           New in this version:
 
           - Project Browser as in the original: a click picks a view, sheet, legend or schedule and the Properties pane shows its properties while the open view stays; a double click opens it. Branches open and close with their small box or a double click. The top of the views, schedules or sheets shows the browser's own properties (Folders and Filter).
           - The type selector at the top of Properties shortens long names instead of pushing the pane off its edge.
-          - `install.sh` installs BIMCraft on macOS and Linux from the newest release, and updates it when run again (see the README).
+          - `setup.sh` installs BIMCraft on macOS and Linux from the newest release, and updates it when run again (see the README).
           - On a Mac the app is signed and checked by Apple, so it opens without a warning.
-          - On Linux the window shows BIMCraft's icon in the dock and the app switcher once BIMCraft has its menu entry (install.sh makes it).
+          - On Linux the window shows BIMCraft's icon in the dock and the app switcher once BIMCraft has its menu entry (setup.sh makes it).
           - Each release file carries its version in its name, and `bimcraft --version` says which version is installed.
           - The programs no longer keep the names of the computer accounts they were built on.
 

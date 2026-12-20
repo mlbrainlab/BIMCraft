@@ -10,6 +10,51 @@ included.
 It can also open Autodesk Revit projects, templates and families (`.rvt`, `.rte`, `.rfa`)
 without Revit, with the limits listed below.
 
+## Install or update
+
+**macOS and Linux**: one line in the Terminal installs BIMCraft, and the same line updates it
+later. Nothing has to be downloaded first.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh
+```
+
+While the project is private, GitHub answers that line only for someone signed in. With the
+GitHub command line tool signed in (`gh auth login`), use this line instead:
+
+```sh
+gh api -H "Accept: application/vnd.github.raw" repos/mlbrainlab/BIMCraft/contents/setup.sh | sh
+```
+
+**Windows**: download `BIMCraft-<version>-Windows.zip` from **Releases**, unpack it and start
+`bimcraft.exe`.
+
+<details>
+<summary>More choices, and where BIMCraft goes</summary>
+
+Put the choice after `sh -s --`, as in `... | sh -s -- --check`. With a copy of the script,
+`sh setup.sh --check` does the same.
+
+| Choice | What it does |
+|---|---|
+| *(none)* | install, or update to the newest release |
+| `--check` | say which version is installed, and which is newest |
+| `--version 0.10.0` | install that release instead (also to go back to it) |
+| `--from BIMCraft-0.10.0-macOS.dmg` | install from a release file already downloaded |
+| `--uninstall` | take BIMCraft away (saved projects stay) |
+
+- **macOS:** BIMCraft goes into Applications (into your own Applications folder when the main
+  one cannot be written). Start it from Launchpad or Applications.
+- **Linux** (64-bit Intel and AMD, Ubuntu 22.04 or newer): it goes into
+  `~/.local/share/bimcraft`, with `bimcraft` to type in `~/.local/bin` and an entry with its
+  icon in the applications menu.
+- Close BIMCraft before an update: the script stops if it is open.
+- While the project is private, the download also needs the sign-in: the GitHub command line
+  tool signed in, or an access token that may read the project in `GITHUB_TOKEN`. With
+  `--from` no sign-in is needed.
+
+</details>
+
 ![A floor plan in BIMCraft](shots/main.png)
 
 ![The same house in 3D](shots/3d.png)
@@ -264,31 +309,6 @@ follows the original as well:
   or by name (the three small buttons at its bottom left).
 - On Linux the window has rounded corners, as on macOS and Windows 11.
 
-## Install or update (macOS and Linux)
-
-`install.sh` puts the newest release in place the first time, and updates it each time it is
-run again. It downloads the file for your computer from the project's **Releases**, so nothing
-has to be built.
-
-```sh
-sh install.sh                    # install, or update to the newest release
-sh install.sh --check            # which version is installed, and which is newest
-sh install.sh --version 0.9.0    # that release instead (also to go back to it)
-sh install.sh --from BIMCraft-0.9.0-macOS.dmg   # from a release file already downloaded
-sh install.sh --uninstall        # take BIMCraft away (saved projects stay)
-```
-
-- **macOS:** BIMCraft goes into Applications (into your own Applications folder when the main
-  one cannot be written). Start it from Launchpad or Applications.
-- **Linux** (64-bit Intel and AMD, Ubuntu 22.04 or newer): it goes into
-  `~/.local/share/bimcraft`, with `bimcraft` to type in `~/.local/bin` and an entry in the
-  applications menu.
-- Close BIMCraft before an update: the script stops if it is open.
-- While the project is private, the download needs your GitHub sign-in: either the GitHub
-  command line tool signed in (`gh auth login`), or an access token that may read the project,
-  as in `GITHUB_TOKEN=... sh install.sh`. With `--from` no sign-in is needed.
-- On Windows, unpack the zip from **Releases** instead.
-
 ## Build it
 
 You need [Rust](https://rustup.rs).
@@ -309,10 +329,10 @@ publishes them together under **Releases**, once for each version number in `Car
 - Each release file carries its version in its name, as in `BIMCraft-0.10.0-macOS.dmg` (up to
   0.9.0 the names had no number).
 - The macOS app works on Apple silicon and Intel Macs. It comes as a disk image: open it and
-  drag BIMCraft onto Applications, or use `install.sh`. From 0.8.0 on it is signed by a
+  drag BIMCraft onto Applications, or use `setup.sh` (see Install or update). From 0.8.0 on it is signed by a
   registered developer; a version that Apple has also checked (notarized) opens without a
   warning. 0.8.0 and 0.9.0 were not checked by Apple, so macOS asks the first time: allow it
-  in System Settings, Privacy & Security, Open Anyway. (When `install.sh` downloads it itself,
+  in System Settings, Privacy & Security, Open Anyway. (When `setup.sh` downloads it itself,
   macOS does not ask: only files a browser downloads are marked for that question.) Versions up to 0.7.0 were not signed at all. `build-macos.sh` has Apple check the
   disk image when it is given `NOTARY_PROFILE` (a login saved with `xcrun notarytool
   store-credentials`) or the Apple ID, team and app-specific password.

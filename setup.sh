@@ -1,29 +1,45 @@
 #!/bin/sh
-# Installs BIMCraft from its newest release on GitHub, or updates it when a newer one is out.
-# The same script does both: run it again to update. macOS and Linux (64-bit Intel and AMD).
+# BIMCraft setup: installs BIMCraft from its newest release on GitHub, or updates it when a
+# newer one is out. The same command does both. macOS and Linux (64-bit Intel and AMD).
 #
-#   sh install.sh                  install, or update to the newest release
-#   sh install.sh --version 0.9.0  install that release (also to go back to it)
-#   sh install.sh --from FILE      install from a release file already downloaded
-#                                  (BIMCraft-...-macOS.dmg or BIMCraft-...-Linux-x86_64.tar.gz)
-#   sh install.sh --check          only say which version is installed and which is newest
-#   sh install.sh --uninstall      take BIMCraft away (projects you saved stay where they are)
+# Straight from the terminal, nothing to download first:
+#   curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh
+# with a choice after `sh -s --`, e.g.:
+#   curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh -s -- --check
+# or from a copy of this file:  sh setup.sh [choice]
 #
-# Where it goes:
-#   macOS  /Applications/BIMCraft.app (or ~/Applications when /Applications cannot be written)
-#   Linux  ~/.local/share/bimcraft, started with `bimcraft` (~/.local/bin) or from the
-#          applications menu
-#
-# While the project's releases are private, the download needs your GitHub sign-in: either
-# the GitHub command line tool signed in (`gh auth login`), or an access token that may read
-# the repository in GITHUB_TOKEN, e.g.  GITHUB_TOKEN=... sh install.sh
+# The choices are listed in usage() below (or: sh setup.sh --help).
 set -eu
 
 REPO="mlbrainlab/BIMCraft"
 API="https://api.github.com/repos/$REPO"
 
+# Everything below is one block: the shell reads all of it before running any of it, so a
+# download through `curl | sh` that stops part way runs nothing.
+{
 say() { printf '%s\n' "$*"; }
-fail() { printf 'BIMCraft install: %s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'EOF'
+BIMCraft setup (macOS and Linux)
+
+  (no choice)          install, or update to the newest release
+  --version 0.10.0     install that release (also to go back to it)
+  --from FILE          install from a release file already downloaded
+                       (BIMCraft-<version>-macOS.dmg or BIMCraft-<version>-Linux-x86_64.tar.gz)
+  --check              only say which version is installed and which is newest
+  --uninstall          take BIMCraft away (projects you saved stay where they are)
+
+Where it goes:
+  macOS  /Applications/BIMCraft.app (or ~/Applications when /Applications cannot be written)
+  Linux  ~/.local/share/bimcraft, started with `bimcraft` (~/.local/bin) or from the
+         applications menu
+
+While the project's releases are private, the download needs your GitHub sign-in: the GitHub
+command line tool signed in (`gh auth login`), or an access token that may read the project
+in GITHUB_TOKEN.
+EOF
+}
+fail() { printf 'BIMCraft setup: %s\n' "$*" >&2; exit 1; }
 
 WANT=""
 FROM=""
@@ -34,8 +50,8 @@ while [ $# -gt 0 ]; do
         --from) [ $# -ge 2 ] || fail "--from needs a file"; FROM="$2"; shift 2 ;;
         --check) ACTION="check"; shift ;;
         --uninstall) ACTION="uninstall"; shift ;;
-        -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) fail "unknown choice: $1 (sh install.sh --help lists them)" ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "unknown choice: $1 (--help lists them)" ;;
     esac
 done
 
@@ -104,7 +120,8 @@ fi
 # a GitHub address, read with the sign-in when there is one
 get() {
     if [ -n "$TOKEN" ]; then
-        curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: ${2:-application/vnd.github+json}" "$1"
+        # the sign-in goes to curl through a pipe, so it does not show in the list of running programs
+        printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsSL -H @- -H "Accept: ${2:-application/vnd.github+json}" "$1"
     else
         curl -fsSL -H "Accept: ${2:-application/vnd.github+json}" "$1"
     fi
@@ -119,7 +136,7 @@ if [ -z "$FROM" ]; then
     if [ -n "$WANT" ]; then where="$API/releases/tags/v$WANT"; else where="$API/releases/latest"; fi
     get "$where" > "$TMP/release.json" 2>/dev/null || {
         if [ -z "$TOKEN" ]; then
-            fail "could not read the release on GitHub. The project's releases need your GitHub sign-in: run 'gh auth login' first, or give an access token as GITHUB_TOKEN=... sh install.sh"
+            fail "could not read the release on GitHub. The project's releases need your GitHub sign-in: run 'gh auth login' first, or give an access token as GITHUB_TOKEN=... before the command"
         fi
         fail "could not read ${WANT:+release v$WANT}${WANT:-the newest release} on GitHub (is the number right, and may this sign-in read $REPO?)"
     }
@@ -218,3 +235,4 @@ fi
 if [ -n "$HAVE" ] && [ "$HAVE" != "$NOW" ]; then
     say "(Before, $HAVE was installed.)"
 fi
+}
