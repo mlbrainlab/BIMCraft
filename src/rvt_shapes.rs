@@ -105,6 +105,10 @@ pub struct Shapes {
     pub sizes: Vec<(usize, bool)>,
     /// for study: the kinds of surface not worked out (class number: how many faces, a record that has one)
     pub other_kinds: std::collections::BTreeMap<u16, (usize, i64)>,
+    /// the types (doors and windows) whose plan lines are read with their shape
+    pub plan_of: HashSet<i64>,
+    /// until `finish`: those plan lines, by record
+    plans: HashMap<i64, Vec<Vec<[f32; 3]>>>,
     current: i64,
     classes: Option<Classes>,
 }
@@ -563,6 +567,10 @@ impl Shapes {
             return;
         }
         self.stats.whole += 1;
+        if self.plan_of.contains(&rec.id) {
+            let (down, anywhere) = crate::rvt_family::plan_lines(layout, rec, None);
+            self.plans.insert(rec.id, crate::rvt_family::type_plan(down, anywhere));
+        }
         // the solids that show in a 3D view: not those kept for one viewing direction only
         // (plan symbols, cut shapes), which stand under a condition
         // A record can also show another shape inside itself, moved and turned: either one
@@ -676,7 +684,8 @@ impl Shapes {
                 kept += 1;
                 kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
             });
-            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan: vec![], plan_levels: vec![], host: None };
+            let plan = self.plans.remove(&id).unwrap_or_default();
+            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan_levels: vec![0; plan.len()], plan, host: None };
             for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
                 for a in 0..3 {
                     shape.lo[a] = shape.lo[a].min(p[a] as f64);

@@ -409,11 +409,29 @@ fn curve_points(l: &crate::rvt::Layout, c: &crate::rvt::Obj) -> Option<Vec<[f64;
     (pts.len() >= 2 && pts.iter().all(ok)).then_some(pts)
 }
 
+/// A door or window type's plan, from the lines its record keeps (see `plan_lines`): all
+/// those kept for looking down, and of those kept for every view, the ones lying flat below
+/// the plan's cut, such as a door's leaf, less the outline of the opening it cuts (its jambs,
+/// sill and head), which the wall draws itself. Found by looking at the sample projects.
+pub(crate) fn type_plan(down: Vec<Vec<[f64; 3]>>, anywhere: Vec<Vec<[f64; 3]>>) -> Vec<Vec<[f32; 3]>> {
+    let flat: Vec<Vec<[f64; 3]>> = anywhere.into_iter().filter(|l| l.iter().all(|p| (p[2] - l[0][2]).abs() < 1e-4 && p[2] < PLAN_CUT as f64)).collect();
+    // (the box around those lines: a line along one of its sides is part of the opening's outline)
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in flat.iter().flatten() {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let on_side = |l: &Vec<[f64; 3]>| (0..2).any(|k| [lo[k], hi[k]].iter().any(|v| l.iter().all(|p| (p[k] - v).abs() < 1e-3)));
+    down.into_iter().chain(flat.iter().filter(|l| !on_side(l)).cloned()).map(|l| l.iter().map(|p| p.map(|v| v as f32)).collect()).collect()
+}
+
 /// The lines a placed family's type shows in a plan, as its record of what to draw keeps them:
 /// those kept for looking straight down at it (the record keeps a second set for looking up,
 /// and others for the sides and for 3D); and apart, those kept for every view. Found by looking at the sample door and window
 /// families: their swing and plan symbol stand under that condition, at the size placed.
-fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record, invisible: Option<i64>) -> (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) {
+pub(crate) fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record, invisible: Option<i64>) -> (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) {
     let (objs, whole) = l.graph(r);
     if !whole {
         return (vec![], vec![]);
@@ -432,6 +450,12 @@ fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record, invisible: Option<
         let mut other = false;
         for cond in o.links.iter().filter(|(n, _)| n == "m_oConditions").filter_map(|(_, t)| objs.get(*t)) {
             let looking_down = cond.class == dir && cond.int("m_comp") == Some(6) && cond.nums("m_dir", 3).is_some_and(|d| d[2].abs() > 0.99);
+            // (a condition for every view that looks across a direction lying flat holds for a
+            // plan: in the project samples, the frame and sashes of single windows stand under it)
+            let across_flat = cond.class == dir && cond.int("m_comp") == Some(8) && cond.nums("m_dir", 3).is_some_and(|d| d[2].abs() < 0.01);
+            if across_flat {
+                continue;
+            }
             if looking_down {
                 down = true;
             } else {

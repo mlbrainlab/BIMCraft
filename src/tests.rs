@@ -1241,3 +1241,184 @@ fn study_plan_levels() {
         println!("LEVELS {:60} coarse {:3} medium {:3} fine {:3} {:?}", f.file_name().unwrap().to_string_lossy(), at(0), at(1), at(2), by);
     }
 }
+
+/// For study (BIMCRAFT_STUDY_PROJ_LINES = a project of the original): how many records of each
+/// kind that a family's plan lines are made of the project keeps, and which families own them.
+#[test]
+fn study_project_lines() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_PROJ_LINES") else { return };
+    let mut count: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
+    let mut fams: std::collections::BTreeMap<i64, usize> = Default::default();
+    let _ = crate::rvt::scan_records(std::path::Path::new(&file), &mut |l, r| {
+        if r.header || r.class == 0 {
+            return;
+        }
+        let Some(c) = l.by_index(r.class) else { return };
+        let name = c.name.as_str();
+        if !matches!(name, "CurveElem" | "FilledRegion" | "SymbolicCurve" | "Family" | "FamilySymbol" | "ExtrusionElem" | "SweepElem" | "FamilyDocument" | "SketchPlane" | "Sketch") {
+            return;
+        }
+        let e = l.own_fields(r);
+        let fam = e.as_ref().and_then(|e| e.int("m_famId")).unwrap_or(-1);
+        let n = count.entry(name.to_string()).or_default();
+        n.0 += 1;
+        if fam > 0 {
+            n.1 += 1;
+            if name == "CurveElem" {
+                *fams.entry(fam).or_default() += 1;
+            }
+        }
+    });
+    for (k, (n, f)) in &count {
+        println!("RECORDS {k}: {n}, in a family {f}");
+    }
+    println!("CURVES BY FAMILY: {} families; {:?}", fams.len(), fams.iter().take(20).collect::<Vec<_>>());
+}
+
+/// For study (BIMCRAFT_STUDY_PROJ_PLAN = a project of the original): the lines each door and
+/// window type's own record keeps for looking down at it. Writes them, with the element's
+/// size, as JSON to BIMCRAFT_STUDY_OUT when set.
+#[test]
+fn study_project_plan_lines() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_PROJ_PLAN") else { return };
+    let path = std::path::Path::new(&file);
+    let (f, extras) = crate::orig::read_all(path).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    let mut types: std::collections::BTreeMap<u64, (String, String, f64, f64, Kind)> = Default::default();
+    for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
+        if let Some(u) = &e.shape {
+            types.entry(u.def).or_insert((e.family.clone(), e.ty.clone(), e.w, d.elems.iter().find(|w| Some(w.id) == e.host).map_or(0.0, |w| w.w), e.kind));
+        }
+    }
+    let wanted: std::collections::HashSet<i64> = types.keys().map(|k| *k as i64).collect();
+    let mut found: std::collections::HashMap<i64, (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>)> = Default::default();
+    let _ = crate::rvt::scan_records(path, &mut |l, r| {
+        if !r.header && r.class != 0 && r.class == l.number("GElement") && wanted.contains(&r.id) {
+            found.insert(r.id, crate::rvt_family::plan_lines(l, r, None));
+        }
+    });
+    let mut out = vec![];
+    for (k, (fam, ty, w, wall, kind)) in &types {
+        let (down, any) = found.get(&(*k as i64)).cloned().unwrap_or_default();
+        println!("TYPE {k} {kind:?} {fam} | {ty} | w {w:.3} wall {wall:.3}: down {} anywhere {} found {}", down.len(), any.len(), found.contains_key(&(*k as i64)));
+        out.push(serde_json::json!({"family": fam, "type": ty, "w": w, "wall": wall, "down": down, "any": any}));
+    }
+    if let Ok(o) = std::env::var("BIMCRAFT_STUDY_OUT") {
+        std::fs::write(o, serde_json::to_string(&out).unwrap()).unwrap();
+    }
+}
+
+/// For study (BIMCRAFT_STUDY_CONDS = a project, BIMCRAFT_STUDY_SYMBOL = a type's record): the
+/// conditions the lines in that type's record of what to draw stand under, with how many.
+#[test]
+fn study_symbol_conditions() {
+    let (Ok(file), Ok(sym)) = (std::env::var("BIMCRAFT_STUDY_CONDS"), std::env::var("BIMCRAFT_STUDY_SYMBOL")) else { return };
+    let sym: i64 = sym.parse().unwrap();
+    let _ = crate::rvt::scan_records(std::path::Path::new(&file), &mut |l, r| {
+        if r.header || r.class == 0 || r.id != sym || r.class != l.number("GElement") {
+            return;
+        }
+        let (objs, _) = l.graph(r);
+        let name = |c: u16| l.by_index(c).map(|c| c.name.clone()).unwrap_or_default();
+        // each object's conditions, described
+        let cond = |o: &crate::rvt::Obj| -> String {
+            o.links.iter().filter(|(n, _)| n == "m_oConditions").filter_map(|(_, t)| objs.get(*t)).map(|c| format!("{}{:?}{:?}{:?}", name(c.class), c.int("m_comp"), c.nums("m_dir", 3), c.int("m_detailLevel"))).collect::<Vec<_>>().join("+")
+        };
+        // walk down, carrying the conditions seen on the way
+        let mut tally: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut stack = vec![(0usize, String::new())];
+        let mut seen = std::collections::HashSet::new();
+        while let Some((k, path)) = stack.pop() {
+            let Some(o) = objs.get(k) else { continue };
+            if !seen.insert(k) {
+                continue;
+            }
+            let c = cond(o);
+            let path = if c.is_empty() { path } else { format!("{path} / {c}") };
+            let n = name(o.class);
+            if n == "GLine" || n == "GArc" {
+                *tally.entry(format!("{n} under [{path}]")).or_default() += 1;
+                if std::env::var("BIMCRAFT_STUDY_PTS").is_ok_and(|w| path.contains(&w)) {
+                    let pts = o.nums("m_origin", 3).or(o.nums("m_center", 3)).map(|v| v.iter().map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>());
+                    println!("LINE {n} {pts:?} dir {:?} t {:?} r {:?} [{path}]", o.nums("m_dirVec", 3).map(|v| v.iter().map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>()), o.nums("m_endParams", 2), o.num("m_radius"));
+                }
+            }
+            if !c.is_empty() && std::env::var("BIMCRAFT_STUDY_PTS").is_ok() {
+                for cd in o.links.iter().filter(|(n, _)| n == "m_oConditions").filter_map(|(_, t)| objs.get(*t)) {
+                    if name(cd.class) != "GConditionDir" {
+                        println!("CONDOBJ {} {:?}", name(cd.class), cd.vals);
+                    }
+                }
+            }
+            for (ln, t) in &o.links {
+                if ln != "m_oConditions" {
+                    stack.push((*t, path.clone()));
+                }
+            }
+        }
+        for (k, n) in tally {
+            println!("COND {n:4} {k}");
+        }
+        for o in objs.iter().take(1) {
+            println!("FIELDS {:?}", o.vals.iter().map(|f| f.0.clone()).collect::<Vec<_>>());
+        }
+    });
+}
+
+/// For study (BIMCRAFT_STUDY_PLACED_MARKS = a project, BIMCRAFT_STUDY_OUT = a JSON file): the
+/// plan marks of each door and window where they stand, and the walls of the same level.
+#[test]
+fn study_placed_marks() {
+    let (Ok(file), Ok(out)) = (std::env::var("BIMCRAFT_STUDY_PLACED_MARKS"), std::env::var("BIMCRAFT_STUDY_OUT")) else { return };
+    let (f, extras) = crate::orig::read_all(std::path::Path::new(&file)).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    let level = d.elems.iter().filter(|e| e.kind == Kind::Door).map(|e| e.level).next().unwrap();
+    let mut items = vec![];
+    let (mut own, mut kept) = (0, 0);
+    for e in d.elems.iter().filter(|e| e.level == level && matches!(e.kind, Kind::Door | Kind::Window)) {
+        let marks = d.plan_marks(e).map(|m| m.0).unwrap_or_default();
+        if marks.is_empty() { own += 1 } else { kept += 1 }
+        items.push(serde_json::json!({"kind": format!("{:?}", e.kind), "fam": e.family, "marks": marks.iter().map(|k| k.pts.clone()).collect::<Vec<_>>()}));
+    }
+    let walls: Vec<_> = d.elems.iter().filter(|e| e.level == level && e.kind == Kind::Wall && e.pts.len() >= 2).map(|e| serde_json::json!({"a": [e.pts[0].x, e.pts[0].y], "b": [e.pts[1].x, e.pts[1].y], "w": e.w})).collect();
+    println!("MARKS from the file {kept}, BIMCraft's own {own}");
+    std::fs::write(out, serde_json::to_string(&serde_json::json!({"items": items, "walls": walls})).unwrap()).unwrap();
+}
+
+/// Doors and windows of a project of the original draw the plan lines the project keeps for
+/// their types: a swing that reaches out of the wall for a door, lines within the wall for a
+/// window; a type that keeps none (the sample sliding doors) keeps BIMCraft's own symbol.
+#[test]
+fn project_doors_and_windows_show_their_kept_plan_lines() {
+    let file = std::path::Path::new("handoff/samples/Pacific Continental Residence Sample.rvt");
+    if !file.exists() {
+        return;
+    }
+    let (f, extras) = crate::orig::read_all(file).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    let (mut doors, mut windows, mut sliding) = (0, 0, 0);
+    for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
+        let marks = d.plan_marks(e).map(|m| m.0).unwrap_or_default();
+        if e.family.contains("Sliding") {
+            assert!(marks.is_empty(), "{}", e.family);
+            sliding += 1;
+            continue;
+        }
+        if marks.is_empty() {
+            continue;
+        }
+        // (how far each line reaches from the middle of the wall)
+        let wall = d.elems.iter().find(|w| Some(w.id) == e.host).map_or(1.0, |w| w.w);
+        let (c, dir, _, _) = d.hosted_frame(e).unwrap();
+        let off = |p: &[f64; 2]| (p2(p[0], p[1]) - c).dot(dir.perp()).abs();
+        let reach = marks.iter().flat_map(|k| k.pts.iter()).map(off).fold(0.0, f64::max);
+        if e.kind == Kind::Door {
+            assert!(reach > wall * 0.5 + 1.0, "{} {reach}", e.family);
+            doors += 1;
+        } else {
+            assert!(reach < wall * 0.5 + 0.05 && marks.len() >= 10, "{} {reach} {}", e.family, marks.len());
+            windows += 1;
+        }
+    }
+    assert!(doors >= 20 && windows >= 20 && sliding >= 2, "{doors} {windows} {sliding}");
+}

@@ -102,10 +102,13 @@ pub fn read_all(path: &std::path::Path) -> Result<(RvtFile, Extras), String> {
     let styles = parts.styles.clone();
     let style_mats = parts.style_mats.clone();
     let placed_ids: std::collections::HashSet<i64> = parts.instance_ids.iter().cloned().collect();
+    // (doors and windows: their types' plan lines too)
+    let plan_of: std::collections::HashSet<i64> = parts.instances.iter().map(|i| i.symbol_id).filter(|s| matches!(parts.category_of(*s), -2000023 | -2000014)).collect();
     let own = path.to_path_buf();
     let read_shapes = move || {
         let mut s = crate::rvt_shapes::Shapes::new(wanted);
         s.own_only = placed_ids;
+        s.plan_of = plan_of;
         s.styles = styles;
         s.style_mats = style_mats;
         let _ = crate::rvt::scan_records(&own, &mut |l, r| s.take(l, r));
@@ -2560,7 +2563,8 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
         return false;
     }
     defs.entry(key as u64).or_insert_with(|| ShapeDef {
-        plan: vec![],
+        // (a door or window type's plan lines, where its record keeps them)
+        plan: shape.plan.iter().zip(shape.plan_levels.iter().chain(std::iter::repeat(&0))).filter(|(l, _)| l.len() >= 2).map(|(l, lv)| crate::model::PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: *lv }).collect(),
         both: false,
         faces: shape
             .faces
