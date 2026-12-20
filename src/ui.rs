@@ -159,14 +159,14 @@ pub fn heavy() -> egui::FontFamily {
     egui::FontFamily::Name("Inter SemiBold".into())
 }
 /// The computer's own letters for everything in the window, as other programs there have them
-/// (Windows: Segoe UI; Linux: the desktop's interface font; macOS: Inter, see below), with Inter
+/// (Windows: Segoe UI; macOS: San Francisco; Linux: the desktop's interface font), with Inter
 /// for what they lack, and the fonts that were there before for the signs neither has.
 /// (Inter's licence: assets/fonts/Inter-LICENSE.txt.)
 fn fonts() -> egui::FontDefinitions {
     let mut f = egui::FontDefinitions::default();
     // a little smaller than the sizes asked for, as the original's 12-pixel letters
     let tweak = || egui::FontTweak { scale: SCALE, ..Default::default() };
-    let data = |b: Vec<u8>| std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_owned(b) });
+    let data = |(b, at): (Vec<u8>, Vec<(&str, f32)>)| std::sync::Arc::new(egui::FontData { tweak: egui::FontTweak { coords: egui::epaint::text::VariationCoords::new(at), ..tweak() }, ..egui::FontData::from_owned(b) });
     f.font_data.insert("Inter".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")) }));
     f.font_data.insert("Inter SemiBold".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")) }));
     let (regular, bold) = system_letters();
@@ -195,34 +195,37 @@ pub fn letters_name() -> &'static str {
 }
 static LETTERS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// A font file, with the weight (and size setting) to draw it at where one file holds many.
+type Letters = Option<(Vec<u8>, Vec<(&'static str, f32)>)>;
+
 /// The computer's interface letters, normal and heavier, where they can be read (each checked
-/// to be a font the window library can draw).
-fn system_letters() -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+/// to be a font file).
+fn system_letters() -> (Letters, Letters) {
     if std::env::var_os("BIMCRAFT_INTER").is_some() {
         return (None, None);
     }
     let read = |p: &std::path::Path| std::fs::read(p).ok().filter(|b| ab_glyph::FontRef::try_from_slice(b).is_ok());
-    let (name, regular, bold): (&str, Option<std::path::PathBuf>, Option<std::path::PathBuf>) = if cfg!(target_os = "windows") {
+    if cfg!(target_os = "windows") {
         let fonts = std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into())).join("Fonts");
-        ("Segoe UI", Some(fonts.join("segoeui.ttf")), Some(fonts.join("seguisb.ttf")))
+        let regular = read(&fonts.join("segoeui.ttf"));
+        if regular.is_some() {
+            let _ = LETTERS.set("Segoe UI".into());
+        }
+        (regular.map(|b| (b, vec![])), read(&fonts.join("seguisb.ttf")).map(|b| (b, vec![])))
     } else if cfg!(target_os = "macos") {
-        // San Francisco comes as one font of all sizes and weights, and the window library
-        // draws only the one it starts at: the size for headlines, too tight for small words.
-        // Inter is drawn after it and looks much the same.
-        return (None, None);
+        // San Francisco comes as one file of all sizes and weights: its small-text size, normal
+        // and semibold, as the system draws menus and buttons
+        let Some(b) = read(std::path::Path::new("/System/Library/Fonts/SFNS.ttf")) else { return (None, None) };
+        let _ = LETTERS.set("San Francisco".into());
+        (Some((b.clone(), vec![("opsz", 13.0), ("wght", 400.0)])), Some((b, vec![("opsz", 13.0), ("wght", 590.0)])))
     } else {
-        return linux_letters(&read);
-    };
-    let regular = regular.as_deref().and_then(read);
-    if regular.is_some() {
-        let _ = LETTERS.set(name.to_string());
+        linux_letters(&read)
     }
-    (regular, bold.as_deref().and_then(read))
 }
 
 /// Linux: the desktop's interface font, by its name in the desktop's settings; the files are
 /// found by the system's font list. Inter (as BIMCraft brings it) when that is the font.
-fn linux_letters(read: &dyn Fn(&std::path::Path) -> Option<Vec<u8>>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+fn linux_letters(read: &dyn Fn(&std::path::Path) -> Option<Vec<u8>>) -> (Letters, Letters) {
     let run = |cmd: &str, args: &[&str]| std::process::Command::new(cmd).args(args).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     // ('Ubuntu Sans 11': the name, then the size)
     let Some(setting) = run("gsettings", &["get", "org.gnome.desktop.interface", "font-name"]) else { return (None, None) };
@@ -239,9 +242,12 @@ fn linux_letters(read: &dyn Fn(&std::path::Path) -> Option<Vec<u8>>) -> (Option<
     let Some(regular_file) = find("regular") else { return (None, None) };
     let Some(regular) = read(&regular_file) else { return (None, None) };
     let _ = LETTERS.set(family.to_string());
-    // (a font of all weights in one file draws only its normal one here: headings keep Inter's)
-    let bold = find("semibold").filter(|f| *f != regular_file).and_then(|f| read(&f));
-    (Some(regular), bold)
+    // (a font of all weights in one file is drawn at its semibold weight for headings)
+    let bold = match find("semibold") {
+        Some(f) if f != regular_file => read(&f).map(|b| (b, vec![])),
+        _ => Some((regular.clone(), vec![("wght", 600.0)])),
+    };
+    (Some((regular, vec![("wght", 400.0)])), bold)
 }
 
 pub fn apply_theme(ctx: &egui::Context) {
