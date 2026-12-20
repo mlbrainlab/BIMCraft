@@ -30,6 +30,10 @@ if ! xcode-select -p >/dev/null 2>&1; then
     exit 1
 fi
 
+# the program keeps the folders it was built from for its error messages: show the home
+# folder (and so the account's name) as ~ there
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=~"
+
 if [ "$UNIVERSAL" = yes ]; then
     # one program for both kinds of Mac (Apple silicon and Intel)
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
