@@ -316,7 +316,8 @@ from, and which are estimates.
 
 The letters in the window are [Instrument Sans](assets/fonts/InstrumentSans-OFL.txt), by The
 Instrument Sans Project Authors, with [Inter](assets/fonts/Inter-LICENSE.txt), by The Inter Project
-Authors, for the few signs it lacks; both under the SIL Open Font License.
+Authors, for the few signs it lacks; both under the SIL Open Font License. Exported drawings
+carry one font made of the two (`make-letters.py` makes it), under the same license.
 
 BIMCraft is built with libraries of others, each under its own licence: egui and eframe (MIT
 or Apache-2.0) for the window, Boa (MIT or Unlicense) for JavaScript, oxc (MIT) for

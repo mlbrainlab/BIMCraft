@@ -9,7 +9,7 @@ use ab_glyph::{Font, FontRef, OutlineCurve};
 use image::{Rgb, RgbImage};
 use std::collections::HashMap;
 
-const LETTERS: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const LETTERS: &[u8] = crate::files_out::LETTERS;
 /// Rows each row of the picture is looked at in, for smooth edges.
 const FINE: usize = 4;
 

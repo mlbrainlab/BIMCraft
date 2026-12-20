@@ -10,7 +10,7 @@ use ab_glyph::{Font, FontRef};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 
-const LETTERS: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+const LETTERS: &[u8] = crate::files_out::LETTERS;
 /// Page units (1/96 inch) in a foot of paper.
 const PX: f64 = 1152.0;
 /// Empty border around a drawing that is not a sheet (10 mm).

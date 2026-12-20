@@ -14,14 +14,52 @@ const BORDER: f64 = 10.0 / 304.8;
 
 // ---------- PDF ----------
 
-/// How wide the letters of the standard Helvetica are, in thousandths of the letter size,
-/// from the space to the tilde.
-const WIDE: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722,
-    667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-];
+/// The letters of exported drawings: Instrument Sans at its normal weight, with the signs it
+/// lacks taken from Inter (made by make-letters.py). PDFs carry them inside.
+pub const LETTERS: &[u8] = include_bytes!("../assets/fonts/InstrumentSans-Export.ttf");
 
-/// A letter in the code the standard fonts use; a question mark for one they do not have.
+/// The letter a byte stands for in the code PDF text uses here (WinAnsi), as `letter` writes it.
+fn from_letter(b: u8) -> char {
+    const HIGH: [char; 32] = ['€', ' ', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', ' ', 'Ž', ' ', ' ', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', ' ', 'ž', 'Ÿ'];
+    if (0x80..0xa0).contains(&b) { HIGH[(b - 0x80) as usize] } else { b as char }
+}
+
+/// The font objects of a PDF: the font, what it is like, and the font file itself.
+fn put_letters(f: &mut Pdf, font: usize) -> [f64; 224] {
+    use ab_glyph::Font;
+    let (about, file) = (f.new_number(), f.new_number());
+    let mut wide = [500.0; 224];
+    let Ok(g) = ab_glyph::FontRef::try_from_slice(LETTERS) else { return wide };
+    let em = g.units_per_em().unwrap_or(1000.0) as f64;
+    for (i, w) in wide.iter_mut().enumerate() {
+        *w = g.h_advance_unscaled(g.glyph_id(from_letter(i as u8 + 32))) as f64 * 1000.0 / em;
+    }
+    let k = |v: f32| (v as f64 * 1000.0 / em).round();
+    let cap = g.outline(g.glyph_id('H')).map_or(700.0, |o| k(o.bounds.max.y));
+    // the outer box of all the letters, from the font's own heading
+    let bbox = table(LETTERS, b"head").filter(|h| h.len() >= 44).map(|h| [36, 38, 40, 42].map(|o| k(i16::from_be_bytes([h[o], h[o + 1]]) as f32))).unwrap_or([-500.0, -300.0, 1500.0, 1000.0]);
+    let widths: Vec<String> = wide.iter().map(|w| format!("{}", w.round())).collect();
+    f.put(font, format!("<< /Type /Font /Subtype /TrueType /BaseFont /InstrumentSans-Regular /FirstChar 32 /LastChar 255 /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor {about} 0 R >>", widths.join(" ")).as_bytes());
+    f.put(
+        about,
+        format!("<< /Type /FontDescriptor /FontName /InstrumentSans-Regular /Flags 32 /FontBBox [{} {} {} {}] /ItalicAngle 0 /Ascent {} /Descent {} /CapHeight {cap} /StemV 80 /FontFile2 {file} 0 R >>", bbox[0], bbox[1], bbox[2], bbox[3], k(g.ascent_unscaled()), k(g.descent_unscaled())).as_bytes(),
+    );
+    f.put_packed(file, &format!("/Length1 {}", LETTERS.len()), LETTERS);
+    wide
+}
+
+/// A table of a font file, by its name.
+fn table<'a>(font: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
+    let n = u16::from_be_bytes([*font.get(4)?, *font.get(5)?]) as usize;
+    (0..n).find_map(|i| {
+        let r = font.get(12 + i * 16..28 + i * 16)?;
+        let at = u32::from_be_bytes([r[8], r[9], r[10], r[11]]) as usize;
+        let len = u32::from_be_bytes([r[12], r[13], r[14], r[15]]) as usize;
+        (&r[..4] == tag).then(|| font.get(at..at + len)).flatten()
+    })
+}
+
+/// A letter in the code PDF text uses here (WinAnsi); a question mark for one it does not have.
 fn letter(c: char) -> u8 {
     match c {
         ' '..='~' | '\u{a0}'..='\u{ff}' => c as u32 as u8,
@@ -71,7 +109,7 @@ impl Pdf {
 pub fn pdf(doc: &Doc, views: &[View], hides: &HashMap<Id, Hide>) -> Vec<u8> {
     let mut f = Pdf { out: b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n".to_vec(), at: vec![] };
     let (catalog, tree, font) = (f.new_number(), f.new_number(), f.new_number());
-    f.put(font, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    let widths = put_letters(&mut f, font);
     let mut pages = vec![];
     let mut pictures: HashMap<Id, Option<usize>> = HashMap::new();
     for v in views {
@@ -151,7 +189,7 @@ pub fn pdf(doc: &Doc, views: &[View], hides: &HashMap<Id, Hide>) -> Vec<u8> {
                 Shape::Text { p: q, s: text, h, center, rot, align } => {
                     let size = h * k;
                     let lines: Vec<Vec<u8>> = text.split('\n').map(|l| l.chars().map(letter).collect()).collect();
-                    let wide = |l: &[u8]| l.iter().map(|b| WIDE.get((*b as usize).wrapping_sub(32)).copied().unwrap_or(556) as f64).sum::<f64>() * size / 1000.0;
+                    let wide = |l: &[u8]| l.iter().map(|b| widths.get((*b as usize).wrapping_sub(32)).copied().unwrap_or(500.0)).sum::<f64>() * size / 1000.0;
                     let block = lines.iter().map(|l| wide(l)).fold(0.0, f64::max);
                     let (x, y) = at(*q);
                     let (sn, cs) = rot.sin_cos();
@@ -637,6 +675,12 @@ mod tests {
         }
         // an A1 sheet is 841 by 594 mm
         assert!(text.contains("/MediaBox [0 0 2383.94 1683.78]"), "{:?}", text.match_indices("/MediaBox").map(|m| &text[m.0..m.0 + 40]).collect::<Vec<_>>());
+        // the letters go inside, with the widths of their own letters: the ² of m² among them
+        assert!(text.contains("/Subtype /TrueType /BaseFont /InstrumentSans-Regular") && text.contains("/FontFile2"));
+        let mut g = Pdf { out: vec![], at: vec![] };
+        let n = g.new_number();
+        let wide = put_letters(&mut g, n);
+        assert!(wide[(letter('²') - 32) as usize] > 100.0 && wide[(letter('m') - 32) as usize] > wide[(letter('i') - 32) as usize]);
         if let Ok(to) = std::env::var("BIMCRAFT_WRITE") {
             std::fs::write(format!("{to}/sample.pdf"), &f).unwrap();
             std::fs::write(format!("{to}/sample.ifc"), ifc(&d)).unwrap();
