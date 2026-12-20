@@ -1205,7 +1205,7 @@ impl App {
                                             }
                                         }
                                         changed = true;
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });

@@ -96,7 +96,7 @@ impl App {
         if self.shot.is_some() || !can_resize(ctx) {
             return;
         }
-        let r = ctx.screen_rect();
+        let r = ctx.content_rect();
         raw.events.retain(|e| {
             let egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, .. } = e else { return true };
             let Some(d) = edge(r, *pos) else { return true };
@@ -111,7 +111,7 @@ impl App {
             return;
         }
         let at = ctx.input(|i| i.pointer.latest_pos().filter(|_| !i.pointer.any_down()));
-        if let Some(d) = at.and_then(|p| edge(ctx.screen_rect(), p)) {
+        if let Some(d) = at.and_then(|p| edge(ctx.content_rect(), p)) {
             ctx.set_cursor_icon(match d {
                 North | South => CursorIcon::ResizeVertical,
                 East | West => CursorIcon::ResizeHorizontal,
@@ -122,14 +122,14 @@ impl App {
         // Linux: one even thin line round the whole window, so it stands apart from what lies
         // behind it (Windows and macOS draw their own)
         if cfg!(target_os = "linux") {
-            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.screen_rect().shrink(0.5), corner(ctx), Stroke::new(1.0, pick(0x9A9A9A, 0x5A6270)));
+            ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("rim"))).rect_stroke(ctx.content_rect().shrink(0.5), corner(ctx), Stroke::new(1.0, pick(0x9A9A9A, 0x5A6270)), egui::StrokeKind::Middle);
         }
     }
     /// The bar's contents; gives the command of the button that was pressed.
     pub fn title_bar(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let mut run = None;
         let ctx = ui.ctx().clone();
-        let bar = Rect::from_min_size(ctx.screen_rect().min, egui::vec2(ctx.screen_rect().width(), ui.max_rect().bottom() + 1.0));
+        let bar = Rect::from_min_size(ctx.content_rect().min, egui::vec2(ctx.content_rect().width(), ui.max_rect().bottom() + 1.0));
         let full = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         // first the bar itself, so that the buttons on it come before it
         let back = ui.interact(bar, egui::Id::new("title bar"), Sense::click_and_drag());
@@ -165,9 +165,9 @@ impl App {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(30.0, 28.0), Sense::click());
             let resp = resp.on_hover_text(format!("{}\n{}", label, tip));
             if on {
-                ui.painter().rect(rect, 2.0, selected(), Stroke::new(1.0, focus()));
+                ui.painter().rect(rect, 2.0, selected(), Stroke::new(1.0, focus()), egui::StrokeKind::Middle);
             } else if resp.hovered() {
-                ui.painter().rect(rect, 2.0, hover(), Stroke::new(1.0, halo()));
+                ui.painter().rect(rect, 2.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
             }
             icon(ui.painter(), Rect::from_center_size(rect.center(), egui::vec2(20.0, 20.0)), id, label);
             if resp.clicked() {
@@ -182,7 +182,7 @@ impl App {
         let ink = pick(0x282828, 0xD9D9D9);
         let mut job = egui::text::LayoutJob::simple_singleline(title, egui::FontId::proportional(13.0), ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(0.0));
-        let g = ui.fonts(|f| f.layout_job(job));
+        let g = ui.ctx().fonts_mut(|f| f.layout_job(job));
         let x = (bar.center().x - g.size().x * 0.5).min(right - g.size().x).max(left);
         ui.painter().galley(egui::pos2(x, bar.center().y - g.size().y * 0.5), g, ink);
         if !MAC {
@@ -199,7 +199,7 @@ impl App {
             let p = ui.painter();
             if hot {
                 // (the red of Close keeps to the window's round corner)
-                let round = if n == 0 { egui::Rounding { ne: corner(ui.ctx()), ..Default::default() } } else { egui::Rounding::ZERO };
+                let round = if n == 0 { egui::CornerRadius { ne: corner(ui.ctx()) as u8, ..Default::default() } } else { egui::CornerRadius::ZERO };
                 p.rect_filled(r, round, if n == 0 { Color32::from_rgb(196, 43, 28) } else { hover() });
             }
             let s = Stroke::new(1.1, if hot && n == 0 { Color32::WHITE } else { pick(0x282828, 0xE6E6E6) });
@@ -212,11 +212,11 @@ impl App {
                 }
                 1 if full => {
                     // two sheets, one behind the other
-                    p.rect_stroke(Rect::from_min_max(c + egui::vec2(-k, -k + 2.5), c + egui::vec2(k - 2.5, k)), 1.0, s);
+                    p.rect_stroke(Rect::from_min_max(c + egui::vec2(-k, -k + 2.5), c + egui::vec2(k - 2.5, k)), 1.0, s, egui::StrokeKind::Middle);
                     p.add(egui::Shape::line(vec![c + egui::vec2(-k + 2.5, -k + 2.0), c + egui::vec2(-k + 2.5, -k), c + egui::vec2(k, -k), c + egui::vec2(k, k - 2.5), c + egui::vec2(k - 2.0, k - 2.5)], s));
                 }
                 1 => {
-                    p.rect_stroke(Rect::from_center_size(c, egui::vec2(2.0 * k, 2.0 * k)), 1.0, s);
+                    p.rect_stroke(Rect::from_center_size(c, egui::vec2(2.0 * k, 2.0 * k)), 1.0, s, egui::StrokeKind::Middle);
                 }
                 _ => {
                     p.line_segment([c - egui::vec2(k, 0.0), c + egui::vec2(k, 0.0)], s);
@@ -266,8 +266,9 @@ mod tests {
             time += 0.05;
             let mut raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900.0, 600.0))), time: Some(time), events, ..Default::default() };
             app.take_edges(&ctx, &mut raw);
-            let o = ctx.run(raw, |ctx| app.top_bars(ctx));
-            out.extend(o.viewport_output.into_values().flat_map(|v| v.commands));
+            let o = ctx.run_ui(raw, |ui| app.top_bars(ui));
+            // (the theme the window library passes on each time is not the bar's doing)
+            out.extend(o.viewport_output.into_values().flat_map(|v| v.commands).filter(|c| !matches!(c, ViewportCommand::SetTheme(_))));
         }
         out
     }

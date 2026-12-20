@@ -81,8 +81,8 @@ static MEMORY: js::Capped = js::Capped;
 /// Direct3D/Vulkan/Metal when the computer has a graphics adapter for it (this includes
 /// Windows' built-in software adapter), OpenGL otherwise.
 fn pick_renderer() -> eframe::Renderer {
-    let instance = eframe::wgpu::Instance::new(eframe::wgpu::InstanceDescriptor::default());
-    if instance.enumerate_adapters(eframe::wgpu::Backends::PRIMARY).is_empty() {
+    let instance = eframe::wgpu::Instance::new(eframe::wgpu::InstanceDescriptor::new_without_display_handle());
+    if pollster::block_on(instance.enumerate_adapters(eframe::wgpu::Backends::PRIMARY)).is_empty() {
         eframe::Renderer::Glow
     } else {
         eframe::Renderer::Wgpu

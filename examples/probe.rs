@@ -10,12 +10,13 @@ fn note(s: &str) {
 
 struct Probe(u32);
 impl eframe::App for Probe {
-    fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _f: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
         self.0 += 1;
         if self.0 == 1 {
             note("first frame");
         }
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(root, |ui| {
             ui.label("probe");
         });
         ctx.request_repaint();

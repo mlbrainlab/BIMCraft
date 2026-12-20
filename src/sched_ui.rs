@@ -53,7 +53,7 @@ impl App {
             self.sched.note = Default::default();
         }
         let of_elements = matches!(v.sched_of.as_str(), "" | "category") && !v.sheet_list;
-        egui::Frame::none().inner_margin(12.0).show(ui, |ui| {
+        egui::Frame::NONE.inner_margin(12.0).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(&v.name).strong().size(16.0));
                 ui.add_space(12.0);
@@ -93,7 +93,7 @@ impl App {
         let widths: Vec<f32> = (0..t.head.len())
             .map(|c| {
                 let longest = t.rows.iter().filter(|r| r.part == RowPart::Row).map(|r| r.cells[c].as_str()).max_by_key(|s| s.chars().count()).unwrap_or("");
-                let wide = |s: &str| ui.fonts(|f| s.chars().map(|ch| f.glyph_width(&font, ch)).sum::<f32>());
+                let wide = |s: &str| ui.ctx().fonts_mut(|f| s.chars().map(|ch| f.glyph_width(&font, ch)).sum::<f32>());
                 (wide(longest).max(wide(&t.head[c])) + 26.0).clamp(84.0, 380.0)
             })
             .collect();
@@ -150,7 +150,7 @@ impl App {
                         continue;
                     }
                     if resp.hovered() && open {
-                        paint.rect_stroke(cell.shrink(1.0), 2.0, Stroke::new(1.0, halo()));
+                        paint.rect_stroke(cell.shrink(1.0), 2.0, Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
                         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
                     }
                     paint.with_clip_rect(cell.shrink2(vec2(4.0, 0.0)).intersect(ui.clip_rect())).text(pos2(cell.left() + 8.0, cell.center().y), Align2::LEFT_CENTER, words, font.clone(), if open { ink() } else { grey_text() });
@@ -232,10 +232,10 @@ impl App {
             // (a type is chosen by its whole name, of which the cell may show a part)
             let now = if what == "type" { self.doc.get(id).map(|x| x.ty.clone()).unwrap_or_default() } else { e.was.clone() };
             ui.painter().rect_filled(cell, 0.0, field());
-            ui.painter().rect_stroke(cell.shrink(1.0), 2.0, Stroke::new(2.0, focus()));
+            ui.painter().rect_stroke(cell.shrink(1.0), 2.0, Stroke::new(2.0, focus()), egui::StrokeKind::Middle);
             ui.painter().with_clip_rect(cell.shrink2(vec2(4.0, 0.0))).text(pos2(cell.left() + 8.0, cell.center().y), Align2::LEFT_CENTER, &e.was, FontId::proportional(13.5), ink());
             let mut chosen: Option<String> = None;
-            let below = ui.ctx().screen_rect().bottom() - cell.bottom();
+            let below = ui.ctx().content_rect().bottom() - cell.bottom();
             let high = (list.len() as f32 * 26.0 + 16.0).min(320.0);
             let at = if below < high + 40.0 { pos2(cell.left(), cell.top() - high - 8.0) } else { cell.left_bottom() };
             let area = egui::Area::new(egui::Id::new("sched_pick")).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
@@ -271,7 +271,7 @@ impl App {
             return;
         }
         let name = egui::Id::new(("sched_cell", v.id));
-        let out = ui.allocate_new_ui(egui::UiBuilder::new().max_rect(cell.shrink(1.0)), |ui| egui::TextEdit::singleline(&mut e.text).id(name).desired_width(cell.width() - 10.0).margin(vec2(5.0, 4.0)).font(FontId::proportional(13.5)).show(ui)).inner;
+        let out = ui.scope_builder(egui::UiBuilder::new().max_rect(cell.shrink(1.0)), |ui| egui::TextEdit::singleline(&mut e.text).id(name).desired_width(cell.width() - 10.0).margin(vec2(5.0, 4.0)).font(FontId::proportional(13.5)).show(ui)).inner;
         if first {
             out.response.request_focus();
             let mut s = out.state;

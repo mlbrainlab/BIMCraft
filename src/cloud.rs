@@ -550,7 +550,7 @@ impl App {
                             for (n, k) in [("Rename...", 1u8), ("Copy...", 2), ("Put Away...", 3)] {
                                 if ui.button(n).clicked() {
                                     act = Some((m.path.clone(), k, if k == 2 { format!("{} copy", stem(&m.path)) } else { stem(&m.path) }));
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });

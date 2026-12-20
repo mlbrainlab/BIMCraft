@@ -8,9 +8,10 @@ description = "BIMCraft - a building design (BIM) desktop app"
 # Both drawing backends are built in: Direct3D/Vulkan/Metal ("wgpu") is used when the
 # computer offers it, OpenGL ("glow") otherwise. Computers whose OpenGL is older than 2.0
 # (virtual machines, remote desktops) can only use the first.
-eframe = { version = "0.29", default-features = false, features = ["accesskit", "default_fonts", "glow", "wgpu", "wayland", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "glow", "wgpu", "wayland", "x11"] }
 # Same wgpu that eframe uses, with the Direct3D 12 backend switched on (it is off by default there).
-wgpu = { version = "22", features = ["dx12"] }
+wgpu = { version = "30", features = ["dx12"] }
+pollster = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp"] }

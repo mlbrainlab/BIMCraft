@@ -160,7 +160,8 @@ fn seg_hits_rect(a: Pos2, b: Pos2, r: egui::Rect) -> bool {
 
 impl App {
     /// The other open views in a column beside the one in use; a click goes to one.
-    fn tiles(&mut self, ctx: &egui::Context) {
+    fn tiles(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         let others: Vec<Id> = self.open.iter().copied().filter(|i| *i != self.active).take(4).collect();
         if others.is_empty() {
             return;
@@ -169,7 +170,7 @@ impl App {
             self.kit.tile_cache = ((self.prim_stamp, self.active), HashMap::new());
         }
         let mut go = None;
-        egui::SidePanel::right("tiles").resizable(true).default_width(ctx.available_rect().width() * 0.38).frame(egui::Frame::none().fill(c2())).show(ctx, |ui| {
+        egui::Panel::right("tiles").resizable(true).default_size(ctx.content_rect().width() * 0.38).frame(egui::Frame::NONE.fill(c2())).show(root, |ui| {
             let high = ui.available_height() / others.len() as f32;
             for id in &others {
                 let Some(v) = self.doc.view(*id).cloned() else { continue };
@@ -194,7 +195,7 @@ impl App {
                 }
                 painter.rect_filled(egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 18.0)), 0.0, c2());
                 painter.text(rect.min + egui::vec2(6.0, 9.0), egui::Align2::LEFT_CENTER, format!("{}: {}", v.kind.one(), v.name), egui::FontId::proportional(11.5), crate::ui::ink());
-                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, if resp.hovered() { PRE } else { Color32::from_rgb(160, 160, 160) }));
+                painter.rect_stroke(rect, 0.0, Stroke::new(1.0, if resp.hovered() { PRE } else { Color32::from_rgb(160, 160, 160) }), egui::StrokeKind::Middle);
                 if resp.clicked() {
                     go = Some(*id);
                 }
@@ -308,9 +309,10 @@ impl App {
         out
     }
 
-    pub fn canvas(&mut self, ctx: &egui::Context) {
+    pub fn canvas(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         if self.kit.tiles {
-            self.tiles(ctx);
+            self.tiles(root);
         }
         let v = self.av();
         if self.kit.wheel && v.kind != ViewKind::Schedule {
@@ -319,7 +321,7 @@ impl App {
         let dark = dark_paper();
         // (a table is part of the window, not of the paper)
         let bg = if v.kind == ViewKind::Schedule { tint(0xFFFFFF, 0x333B48) } else if dark { DARK } else if v.kind == ViewKind::Sheet { tint(0xE1E1E1, 0xB4BAC2) } else { Color32::WHITE };
-        egui::CentralPanel::default().frame(egui::Frame::none().fill(bg)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(bg)).show(root, |ui| {
             if v.kind == ViewKind::Schedule {
                 self.canvas_rect = ui.max_rect();
                 self.hover_text.clear();
@@ -461,12 +463,12 @@ impl App {
         let mut run: Option<&str> = None;
         let mut zoom: Option<f64> = None;
         egui::Area::new(egui::Id::new("nav_bar")).fixed_pos(at).order(egui::Order::Middle).show(ctx, |ui| {
-            egui::Frame::none().fill(tint(0xFAFBFC, 0x3A4352)).stroke(Stroke::new(1.0, tint(0xB8C0CA, 0x5A6474))).rounding(4.0).inner_margin(egui::Margin::same(2.0)).show(ui, |ui| {
+            egui::Frame::NONE.fill(tint(0xFAFBFC, 0x3A4352)).stroke(Stroke::new(1.0, tint(0xB8C0CA, 0x5A6474))).corner_radius(4.0).inner_margin(egui::Margin::same(2)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 let button = |ui: &mut egui::Ui, id: &str, tip: &str, on: bool| {
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
                     if on || resp.hovered() {
-                        ui.painter().rect(r, 2.0, if on { crate::ui::selected() } else { crate::ui::hover() }, Stroke::NONE);
+                        ui.painter().rect(r, 2.0, if on { crate::ui::selected() } else { crate::ui::hover() }, Stroke::NONE, egui::StrokeKind::Middle);
                     }
                     crate::icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), id);
                     resp.on_hover_text(tip)
@@ -480,9 +482,9 @@ impl App {
                 let r = ui.add_sized([26.0, 12.0], egui::Button::new(egui::RichText::new("⏷").size(9.0)).frame(false)).on_hover_text("More ways to zoom");
                 let pid = ui.make_persistent_id("zoom list");
                 if r.clicked() {
-                    ui.memory_mut(|m| m.toggle_popup(pid));
+                    egui::Popup::toggle_id(ui.ctx(), pid);
                 }
-                egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                crate::ui::popup_below(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
                     ui.set_min_width(150.0);
                     crate::ui::roomy(ui);
                     if ui.button("Zoom In (2x)").clicked() {
@@ -512,12 +514,12 @@ impl App {
         let item = |ui: &mut egui::Ui, s: &mut App, label: &str, id: &str, enabled: bool| {
             if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                 s.cmd(id, &ctx);
-                ui.close_menu();
+                ui.close();
             }
         };
         if ui.button("Cancel").clicked() {
             self.escape();
-            ui.close_menu();
+            ui.close();
         }
         ui.separator();
         item(ui, self, "Create Similar", "create_similar", has);
@@ -534,7 +536,7 @@ impl App {
                 self.sel = self.doc.elems.iter().filter(|x| x.kind == e.kind && x.ty == e.ty).map(|x| x.id).collect();
                 self.status = format!("Selected {} of that type.", self.sel.len());
             }
-            ui.close_menu();
+            ui.close();
         }
         item(ui, self, "Copy", "copy_clip", has);
         item(ui, self, "Paste", "paste", !self.clip.is_empty());
@@ -1893,7 +1895,7 @@ impl App {
             let r = egui::Rect::from_two_pos(*a, b);
             painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(0, 96, 191, 22));
             if b.x >= a.x {
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, sel_color()));
+                painter.rect_stroke(r, 0.0, Stroke::new(1.0, sel_color()), egui::StrokeKind::Middle);
             } else {
                 let c = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
                 painter.extend(egui::Shape::dashed_line(&c, Stroke::new(1.0, sel_color()), 6.0, 4.0));
@@ -1904,7 +1906,7 @@ impl App {
             let c = s(cur);
             match snap_name {
                 "Endpoint" => {
-                    painter.rect_stroke(egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0)), 0.0, Stroke::new(1.6, SNAP));
+                    painter.rect_stroke(egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0)), 0.0, Stroke::new(1.6, SNAP), egui::StrokeKind::Middle);
                 }
                 "Midpoint" => {
                     painter.add(egui::Shape::closed_line(vec![c + egui::vec2(0.0, -6.0), c + egui::vec2(6.0, 5.0), c + egui::vec2(-6.0, 5.0)], Stroke::new(1.6, SNAP)));

@@ -1704,7 +1704,7 @@ impl App {
             }
             _ => {
                 self.img_export = Some(path);
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+                ask_picture(ctx, egui::ViewportId::ROOT);
                 return;
             }
         };
@@ -1752,7 +1752,7 @@ impl App {
 
     // ---------- keyboard ----------
     pub(crate) fn keys(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() || self.dlg != Dlg::None {
+        if ctx.egui_wants_keyboard_input() || self.dlg != Dlg::None {
             return;
         }
         let events = ctx.input(|i| i.events.clone());
@@ -1842,22 +1842,17 @@ impl App {
 
     // ---------- pictures of the window ----------
     fn shots(&mut self, ctx: &egui::Context) {
-        let img = ctx.input(|i| {
-            i.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
+        let img = take_picture(egui::ViewportId::ROOT);
         if let Some(path) = self.shot.clone() {
             ctx.request_repaint();
             if self.frame == 115 {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
+                ask_picture(ctx, egui::ViewportId::ROOT);
             }
             if let Some(img) = &img {
                 if let Some(dir) = path.parent() {
                     let _ = std::fs::create_dir_all(dir);
                 }
-                let _ = image::save_buffer(&path, img.as_raw(), img.size[0] as u32, img.size[1] as u32, image::ExtendedColorType::Rgba8);
+                let _ = image::save_buffer(&path, img.as_raw(), img.size()[0] as u32, img.size()[1] as u32, image::ExtendedColorType::Rgba8);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             } else if self.frame > 900 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1866,12 +1861,31 @@ impl App {
         }
         if let (Some(img), Some(path)) = (img, self.img_export.take()) {
             let part = img.region(&self.canvas_rect, Some(ctx.pixels_per_point()));
-            match image::save_buffer(&path, part.as_raw(), part.size[0] as u32, part.size[1] as u32, image::ExtendedColorType::Rgba8) {
+            match image::save_buffer(&path, part.as_raw(), part.size()[0] as u32, part.size()[1] as u32, image::ExtendedColorType::Rgba8) {
                 Ok(_) => self.status = format!("Exported {}", path.display()),
                 Err(e) => self.status = format!("Could not export the image: {}", e),
             }
         }
     }
+}
+
+/// Pictures of windows that the window library has handed back, by window.
+static PICTURES: std::sync::Mutex<Vec<(egui::ViewportId, std::sync::Arc<egui::ColorImage>)>> = std::sync::Mutex::new(Vec::new());
+/// Asks for a picture of a window; `take_picture` gives it once it is there.
+pub fn ask_picture(ctx: &egui::Context, id: egui::ViewportId) {
+    let c = ctx.clone();
+    ctx.send_viewport_cmd_to(
+        id,
+        egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
+            PICTURES.lock().unwrap_or_else(|e| e.into_inner()).push((id, img));
+            c.request_repaint();
+        })),
+    );
+}
+pub fn take_picture(id: egui::ViewportId) -> Option<std::sync::Arc<egui::ColorImage>> {
+    let mut p = PICTURES.lock().unwrap_or_else(|e| e.into_inner());
+    let at = p.iter().position(|x| x.0 == id)?;
+    Some(p.remove(at).1)
 }
 
 impl eframe::App for App {
@@ -1903,11 +1917,12 @@ impl eframe::App for App {
             raw.events.push(egui::Event::PointerButton { pos, button, pressed: part == 4, modifiers: Default::default() });
         }
         if self.wheel != 0.0 && n == self.clicks.len() && part < 5 {
-            raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, self.wheel / 5.0), modifiers: Default::default() });
+            raw.events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, self.wheel / 5.0), modifiers: Default::default(), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel });
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
         self.frame += 1;
         self.closing(ctx);
         crate::ui::follow_theme(ctx, self.kit.opts.theme);
@@ -1941,13 +1956,13 @@ impl eframe::App for App {
         self.shots(ctx);
         self.keys(ctx);
         self.sys_run(ctx);
-        self.top_bars(ctx);
-        self.status_bar(ctx);
-        self.left_dock(ctx);
-        self.chat_dock(ctx);
-        self.view_tabs(ctx);
-        self.view_bar(ctx);
-        self.canvas(ctx);
+        self.top_bars(root);
+        self.status_bar(root);
+        self.left_dock(root);
+        self.chat_dock(root);
+        self.view_tabs(root);
+        self.view_bar(root);
+        self.canvas(root);
         self.dialogs(ctx);
         if self.kit.leave {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

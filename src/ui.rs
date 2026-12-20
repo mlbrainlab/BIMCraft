@@ -121,20 +121,27 @@ fn style_of(base: &egui::Style, dark: bool) -> egui::Style {
     v.widgets.open.fg_stroke = Stroke::new(1.0, ink());
     v.selection.bg_fill = selected();
     v.selection.stroke = Stroke::new(1.0, ink());
-    let round = egui::Rounding::same(3.0);
-    v.widgets.noninteractive.rounding = round;
-    v.widgets.inactive.rounding = round;
-    v.widgets.hovered.rounding = round;
-    v.widgets.active.rounding = round;
-    v.widgets.open.rounding = round;
+    let round = egui::CornerRadius::same(3);
+    v.widgets.noninteractive.corner_radius = round;
+    v.widgets.inactive.corner_radius = round;
+    v.widgets.hovered.corner_radius = round;
+    v.widgets.active.corner_radius = round;
+    v.widgets.open.corner_radius = round;
     // (BIMCraft's own windows are as round as the main window is on Linux)
-    v.window_rounding = egui::Rounding::same(crate::frame::ROUND);
-    v.menu_rounding = egui::Rounding::same(5.0);
+    v.window_corner_radius = egui::CornerRadius::same(crate::frame::ROUND as u8);
+    // letters snapped to whole pixels, each drawn once in its place (sharper than in between)
+    v.text_options.font_hinting = true;
+    v.text_options.subpixel_binning = false;
+    // dark letters on light ground drawn a little fuller, as other programs draw them
+    if !dark {
+        v.text_options.color_transfer_function = egui::epaint::FontColorTransferFunction::Gamma(0.6);
+    }
+    v.menu_corner_radius = egui::CornerRadius::same(5);
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(7.0, 5.0);
     style.spacing.button_padding = egui::vec2(8.0, 3.0);
     style.spacing.interact_size.y = 21.0;
-    style.spacing.menu_margin = egui::Margin::same(6.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
     for (ts, size) in [(egui::TextStyle::Body, 13.0), (egui::TextStyle::Button, 13.0), (egui::TextStyle::Small, 11.0), (egui::TextStyle::Heading, 17.0), (egui::TextStyle::Monospace, 12.5)] {
         let family = match ts {
             egui::TextStyle::Monospace => egui::FontFamily::Monospace,
@@ -158,10 +165,10 @@ pub fn heavy() -> egui::FontFamily {
 fn fonts() -> egui::FontDefinitions {
     let mut f = egui::FontDefinitions::default();
     // a little smaller than the sizes asked for, as the original's 12-pixel letters
-    let tweak = egui::FontTweak { scale: SCALE, ..Default::default() };
-    let data = |b: Vec<u8>| egui::FontData { tweak, ..egui::FontData::from_owned(b) };
-    f.font_data.insert("Inter".into(), egui::FontData { tweak, ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")) });
-    f.font_data.insert("Inter SemiBold".into(), egui::FontData { tweak, ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")) });
+    let tweak = || egui::FontTweak { scale: SCALE, ..Default::default() };
+    let data = |b: Vec<u8>| std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_owned(b) });
+    f.font_data.insert("Inter".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")) }));
+    f.font_data.insert("Inter SemiBold".into(), std::sync::Arc::new(egui::FontData { tweak: tweak(), ..egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")) }));
     let (regular, bold) = system_letters();
     let mut first = vec!["Inter".to_string()];
     let mut heavy_first = vec!["Inter SemiBold".to_string()];
@@ -239,7 +246,7 @@ fn linux_letters(read: &dyn Fn(&std::path::Path) -> Option<Vec<u8>>) -> (Option<
 
 pub fn apply_theme(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
-    let base = (*ctx.style()).clone();
+    let base = (*ctx.global_style()).clone();
     ctx.set_style_of(egui::Theme::Light, style_of(&base, false));
     ctx.set_style_of(egui::Theme::Dark, style_of(&base, true));
     // (some systems do not say which they use: the window is light there)
@@ -316,8 +323,21 @@ pub fn roomy(ui: &mut egui::Ui) {
     ui.set_min_width(210.0);
 }
 
+/// A list that opens below a button (as the window library's older versions had it).
+pub fn popup_below<R>(ui: &egui::Ui, id: egui::Id, under: &egui::Response, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    popup_at(ui, id, under, egui::RectAlign::BOTTOM_START, close, add)
+}
+/// A list that opens above a button.
+pub fn popup_above<R>(ui: &egui::Ui, id: egui::Id, over: &egui::Response, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    popup_at(ui, id, over, egui::RectAlign::TOP_START, close, add)
+}
+fn popup_at<R>(ui: &egui::Ui, id: egui::Id, by: &egui::Response, align: egui::RectAlign, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let _ = ui;
+    egui::Popup::from_response(by).id(id).open_memory(None).align(align).close_behavior(close).width(by.rect.width()).show(add).map(|r| r.inner)
+}
+
 fn bar(fill: Color32) -> egui::Frame {
-    egui::Frame::none().fill(fill).inner_margin(egui::Margin::symmetric(6.0, 1.0)).stroke(Stroke::new(1.0, c3()))
+    egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(6, 1)).stroke(Stroke::new(1.0, c3()))
 }
 
 /// The picture of a kind of element, as its ribbon button has it (None: several kinds).
@@ -405,9 +425,9 @@ fn type_box(ui: &mut egui::Ui, picture: &str, family: &str, ty: &str, names: &[S
     let w = ui.available_width() - 6.0;
     let (r, resp) = ui.allocate_exact_size(egui::vec2(w, 66.0), if names.is_empty() { egui::Sense::hover() } else { egui::Sense::click() });
     let p = ui.painter();
-    p.rect(r, 2.0, if resp.hovered() { hover() } else { c2() }, Stroke::new(1.0, c3()));
+    p.rect(r, 2.0, if resp.hovered() { hover() } else { c2() }, Stroke::new(1.0, c3()), egui::StrokeKind::Middle);
     let pic = egui::Rect::from_min_size(r.min + egui::vec2(4.0, 4.0), egui::vec2(58.0, 58.0));
-    p.rect(pic, 1.0, c1(), Stroke::new(1.0, c3()));
+    p.rect(pic, 1.0, c1(), Stroke::new(1.0, c3()), egui::StrokeKind::Middle);
     icon(p, pic.shrink(12.0), picture, family);
     let left = pic.right() + 8.0;
     let room = (r.right() - 20.0 - left).max(20.0);
@@ -425,9 +445,9 @@ fn type_box(ui: &mut egui::Ui, picture: &str, family: &str, ty: &str, names: &[S
         p.add(egui::Shape::convex_polygon(vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)], ink(), Stroke::NONE));
         let pid = ui.make_persistent_id("type box list");
         if resp.clicked() {
-            ui.memory_mut(|m| m.toggle_popup(pid));
+            egui::Popup::toggle_id(ui.ctx(), pid);
         }
-        egui::popup::popup_below_widget(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+        crate::ui::popup_below(ui, pid, &resp, egui::PopupCloseBehavior::CloseOnClick, |ui| {
             ui.set_min_width(w - 8.0);
             ui.label(RichText::new(family).strong());
             egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -465,9 +485,9 @@ fn picture_button(ui: &mut egui::Ui, enabled: bool, picture: &str, label: &str) 
 fn bar_picture(ui: &mut egui::Ui, id: &str, tip: &str, on: bool) -> egui::Response {
     let (r, resp) = ui.allocate_exact_size(egui::vec2(26.0, 24.0), egui::Sense::click());
     if on {
-        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()));
+        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()), egui::StrokeKind::Middle);
     } else if resp.hovered() {
-        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()));
+        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
     }
     crate::icons::draw(ui.painter(), egui::Rect::from_center_size(r.center(), egui::vec2(17.0, 17.0)), id);
     resp.on_hover_text(tip)
@@ -476,9 +496,9 @@ fn bar_picture(ui: &mut egui::Ui, id: &str, tip: &str, on: bool) -> egui::Respon
 fn bar_list(ui: &mut egui::Ui, r: &egui::Response, id: &str, list: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(("bar list", id));
     if r.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(pid));
+        egui::Popup::toggle_id(ui.ctx(), pid);
     }
-    egui::popup::popup_above_or_below_widget(ui, pid, r, egui::AboveOrBelow::Above, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+    crate::ui::popup_above(ui, pid, r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
         ui.set_min_width(150.0);
         roomy(ui);
         list(ui);
@@ -1153,7 +1173,7 @@ pub const QAT: &[(&str, &str, &str)] = &[
 fn mi(ui: &mut egui::Ui, run: &mut Option<String>, label: &str, id: &str) {
     if ui.button(label).clicked() {
         *run = Some(id.to_string());
-        ui.close_menu();
+        ui.close();
     }
 }
 
@@ -1191,7 +1211,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
     let rad = r.width();
     match id {
         "wall" | "struct_wall" | "found_wall" => {
-            p.rect(bx((0.06, 0.2), (0.94, 0.8)), 0.0, if id == "wall" { sand } else { grey }, s);
+            p.rect(bx((0.06, 0.2), (0.94, 0.8)), 0.0, if id == "wall" { sand } else { grey }, s, egui::StrokeKind::Middle);
             line((0.06, 0.5), (0.94, 0.5), s);
             for x in [0.35, 0.65] {
                 line((x, 0.2), (x, 0.5), s);
@@ -1201,16 +1221,16 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "door" => {
-            p.rect(bx((0.26, 0.06), (0.74, 0.94)), 0.0, sand, s);
+            p.rect(bx((0.26, 0.06), (0.74, 0.94)), 0.0, sand, s, egui::StrokeKind::Middle);
             p.circle_filled(q(0.64, 0.52), 1.7, ink);
         }
         "window" => {
-            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, pale, s);
+            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, pale, s, egui::StrokeKind::Middle);
             line((0.5, 0.14), (0.5, 0.86), s);
             line((0.1, 0.5), (0.9, 0.5), s);
         }
         "curtain_wall" => {
-            p.rect(bx((0.08, 0.1), (0.92, 0.9)), 0.0, pale, s);
+            p.rect(bx((0.08, 0.1), (0.92, 0.9)), 0.0, pale, s, egui::StrokeKind::Middle);
             for t in [0.36, 0.64] {
                 line((t, 0.1), (t, 0.9), sb);
                 line((0.08, t), (0.92, t), sb);
@@ -1231,13 +1251,13 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "roof" => {
-            p.rect(bx((0.2, 0.52), (0.8, 0.92)), 0.0, paper, s);
+            p.rect(bx((0.2, 0.52), (0.8, 0.92)), 0.0, paper, s, egui::StrokeKind::Middle);
             poly(&[(0.03, 0.55), (0.5, 0.1), (0.97, 0.55)], pick(0xBE6E5A, 0xA65B48), s);
         }
         "column" | "struct_column" | "found_isolated" => {
-            p.rect(bx((0.37, 0.14), (0.63, 0.86)), 0.0, grey, s);
-            p.rect(bx((0.24, 0.06), (0.76, 0.16)), 0.0, grey, s);
-            p.rect(bx((0.24, 0.84), (0.76, 0.94)), 0.0, grey, s);
+            p.rect(bx((0.37, 0.14), (0.63, 0.86)), 0.0, grey, s, egui::StrokeKind::Middle);
+            p.rect(bx((0.24, 0.06), (0.76, 0.16)), 0.0, grey, s, egui::StrokeKind::Middle);
+            p.rect(bx((0.24, 0.84), (0.76, 0.94)), 0.0, grey, s, egui::StrokeKind::Middle);
         }
         "stair" => path(&[(0.06, 0.92), (0.06, 0.72), (0.28, 0.72), (0.28, 0.52), (0.5, 0.52), (0.5, 0.32), (0.72, 0.32), (0.72, 0.12), (0.94, 0.12)], Stroke::new(1.8, ink)),
         "ramp" => poly(&[(0.05, 0.85), (0.95, 0.85), (0.95, 0.3)], sand, s),
@@ -1248,7 +1268,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "room" | "tag_room" | "room_sep" => {
-            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, paper, s);
+            p.rect(bx((0.1, 0.14), (0.9, 0.86)), 0.0, paper, s, egui::StrokeKind::Middle);
             if id == "room_sep" {
                 line((0.5, 0.14), (0.5, 0.86), sb);
             } else {
@@ -1285,7 +1305,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             p.circle_stroke(q(0.34, 0.5), rad * 0.07, sb);
         }
         "beam" => {
-            p.rect(bx((0.04, 0.38), (0.96, 0.62)), 0.0, grey, s);
+            p.rect(bx((0.04, 0.38), (0.96, 0.62)), 0.0, grey, s, egui::StrokeKind::Middle);
             line((0.04, 0.44), (0.96, 0.44), s);
             line((0.04, 0.56), (0.96, 0.56), s);
         }
@@ -1295,7 +1315,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             line((0.12, 0.9), (0.88, 0.1), Stroke::new(2.4, blue));
         }
         "duct" | "cable_tray" => {
-            p.rect(bx((0.04, 0.34), (0.96, 0.66)), 0.0, if id == "duct" { pale } else { pick(0xF0D796, 0x8F7636) }, s);
+            p.rect(bx((0.04, 0.34), (0.96, 0.66)), 0.0, if id == "duct" { pale } else { pick(0xF0D796, 0x8F7636) }, s, egui::StrokeKind::Middle);
             if id == "cable_tray" {
                 for x in [0.25, 0.5, 0.75] {
                     line((x, 0.34), (x, 0.66), s);
@@ -1312,8 +1332,8 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "copy" | "copy_clip" | "paste" | "paste_same" | "dup_view" | "cut" => {
-            p.rect(bx((0.1, 0.1), (0.62, 0.62)), 0.0, paper, s);
-            p.rect(bx((0.38, 0.38), (0.9, 0.9)), 0.0, if id.starts_with("paste") { sand } else { pale }, sb);
+            p.rect(bx((0.1, 0.1), (0.62, 0.62)), 0.0, paper, s, egui::StrokeKind::Middle);
+            p.rect(bx((0.38, 0.38), (0.9, 0.9)), 0.0, if id.starts_with("paste") { sand } else { pale }, sb, egui::StrokeKind::Middle);
         }
         "rotate" => {
             p.add(egui::Shape::line(arc_pts(r.center(), rad * 0.36, -2.6, 2.2), sb));
@@ -1326,7 +1346,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         }
         "array" => {
             for x in [0.06, 0.38, 0.7] {
-                p.rect(bx((x, 0.38), (x + 0.24, 0.62)), 0.0, pale, s);
+                p.rect(bx((x, 0.38), (x + 0.24, 0.62)), 0.0, pale, s, egui::StrokeKind::Middle);
             }
         }
         "offset" => {
@@ -1345,7 +1365,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         }
         "align" => {
             line((0.2, 0.08), (0.2, 0.92), sb);
-            p.rect(bx((0.45, 0.3), (0.85, 0.7)), 0.0, pale, s);
+            p.rect(bx((0.45, 0.3), (0.85, 0.7)), 0.0, pale, s, egui::StrokeKind::Middle);
             line((0.45, 0.5), (0.24, 0.5), s);
         }
         "delete" => {
@@ -1368,10 +1388,10 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             poly(&[(0.5, 0.6), (0.9, 0.4), (0.9, 0.7), (0.5, 0.92)], grey, s);
         }
         "new_sheet" | "place_view" | "drafting_view" | "legend" | "plan_view" => {
-            p.rect(bx((0.14, 0.08), (0.86, 0.92)), 0.0, paper, s);
+            p.rect(bx((0.14, 0.08), (0.86, 0.92)), 0.0, paper, s, egui::StrokeKind::Middle);
             match id {
                 "place_view" => {
-                    p.rect_stroke(bx((0.26, 0.24), (0.74, 0.6)), 0.0, sb);
+                    p.rect_stroke(bx((0.26, 0.24), (0.74, 0.6)), 0.0, sb, egui::StrokeKind::Middle);
                 }
                 "plan_view" => {
                     path(&[(0.28, 0.3), (0.72, 0.3), (0.72, 0.7), (0.28, 0.7), (0.28, 0.3)], sb);
@@ -1379,7 +1399,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
                 }
                 "legend" => {
                     for y in [0.3, 0.5, 0.7] {
-                        p.rect(bx((0.26, y - 0.06), (0.4, y + 0.06)), 0.0, pale, s);
+                        p.rect(bx((0.26, y - 0.06), (0.4, y + 0.06)), 0.0, pale, s, egui::StrokeKind::Middle);
                         line((0.48, y), (0.74, y), s);
                     }
                 }
@@ -1390,8 +1410,8 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             }
         }
         "schedule" | "takeoff" => {
-            p.rect(bx((0.08, 0.14), (0.92, 0.86)), 0.0, paper, s);
-            p.rect(bx((0.08, 0.14), (0.92, 0.32)), 0.0, pale, s);
+            p.rect(bx((0.08, 0.14), (0.92, 0.86)), 0.0, paper, s, egui::StrokeKind::Middle);
+            p.rect(bx((0.08, 0.14), (0.92, 0.32)), 0.0, pale, s, egui::StrokeKind::Middle);
             for y in [0.5, 0.68] {
                 line((0.08, y), (0.92, y), s);
             }
@@ -1414,11 +1434,11 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             path(&[(0.6, 0.08), (0.6, 0.26), (0.78, 0.26)], s);
         }
         "open" => {
-            p.rect(bx((0.08, 0.22), (0.46, 0.5)), 1.0, sand, s);
-            p.rect(bx((0.08, 0.36), (0.92, 0.84)), 1.0, sand, s);
+            p.rect(bx((0.08, 0.22), (0.46, 0.5)), 1.0, sand, s, egui::StrokeKind::Middle);
+            p.rect(bx((0.08, 0.36), (0.92, 0.84)), 1.0, sand, s, egui::StrokeKind::Middle);
         }
         "save" => {
-            p.rect(bx((0.12, 0.12), (0.88, 0.88)), 1.5, blue, s);
+            p.rect(bx((0.12, 0.12), (0.88, 0.88)), 1.5, blue, s, egui::StrokeKind::Middle);
             p.rect_filled(bx((0.3, 0.14), (0.7, 0.4)), 0.0, paper);
             p.rect_filled(bx((0.27, 0.56), (0.73, 0.86)), 0.0, pale);
         }
@@ -1430,8 +1450,8 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             p.add(egui::Shape::convex_polygon(vec![egui::pos2(x - rad * 0.2, c.y - rad * 0.06), egui::pos2(x + rad * 0.2, c.y - rad * 0.06), egui::pos2(x, c.y + rad * 0.24)], blue, Stroke::NONE));
         }
         "close_inactive" => {
-            p.rect(bx((0.08, 0.1), (0.66, 0.6)), 1.0, paper, Stroke::new(1.0, grey));
-            p.rect(bx((0.3, 0.36), (0.92, 0.9)), 1.0, paper, s);
+            p.rect(bx((0.08, 0.1), (0.66, 0.6)), 1.0, paper, Stroke::new(1.0, grey), egui::StrokeKind::Middle);
+            p.rect(bx((0.3, 0.36), (0.92, 0.9)), 1.0, paper, s, egui::StrokeKind::Middle);
             line((0.5, 0.52), (0.72, 0.76), Stroke::new(1.4, pick(0xC83C32, 0xF07070)));
             line((0.72, 0.52), (0.5, 0.76), Stroke::new(1.4, pick(0xC83C32, 0xF07070)));
         }
@@ -1442,7 +1462,7 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
         }
         _ if crate::icons::draw(p, r, id) => {}
         _ => {
-            p.rect(r.shrink(2.0), 4.0, paper, Stroke::new(1.0, c4()));
+            p.rect(r.shrink(2.0), 4.0, paper, Stroke::new(1.0, c4()), egui::StrokeKind::Middle);
             let initials: String = label.split_whitespace().filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(2).collect();
             p.text(r.center(), egui::Align2::CENTER_CENTER, initials, egui::FontId::proportional(r.height() * 0.45), blue);
         }
@@ -1492,7 +1512,7 @@ fn plus_box(ui: &mut egui::Ui, openness: f32, resp: &egui::Response) {
     let r = egui::Rect::from_center_size(c, egui::vec2(9.0, 9.0));
     let col = ui.style().interact(resp).fg_stroke.color;
     let p = ui.painter();
-    p.rect_stroke(r, 0.0, Stroke::new(1.0, col.gamma_multiply(0.6)));
+    p.rect_stroke(r, 0.0, Stroke::new(1.0, col.gamma_multiply(0.6)), egui::StrokeKind::Middle);
     p.line_segment([c - egui::vec2(2.5, 0.0), c + egui::vec2(2.5, 0.0)], Stroke::new(1.0, col));
     if openness < 0.5 {
         p.line_segment([c - egui::vec2(0.0, 2.5), c + egui::vec2(0.0, 2.5)], Stroke::new(1.0, col));
@@ -1543,7 +1563,7 @@ fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
         }
         // views: a frame with corner marks
         1 => {
-            p.rect_stroke(egui::Rect::from_min_max(q(0.2, 0.2), q(0.8, 0.8)), 0.0, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.2, 0.2), q(0.8, 0.8)), 0.0, s, egui::StrokeKind::Middle);
             for (a, b) in [((0.05, 0.05), (0.3, 0.05)), ((0.05, 0.05), (0.05, 0.3)), ((0.95, 0.95), (0.7, 0.95)), ((0.95, 0.95), (0.95, 0.7))] {
                 line(a, b, Stroke::new(1.2, blue));
             }
@@ -1557,7 +1577,7 @@ fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
         }
         // schedules: a table
         3 => {
-            p.rect_stroke(egui::Rect::from_min_max(q(0.08, 0.12), q(0.92, 0.88)), 0.0, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.08, 0.12), q(0.92, 0.88)), 0.0, s, egui::StrokeKind::Middle);
             p.rect_filled(egui::Rect::from_min_max(q(0.08, 0.12), q(0.92, 0.3)), 0.0, blue);
             for y in [0.5, 0.7] {
                 line((0.08, y), (0.92, y), s);
@@ -1566,20 +1586,20 @@ fn browse_icon(p: &egui::Painter, r: egui::Rect, k: usize) {
         }
         // sheets: a page with a title block
         4 => {
-            p.rect_stroke(egui::Rect::from_min_max(q(0.15, 0.05), q(0.85, 0.95)), 0.0, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.15, 0.05), q(0.85, 0.95)), 0.0, s, egui::StrokeKind::Middle);
             p.rect_filled(egui::Rect::from_min_max(q(0.55, 0.65), q(0.85, 0.95)), 0.0, blue);
         }
         // families: three shapes
         5 => {
             p.circle_stroke(q(0.3, 0.3), r.width() * 0.2, s);
-            p.rect_stroke(egui::Rect::from_min_max(q(0.55, 0.1), q(0.92, 0.47)), 0.0, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.55, 0.1), q(0.92, 0.47)), 0.0, s, egui::StrokeKind::Middle);
             p.add(egui::Shape::convex_polygon(vec![q(0.5, 0.55), q(0.82, 0.92), q(0.18, 0.92)], blue, Stroke::NONE));
         }
         // groups: two boxes inside a dashed one
         6 => {
             p.add(egui::Shape::dashed_line(&[q(0.05, 0.05), q(0.95, 0.05), q(0.95, 0.95), q(0.05, 0.95), q(0.05, 0.05)], Stroke::new(1.0, ink), 2.0, 2.0));
             p.rect_filled(egui::Rect::from_min_max(q(0.2, 0.2), q(0.48, 0.48)), 0.0, blue);
-            p.rect_stroke(egui::Rect::from_min_max(q(0.52, 0.52), q(0.8, 0.8)), 0.0, s);
+            p.rect_stroke(egui::Rect::from_min_max(q(0.52, 0.52), q(0.8, 0.8)), 0.0, s, egui::StrokeKind::Middle);
         }
         // links: two rings of a chain
         _ => {
@@ -1611,14 +1631,14 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
     let w = (galley.size().x + if drops.is_some() && two_rows { 22.0 } else { 10.0 }).max(48.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 74.0), egui::Sense::click());
     let popup_id = ui.make_persistent_id(("ribbon_drop", b.id));
-    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let resp = if open { resp } else { resp.on_hover_text(if drops.is_some() { format!("{}\nClick the name or the arrow for related tools.", b.tip) } else { b.tip.to_string() }) };
     let p = ui.painter();
     let split = rect.top() + 38.0;
     if active || open {
-        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()));
+        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()), egui::StrokeKind::Middle);
     } else if resp.hovered() {
-        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()));
+        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
         if drops.is_some() {
             // like the original's split buttons: a line between the tool and its list
             p.line_segment([egui::pos2(rect.left() + 1.0, split), egui::pos2(rect.right() - 1.0, split)], Stroke::new(1.0, halo()));
@@ -1641,15 +1661,15 @@ fn ribbon_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> (Option<&'static s
     if resp.clicked() {
         let low = resp.interact_pointer_pos().map(|q| q.y >= split).unwrap_or(false);
         if low || open {
-            ui.memory_mut(|m| m.toggle_popup(popup_id));
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
         } else {
             out.0 = Some(b.id);
         }
     }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+    crate::ui::popup_below(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
         if let Some(c) = tool_list(ui, drops) {
             out.0 = Some(c);
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
         }
     });
     out
@@ -1667,7 +1687,7 @@ fn tool_list(ui: &mut egui::Ui, tools: &'static [(&'static str, &'static str)]) 
         let (row, r) = ui.allocate_exact_size(egui::vec2(wide, 36.0), egui::Sense::click());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, *name));
         if r.hovered() || r.has_focus() {
-            ui.painter().rect(row, 3.0, hover(), Stroke::new(1.0, halo()));
+            ui.painter().rect(row, 3.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
         }
         icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(row.left() + 24.0, row.center().y), egui::vec2(24.0, 24.0)), cmd, name);
         ui.painter().text(egui::pos2(row.left() + 46.0, row.center().y), egui::Align2::LEFT_CENTER, *name, font.clone(), ink());
@@ -1688,13 +1708,13 @@ fn small_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> Option<&'static str
     let w = 24.0 + galley.as_ref().map(|g| g.size().x + 6.0).unwrap_or(0.0) + if drops.is_some() { 12.0 } else { 0.0 };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 23.0), egui::Sense::click());
     let popup_id = ui.make_persistent_id(("ribbon_small_drop", b.id, b.label));
-    let open = ui.memory(|m| m.is_popup_open(popup_id));
+    let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
     let resp = if open { resp } else { resp.on_hover_text(if named { b.tip.to_string() } else { format!("{}\n{}", b.label, b.tip) }) };
     let p = ui.painter();
     if active || open {
-        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()));
+        p.rect(rect, 2.0, selected(), Stroke::new(1.0, focus()), egui::StrokeKind::Middle);
     } else if resp.hovered() {
-        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()));
+        p.rect(rect, 2.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
     }
     icon(p, egui::Rect::from_center_size(egui::pos2(rect.left() + 12.0, rect.center().y), egui::vec2(18.0, 18.0)), b.id, b.label);
     if let Some(g) = galley {
@@ -1709,15 +1729,15 @@ fn small_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> Option<&'static str
     if resp.clicked() {
         let on_arrow = resp.interact_pointer_pos().map(|q| q.x >= rect.right() - 12.0).unwrap_or(false);
         if on_arrow || open {
-            ui.memory_mut(|m| m.toggle_popup(popup_id));
+            egui::Popup::toggle_id(ui.ctx(), popup_id);
         } else {
             out = Some(b.id);
         }
     }
-    egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+    crate::ui::popup_below(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
         if let Some(c) = tool_list(ui, drops) {
             out = Some(c);
-            ui.memory_mut(|m| m.close_popup());
+            egui::Popup::close_all(ui.ctx());
         }
     });
     out
@@ -1725,7 +1745,7 @@ fn small_button(ui: &mut egui::Ui, b: &Btn, active: bool) -> Option<&'static str
 
 pub fn pane_title(ui: &mut egui::Ui, title: &str) -> bool {
     let mut close = false;
-    egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(6.0, 3.0)).show(ui, |ui| {
+    egui::Frame::NONE.fill(c2()).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(title).strong().size(13.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1757,7 +1777,8 @@ impl App {
         }
     }
 
-    pub fn top_bars(&mut self, ctx: &egui::Context) {
+    pub fn top_bars(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         let mut run: Option<String> = None;
         // The original jumps to its Modify tab when a tool starts or something is selected, and
         // back to the tab it came from afterwards (seen in its open window).
@@ -1778,13 +1799,13 @@ impl App {
         }
         let round = crate::frame::corner(ctx);
         let mut tab_clicked = false;
-        egui::TopBottomPanel::top("qat").exact_height(crate::frame::HIGH).frame(bar(c2()).rounding(egui::Rounding { nw: round, ne: round, sw: 0.0, se: 0.0 })).show(ctx, |ui| {
+        egui::Panel::top("qat").exact_size(crate::frame::HIGH).frame(bar(c2()).corner_radius(egui::CornerRadius { nw: round as u8, ne: round as u8, sw: 0, se: 0 })).show(root, |ui| {
             ui.horizontal_centered(|ui| run = self.title_bar(ui));
         });
-        egui::TopBottomPanel::top("tabs").exact_height(36.0).frame(bar(c1())).show(ctx, |ui| {
+        egui::Panel::top("tabs").exact_size(36.0).frame(bar(c1())).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 // bigger tabs where the window is wide enough for all of them
-                let wide = ctx.screen_rect().width() >= 1320.0;
+                let wide = ctx.content_rect().width() >= 1320.0;
                 ui.spacing_mut().button_padding = if wide { egui::vec2(11.0, 6.0) } else { egui::vec2(5.0, 5.0) };
                 ui.spacing_mut().item_spacing.x = if wide { 3.0 } else { 1.0 };
                 ui.style_mut().text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(if wide { 14.0 } else { 12.0 }));
@@ -1858,7 +1879,7 @@ impl App {
                             for (look, name, id) in Look::ALL {
                                 if ui.selectable_label(self.kit.opts.theme == look, name).clicked() {
                                     run = Some(id.to_string());
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
@@ -1912,7 +1933,7 @@ impl App {
         });
         let ribbon_fill = if self.tab == modify_tab && !ctx_name.is_empty() { ctx_ribbon() } else { c1() };
         let (folded, peek) = (self.ribbon_folded, self.ribbon_peek);
-        let below_tabs = ctx.available_rect().top();
+        let below_tabs = ctx.content_rect().top();
         let mut body = |ui: &mut egui::Ui| {
             let tab = &TABS[self.tab.min(TABS.len() - 1)];
             let mut not_built: Option<&'static str> = None;
@@ -1983,12 +2004,12 @@ impl App {
                                 let resp = ui.add(egui::Label::new(RichText::new(format!("{}  ⏷", panel.name)).size(11.5).color(grey_text())).sense(egui::Sense::click())).on_hover_text("More tools of this panel");
                                 let popup_id = ui.make_persistent_id(("panel_down", tab.name, panel.name));
                                 if resp.clicked() {
-                                    ui.memory_mut(|m| m.toggle_popup(popup_id));
+                                    egui::Popup::toggle_id(ui.ctx(), popup_id);
                                 }
-                                egui::popup_below_widget(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                                crate::ui::popup_below(ui, popup_id, &resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                                     if let Some(c) = tool_list(ui, panel.down) {
                                         run = Some(c.to_string());
-                                        ui.memory_mut(|m| m.close_popup());
+                                        egui::Popup::close_all(ui.ctx());
                                     }
                                 });
                             }
@@ -2006,7 +2027,7 @@ impl App {
                                 for name in tab.more.split('|') {
                                     if ui.button(name).clicked() {
                                         not_built = Some(name);
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });
@@ -2019,10 +2040,10 @@ impl App {
             }
         };
         if !folded {
-            egui::TopBottomPanel::top("ribbon").exact_height(101.0).frame(bar(ribbon_fill)).show(ctx, body);
+            egui::Panel::top("ribbon").exact_size(101.0).frame(bar(ribbon_fill)).show(root, body);
         } else if peek {
             // over the drawing, as the original shows a folded ribbon's tab
-            let w = ctx.screen_rect().width();
+            let w = ctx.content_rect().width();
             let shown = egui::Area::new(egui::Id::new("ribbon peek")).fixed_pos(egui::pos2(0.0, below_tabs)).order(egui::Order::Foreground).show(ctx, |ui| {
                 bar(ribbon_fill).stroke(Stroke::new(1.0, c3())).show(ui, |ui| {
                     ui.set_width(w - 16.0);
@@ -2036,7 +2057,7 @@ impl App {
                 self.ribbon_peek = false;
             }
         }
-        self.options_bar(ctx);
+        self.options_bar(root);
         if let Some(id) = run {
             self.cmd(&id, ctx);
         }
@@ -2086,8 +2107,9 @@ impl App {
         shown
     }
     /// The choices of the tool in hand.
-    pub fn options_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("options").exact_height(32.0).frame(bar(c1())).show(ctx, |ui| {
+    pub fn options_bar(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
+        egui::Panel::top("options").exact_size(32.0).frame(bar(c1())).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 let u = self.doc.units;
                 match self.tool {
@@ -2180,9 +2202,10 @@ impl App {
         });
     }
 
-    pub fn status_bar(&mut self, ctx: &egui::Context) {
+    pub fn status_bar(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         let round = crate::frame::corner(ctx);
-        egui::TopBottomPanel::bottom("status").exact_height(27.0).frame(bar(c2()).rounding(egui::Rounding { nw: 0.0, ne: 0.0, sw: round, se: round })).show(ctx, |ui| {
+        egui::Panel::bottom("status").exact_size(27.0).frame(bar(c2()).corner_radius(egui::CornerRadius { nw: 0, ne: 0, sw: round as u8, se: round as u8 })).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
@@ -2191,10 +2214,10 @@ impl App {
                     crate::icons::draw(ui.painter(), egui::Rect::from_center_size(egui::pos2(r.rect.left() + 11.0, r.rect.center().y), egui::vec2(15.0, 15.0)), "sb_filter");
                     let pid = ui.make_persistent_id("selection filter");
                     if r.clicked() && !self.sel.is_empty() {
-                        ui.memory_mut(|m| m.toggle_popup(pid));
+                        egui::Popup::toggle_id(ui.ctx(), pid);
                     }
                     let mut kinds: Vec<(String, Vec<Id>)> = vec![];
-                    let open = ui.memory(|m| m.is_popup_open(pid));
+                    let open = egui::Popup::is_id_open(ui.ctx(), pid);
                     for id in self.sel.iter().filter(|_| open) {
                         let name = match self.doc.get(*id) {
                             Some(e) => e.kind.label().to_string(),
@@ -2208,7 +2231,7 @@ impl App {
                         }
                     }
                     kinds.sort();
-                    egui::popup::popup_above_or_below_widget(ui, pid, &r, egui::AboveOrBelow::Above, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                    crate::ui::popup_above(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                         ui.set_min_width(220.0);
                         roomy(ui);
                         ui.label(RichText::new("Keep selected").strong());
@@ -2219,7 +2242,7 @@ impl App {
                             }
                         }
                         if self.sel.is_empty() {
-                            ui.memory_mut(|m| m.close_popup());
+                            egui::Popup::close_all(ui.ctx());
                         }
                     });
                     let r = bar_picture(ui, if self.sel_pinned { "sb_pinned" } else { "sb_pinned_off" }, if self.sel_pinned { "Select pinned elements: on. Click so that pinned things cannot be picked." } else { "Select pinned elements: off. Pinned things cannot be picked; click to allow it." }, !self.sel_pinned);
@@ -2252,16 +2275,17 @@ impl App {
         });
     }
 
-    pub fn left_dock(&mut self, ctx: &egui::Context) {
+    pub fn left_dock(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         if !self.show_props && !self.show_browser {
             return;
         }
         // Width read from the original's default layout: 275.
-        egui::SidePanel::left("dock").default_width(275.0).width_range(220.0..=520.0).frame(egui::Frame::none().fill(c1()).stroke(Stroke::new(1.0, c3()))).show(ctx, |ui| {
+        egui::Panel::left("dock").default_size(275.0).size_range(220.0..=520.0).frame(egui::Frame::NONE.fill(c1()).stroke(Stroke::new(1.0, c3()))).show(root, |ui| {
             if self.show_props {
                 if self.show_browser {
                     let h = ui.available_height() * 0.52;
-                    egui::TopBottomPanel::top("props_pane").resizable(true).default_height(h).min_height(120.0).frame(egui::Frame::none()).show_inside(ui, |ui| {
+                    egui::Panel::top("props_pane").resizable(true).default_size(h).min_size(120.0).frame(egui::Frame::NONE).show(ui, |ui| {
                         if pane_title(ui, "Properties") {
                             self.show_props = false;
                         }
@@ -2275,7 +2299,7 @@ impl App {
                 }
             }
             if self.show_browser {
-                egui::CentralPanel::default().frame(egui::Frame::none()).show_inside(ui, |ui| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                     let title = format!("Project Browser - {}", self.doc.info.name);
                     if pane_title(ui, &title) {
                         self.show_browser = false;
@@ -2310,7 +2334,7 @@ impl App {
     }
     fn properties(&mut self, ui: &mut egui::Ui) {
         // at the bottom, as in the original: the rows in their groups, or by name from A to Z or Z to A
-        egui::TopBottomPanel::bottom("props_order").frame(egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(4.0, 2.0))).show_inside(ui, |ui| {
+        egui::Panel::bottom("props_order").frame(egui::Frame::NONE.fill(c2()).inner_margin(egui::Margin::symmetric(4, 2))).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 for (k, (id, tip)) in [("pp_grouped", "In their groups"), ("pp_az", "By name, from A to Z"), ("pp_za", "By name, from Z to A")].into_iter().enumerate() {
@@ -2325,7 +2349,7 @@ impl App {
         let before = self.doc.clone();
         let u = self.doc.units;
         egui::ScrollArea::vertical().id_salt("props_scroll").auto_shrink([false, false]).show(ui, |ui| {
-            egui::Frame::none().inner_margin(egui::Margin { left: 6.0, right: 4.0, top: 3.0, bottom: 6.0 }).show(ui, |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin { left: 6, right: 4, top: 3, bottom: 6 }).show(ui, |ui| {
             let all = self.sel.clone();
             let (kinds, ids) = self.prop_pick();
             let elems: Vec<Element> = ids.iter().filter_map(|i| self.doc.get(*i)).cloned().collect();
@@ -2547,26 +2571,26 @@ impl App {
 
     fn browser(&mut self, ui: &mut egui::Ui) {
         // as in the original: a row of buttons that choose what the tree shows, then a search box
-        egui::Frame::none().fill(c2()).inner_margin(egui::Margin::symmetric(4.0, 2.0)).show(ui, |ui| {
+        egui::Frame::NONE.fill(c2()).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 for (k, (name, tip)) in BROWSE.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
                     let on = self.browse == k;
                     if on {
-                        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()));
+                        ui.painter().rect(r, 2.0, selected(), Stroke::new(1.0, focus()), egui::StrokeKind::Middle);
                     } else if resp.hovered() {
-                        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()));
+                        ui.painter().rect(r, 2.0, hover(), Stroke::new(1.0, halo()), egui::StrokeKind::Middle);
                     }
                     browse_icon(ui.painter(), r.shrink(4.0), k);
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, *name));
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, *name));
                     if resp.on_hover_text(format!("{name}\n{tip}")).clicked() {
                         self.browse = k;
                     }
                 }
             });
         });
-        egui::Frame::none().inner_margin(egui::Margin::symmetric(6.0, 4.0)).show(ui, |ui| {
+        egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 4)).show(ui, |ui| {
             ui.add(egui::TextEdit::singleline(&mut self.browse_find).hint_text("🔍  Search").desired_width(f32::INFINITY));
         });
         let find = self.browse_find.trim().to_lowercase();
@@ -2671,12 +2695,12 @@ impl App {
                                     self.type_kind = *k;
                                     self.type_name = n.clone();
                                     self.dlg = Dlg::TypeProps;
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                                 if let Some(at) = n.split_once(" : ").and_then(|(f, _)| self.doc.kit.families.iter().position(|x| x.kind == *k && x.name == f)) {
                                     if ui.button("Edit Family...").clicked() {
                                         self.open_families(Some(at));
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 }
                             });
@@ -2791,17 +2815,17 @@ impl App {
                     roomy(ui);
                     if ui.button("Open").clicked() {
                         self.open_view(id);
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button("Rename...").clicked() {
                         self.text_buf = self.doc.view(id).map(|v| v.name.clone()).unwrap_or_default();
                         self.dlg = Dlg::Rename(id);
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button("Duplicate").clicked() {
                         self.open_view(id);
                         self.cmd("dup_view", ui.ctx());
-                        ui.close_menu();
+                        ui.close();
                     }
                     if ui.button("Delete").clicked() {
                         if self.doc.views.len() > 1 {
@@ -2811,7 +2835,7 @@ impl App {
                         } else {
                             self.status = "A project keeps at least one view.".into();
                         }
-                        ui.close_menu();
+                        ui.close();
                     }
                 });
             }
@@ -2828,8 +2852,9 @@ impl App {
         }
     }
 
-    pub fn view_tabs(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("view_tabs").exact_height(32.0).frame(bar(c2())).show(ctx, |ui| {
+    pub fn view_tabs(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
+        egui::Panel::top("view_tabs").exact_size(32.0).frame(bar(c2())).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 1.0;
                 let mut close: Option<Id> = None;
@@ -2844,7 +2869,7 @@ impl App {
                         ViewKind::Sheet => 4,
                         _ => 1,
                     };
-                    egui::Frame::none().fill(if on { pick(0xFFFFFF, 0x4E5A6E) } else { c2() }).stroke(Stroke::new(1.0, if on { focus() } else { c3() })).inner_margin(egui::Margin::symmetric(7.0, 3.0)).show(ui, |ui| {
+                    egui::Frame::NONE.fill(if on { pick(0xFFFFFF, 0x4E5A6E) } else { c2() }).stroke(Stroke::new(1.0, if on { focus() } else { c3() })).inner_margin(egui::Margin::symmetric(7, 3)).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         // a small picture of the kind of view before its name, as in the original
                         let (pic, pr) = ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::click());
@@ -2866,9 +2891,9 @@ impl App {
                     let r = ui.add(egui::Button::new(RichText::new("⏷").size(12.0)).frame(false)).on_hover_text("The open views");
                     let pid = ui.make_persistent_id("open views list");
                     if r.clicked() {
-                        ui.memory_mut(|m| m.toggle_popup(pid));
+                        egui::Popup::toggle_id(ui.ctx(), pid);
                     }
-                    egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                    crate::ui::popup_below(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
                         ui.set_min_width(220.0);
                         roomy(ui);
                         for id in self.open.clone() {
@@ -2898,8 +2923,9 @@ impl App {
         });
     }
 
-    pub fn view_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("view_bar").exact_height(31.0).frame(bar(c1())).show(ctx, |ui| {
+    pub fn view_bar(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
+        egui::Panel::bottom("view_bar").exact_size(31.0).frame(bar(c1())).show(root, |ui| {
             ui.horizontal_centered(|ui| {
                 let v0 = self.av();
                 let mut v = v0.clone();
@@ -2932,11 +2958,11 @@ impl App {
                     bar_list(ui, &r, "vb_sun", |ui| {
                         if ui.button("Solar Study...").clicked() {
                             run = Some("solar_study");
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button("Sun Settings...").clicked() {
                             run = Some("sun_settings");
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                 }
@@ -2947,7 +2973,7 @@ impl App {
                     for (label, id, needs) in [("Isolate Element", "isolate", true), ("Hide Element", "temp_hide", true), ("Reset Temporary Hide/Isolate", "reset_hide", false), ("Hide in View", "hide_elem", true), ("Hide Category in View", "hide_cat", true), ("Unhide All in View", "unhide_all", false)] {
                         if ui.add_enabled(any || !needs, egui::Button::new(label)).clicked() {
                             run = Some(id);
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                 });
@@ -3018,7 +3044,7 @@ impl App {
             Dlg::More(t) | Dlg::Kit(t) => t,
             Dlg::None => "",
         };
-        egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.screen_rect().center()).show(ctx, |ui| match dlg.clone() {
+        egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).pivot(egui::Align2::CENTER_CENTER).default_pos(ctx.content_rect().center()).show(ctx, |ui| match dlg.clone() {
             Dlg::Units => {
                 let mut nu = u;
                 ui.radio_value(&mut nu, UnitSys::Metric, "Millimetres  (areas in m², volumes in m³)");

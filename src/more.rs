@@ -1612,7 +1612,7 @@ mod tests {
                     let open = app.dlg.clone();
                     let before = app.doc.clone();
                     for _ in 0..3 {
-                        let _ = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.dialogs(ctx));
+                        let _ = ctx.run_pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.dialogs(ctx));
                     }
                     if app.dlg != open {
                         bad.push(format!("{id}: its window closed by itself"));

@@ -524,7 +524,7 @@ mod tests {
     fn picture(app: &mut App, ctx: &egui::Context, focused: bool) {
         let mut raw = egui::RawInput { focused, ..Default::default() };
         app.sys_take(&mut raw);
-        let _ = ctx.run(raw, |ctx| {
+        let _ = ctx.run_pass(raw, |ctx| {
             app.keys(ctx);
             app.sys_run(ctx);
         });
@@ -603,25 +603,30 @@ mod tests {
         assert_ne!(app.thin, thin);
     }
 
+    /// The text a frame put on the clipboard.
+    fn copied(out: &egui::FullOutput) -> String {
+        out.platform_output.commands.iter().find_map(|c| if let egui::OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).unwrap_or_default()
+    }
+
     #[test]
     fn the_edit_menu_works_in_a_text_box() {
         let ctx = egui::Context::default();
         let mut words = "hello".to_string();
         let mut frame = |events: Vec<egui::Event>, words: &mut String| {
-            ctx.run(egui::RawInput { focused: true, events, ..Default::default() }, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| ui.add(egui::TextEdit::singleline(words).id(egui::Id::new("box"))).request_focus());
+            ctx.run_ui(egui::RawInput { focused: true, events, ..Default::default() }, |root| {
+                egui::CentralPanel::default().show(root, |ui| ui.add(egui::TextEdit::singleline(words).id(egui::Id::new("box"))).request_focus());
             })
         };
         frame(vec![], &mut words);
         frame(vec![], &mut words);
         let e = |id: &str, clip: &str| edit_event(id, || clip.to_string()).unwrap();
         let out = frame(vec![e("edit:all", ""), e("edit:copy", "")], &mut words);
-        assert_eq!(out.platform_output.copied_text, "hello");
+        assert_eq!(copied(&out), "hello");
         frame(vec![e("edit:paste", "world")], &mut words);
         assert_eq!(words, "world", "Paste takes the place of what was selected");
         assert_eq!(e("edit:paste", "two\r\nlines"), egui::Event::Paste("two\nlines".into()));
         let out = frame(vec![e("edit:all", ""), e("edit:cut", "")], &mut words);
-        assert_eq!((words.as_str(), out.platform_output.copied_text.as_str()), ("", "world"));
+        assert_eq!((words.as_str(), copied(&out).as_str()), ("", "world"));
         // what is not typing is no key
         assert!(edit_event("save", String::new).is_none());
     }

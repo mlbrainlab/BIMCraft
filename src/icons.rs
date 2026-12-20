@@ -34,10 +34,10 @@ impl Pen<'_> {
         self.p.add(Shape::convex_polygon(self.pts(pts), fill, s));
     }
     fn rect(&self, a: (f32, f32), b: (f32, f32), fill: Color32, s: Stroke) {
-        self.p.rect(Rect::from_min_max(self.at(a.0, a.1), self.at(b.0, b.1)), 0.0, fill, s);
+        self.p.rect(Rect::from_min_max(self.at(a.0, a.1), self.at(b.0, b.1)), 0.0, fill, s, egui::StrokeKind::Middle);
     }
     fn round(&self, a: (f32, f32), b: (f32, f32), k: f32, fill: Color32, s: Stroke) {
-        self.p.rect(Rect::from_min_max(self.at(a.0, a.1), self.at(b.0, b.1)), self.size(k), fill, s);
+        self.p.rect(Rect::from_min_max(self.at(a.0, a.1), self.at(b.0, b.1)), self.size(k), fill, s, egui::StrokeKind::Middle);
     }
     fn circle(&self, c: (f32, f32), k: f32, fill: Color32, s: Stroke) {
         self.p.circle(self.at(c.0, c.1), self.size(k), fill, s);

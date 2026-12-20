@@ -192,13 +192,13 @@ impl Unseen {
         self.time += 0.1;
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 2400.0))), time: Some(self.time), events, focused: true, ..Default::default() };
         let (app, props) = (&mut self.app, self.props);
-        self.ctx.clone().run(raw, |ctx| {
-            app.options_bar(ctx);
+        self.ctx.clone().run_ui(raw, |ui| {
+            app.options_bar(ui);
             if props {
                 app.show_browser = false;
-                app.left_dock(ctx);
+                app.left_dock(ui);
             }
-            app.dialogs(ctx);
+            app.dialogs(&ui.ctx().clone());
         })
     }
     /// Lets windows open and settle, and reads what is in them.
@@ -232,7 +232,7 @@ impl Unseen {
                 } else {
                     "properties"
                 };
-                let mut name = n.name().unwrap_or("").trim().to_string();
+                let mut name = n.label().unwrap_or_default().trim().to_string();
                 let mut value = n.value().map(String::from).or(n.numeric_value().map(|x| format!("{x}"))).unwrap_or_default();
                 if n.role() == ComboBox && value.is_empty() {
                     value = painted.iter().find(|(p, _)| (r.x0..r.x1).contains(&(p.x as f64)) && (r.y0..r.y1).contains(&(p.y as f64))).map(|p| p.1.clone()).unwrap_or_default();
@@ -277,9 +277,9 @@ impl Unseen {
             return Err(format!("\"{}\" can't be used now", c.called()));
         }
         let (id, role) = (c.id, c.role);
-        let req = |action, data| Event::AccessKitActionRequest(accesskit::ActionRequest { action, target: id, data });
+        let req = |action, data| Event::AccessKitActionRequest(accesskit::ActionRequest { action, target_tree: accesskit::TreeId::ROOT, target_node: id, data });
         let Some(text) = text else {
-            self.frame(vec![req(accesskit::Action::Default, None)]);
+            self.frame(vec![req(accesskit::Action::Click, None)]);
             return Ok(());
         };
         let words = text.as_str().map(String::from).unwrap_or_else(|| text.to_string());

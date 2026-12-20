@@ -564,7 +564,7 @@ impl App {
                     if ui.button(*n).clicked() {
                         l.push((n.to_string(), t.to_string()));
                         (s.script, s.given, s.said) = (l.len() - 1, BTreeMap::new(), vec![]);
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });
@@ -654,7 +654,7 @@ impl App {
                         if ui.button(b.0).on_hover_text(b.3).clicked() {
                             let n = self.doc.kit.nodes.len() as f32;
                             self.doc.kit.nodes.push(Node { what: b.0.into(), text: if b.0.starts_with("Make") { String::new() } else { b.2.into() }, at: [40.0 + (n * 37.0) % 500.0, 40.0 + (n * 53.0) % 320.0], from: vec![0; b.1.len()] });
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                 });
@@ -721,7 +721,7 @@ impl App {
                 let body = egui::Rect::from_min_size(c, egui::vec2(wide, high));
                 let out = self.kit.extra.out.get(i).cloned();
                 let bad = matches!(out, Some(Err(_)));
-                p.rect(body, 5.0, if dark { egui::Color32::from_gray(52) } else { egui::Color32::WHITE }, egui::Stroke::new(1.0, if bad { egui::Color32::from_rgb(200, 70, 50) } else { egui::Color32::from_gray(140) }));
+                p.rect(body, 5.0, if dark { egui::Color32::from_gray(52) } else { egui::Color32::WHITE }, egui::Stroke::new(1.0, if bad { egui::Color32::from_rgb(200, 70, 50) } else { egui::Color32::from_gray(140) }), egui::StrokeKind::Middle);
                 let head = egui::Rect::from_min_size(c, egui::vec2(wide, 22.0));
                 p.rect_filled(head, 5.0, egui::Color32::from_rgb(60, 95, 130));
                 p.text(c + egui::vec2(8.0, 11.0), egui::Align2::LEFT_CENTER, &n.what, egui::FontId::proportional(12.5), egui::Color32::WHITE);
@@ -845,7 +845,7 @@ impl App {
         let (a, b) = if found[0].results.len() > 1 { (g, g + 1) } else { (0, g) };
         let (rect, _) = ui.allocate_exact_size(egui::vec2(420.0, 150.0), egui::Sense::hover());
         let p = ui.painter_at(rect);
-        p.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(150)));
+        p.rect_stroke(rect, 2.0, egui::Stroke::new(1.0, egui::Color32::from_gray(150)), egui::StrokeKind::Middle);
         let range = |k: usize| found.iter().map(|t| of(t, k)).fold((f64::MAX, f64::MIN), |m, x| (m.0.min(x), m.1.max(x)));
         let (ra, rb) = (range(a), range(b));
         let spot = |t: &run::Try| {

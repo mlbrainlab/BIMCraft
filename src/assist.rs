@@ -278,7 +278,7 @@ impl App {
             let text = serde_json::to_string_pretty(&serde_json::json!({"mcpServers": {"bimcraft": {"command": exe, "args": ["--mcp"]}}})).unwrap_or_default();
             ui.add(egui::Label::new(egui::RichText::new(&text).monospace().size(11.5)).wrap());
             if ui.button("Copy").clicked() {
-                ui.output_mut(|o| o.copied_text = text);
+                ui.ctx().copy_text(text);
             }
         });
         ui.collapsing("What it can be asked for", |ui| {
@@ -328,7 +328,7 @@ impl App {
             return;
         };
         // not in the middle of a drag, an outline or a word
-        if *before == self.doc.elems || ctx.input(|i| i.pointer.any_down()) || ctx.wants_keyboard_input() || !matches!(self.drag, Drag::None) || !self.pts.is_empty() {
+        if *before == self.doc.elems || ctx.input(|i| i.pointer.any_down()) || ctx.egui_wants_keyboard_input() || !matches!(self.drag, Drag::None) || !self.pts.is_empty() {
             return;
         }
         let before = std::mem::take(&mut self.kit.assist.seen).unwrap_or_default();
@@ -355,7 +355,7 @@ mod tests {
         for _ in 0..2000 {
             let wants: Vec<Want> = app.kit.assist.wants.iter().flat_map(|w| w.try_iter()).collect();
             wants.into_iter().for_each(|w| app.answer(w));
-            let _ = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.ask_window(ctx));
+            let _ = ctx.run_pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.ask_window(ctx));
             if let (Some(yes), Some(c)) = (say, app.kit.assist.asks.pop_front()) {
                 if yes { app.take_change(c) } else { let _ = c.reply.send(Err("The person refused this change".into())); }
             }

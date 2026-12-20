@@ -680,52 +680,58 @@ impl App {
             let id = egui::ViewportId::from_hash_of("assistant window");
             // it first appears where it used to be drawn: at the right of BIMCraft's window
             let at = *self.kit.chat.at.get_or_insert_with(|| ctx.input(|i| i.viewport().outer_rect).map(|r| r.right_top() + egui::vec2(-500.0, 180.0)).unwrap_or(egui::pos2(200.0, 200.0)));
-            let icon = self.kit.chat.icon.get_or_insert_with(|| Arc::new(egui::IconData { rgba: crate::icon::draw(128), width: 128, height: 128 })).clone();
+            let _ = at;
+            self.kit.chat.icon.get_or_insert_with(|| Arc::new(egui::IconData { rgba: crate::icon::draw(128), width: 128, height: 128 }));
+            if look.is_some() && self.frame == 60 {
+                crate::app::ask_picture(ctx, id);
+            }
+            if ctx.embed_viewports() {
+                inside = true;
+            }
+        }
+        if !inside {
+            let id = egui::ViewportId::from_hash_of("assistant window");
+            let at = self.kit.chat.at.unwrap_or(egui::pos2(200.0, 200.0));
+            let icon = self.kit.chat.icon.clone().unwrap_or_else(|| Arc::new(egui::IconData { rgba: crate::icon::draw(128), width: 128, height: 128 }));
             let level = if self.kit.opts.chat.front && look.is_none() { egui::WindowLevel::AlwaysOnTop } else { egui::WindowLevel::Normal };
             let b = egui::ViewportBuilder::default().with_title("BIMCraft Assistant").with_inner_size([480.0, 640.0]).with_min_inner_size([430.0, 380.0]).with_position(at).with_icon(icon).with_window_level(level).with_active(look.is_none());
-            if look.is_some() && self.frame == 60 {
-                ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Screenshot);
-            }
-            ctx.show_viewport_immediate(id, b, |ctx, class| {
-                if class == egui::ViewportClass::Embedded {
-                    inside = true;
-                    return;
-                }
+            ctx.show_viewport_immediate(id, b, |vui, _class| {
+                let ctx = &vui.ctx().clone();
                 self.kit.chat.own = true;
                 // Undo, Copy, Paste ... chosen in the system's menu bar while this window has the keyboard
                 if !self.kit.sys.wait.is_empty() && ctx.input(|i| i.viewport().focused) == Some(true) {
                     let typed = std::mem::take(&mut self.kit.sys.wait);
                     ctx.input_mut(|i| i.events.extend(typed));
                 }
-                egui::CentralPanel::default().show(ctx, |ui| self.chat_body(ui));
+                egui::CentralPanel::default().show(vui, |ui| self.chat_body(ui));
                 if ctx.input(|i| i.viewport().close_requested()) {
                     open = false;
                 }
-                let img = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
-                if let (Some(img), Some(p)) = (img, &look) {
-                    let _ = image::save_buffer(p, img.as_raw(), img.size[0] as u32, img.size[1] as u32, image::ExtendedColorType::Rgba8);
+                if let (Some(img), Some(p)) = (crate::app::take_picture(id), &look) {
+                    let _ = image::save_buffer(p, img.as_raw(), img.size()[0] as u32, img.size()[1] as u32, image::ExtendedColorType::Rgba8);
                 }
             });
         }
         if inside {
             self.kit.chat.own = false;
-            let at = ctx.screen_rect().right_top() + egui::vec2(-500.0, 180.0);
+            let at = ctx.content_rect().right_top() + egui::vec2(-500.0, 180.0);
             egui::Window::new("Assistant").open(&mut open).collapsible(true).resizable(true).default_pos(at).default_size([470.0, 560.0]).min_width(380.0).show(ctx, |ui| self.chat_body(ui));
         }
         self.kit.chat.open = open;
     }
     /// The assistant as a pane at the right of the window, from under the ribbon to the status bar,
     /// as the original has it. Drawn before the views, so they take what is left.
-    pub fn chat_dock(&mut self, ctx: &egui::Context) {
+    pub fn chat_dock(&mut self, root: &mut egui::Ui) {
+        let ctx = &root.ctx().clone();
         if !self.kit.chat.open || !self.kit.opts.chat.docked || std::env::var_os("BIMCRAFT_FLOAT").is_some() {
             return;
         }
         self.kit.chat.own = false;
-        egui::SidePanel::right("assistant_dock").default_width(330.0).width_range(300.0..=640.0).frame(egui::Frame::none().fill(crate::ui::c1()).stroke(egui::Stroke::new(1.0, crate::ui::c3()))).show(ctx, |ui| {
+        egui::Panel::right("assistant_dock").default_size(330.0).size_range(300.0..=640.0).frame(egui::Frame::NONE.fill(crate::ui::c1()).stroke(egui::Stroke::new(1.0, crate::ui::c3()))).show(root, |ui| {
             if crate::ui::pane_title(ui, "Assistant") {
                 self.kit.chat.open = false;
             }
-            egui::Frame::none().inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| self.chat_body(ui));
+            egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| self.chat_body(ui));
         });
     }
     fn chat_body(&mut self, ui: &mut egui::Ui) {
@@ -818,7 +824,7 @@ impl App {
                     for (id, about) in s.models {
                         if ui.button(format!("{id}  -  {about}")).clicked() {
                             self.kit.opts.chat.models.insert(s.id.into(), id.to_string());
-                            ui.close_menu();
+                            ui.close();
                         }
                     }
                     if !offered.is_empty() {
@@ -828,7 +834,7 @@ impl App {
                             for id in &offered {
                                 if ui.button(id).clicked() {
                                     self.kit.opts.chat.models.insert(s.id.into(), id.clone());
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         });
@@ -928,13 +934,13 @@ impl App {
                 ui.label(egui::RichText::new("Ask about the project, or ask for a change. Click one of these to start with it:").color(grey_text()));
                 ui.add_space(4.0);
                 for q in ["Which rooms are smaller than 10 m²?", "Check the model for problems.", "Add a 900 mm door in the middle of the north wall of the kitchen."] {
-                    let r = egui::Frame::none().stroke(egui::Stroke::new(1.0, crate::ui::c3())).rounding(4.0).inner_margin(egui::Margin::symmetric(10.0, 8.0)).show(ui, |ui| {
+                    let r = egui::Frame::NONE.stroke(egui::Stroke::new(1.0, crate::ui::c3())).corner_radius(4.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(format!("↪  {q}"));
                     });
                     let r = ui.interact(r.response.rect, egui::Id::new(("suggestion", q)), egui::Sense::click());
                     if r.hovered() {
-                        ui.painter().rect_stroke(r.rect, 4.0, egui::Stroke::new(1.0, crate::ui::focus()));
+                        ui.painter().rect_stroke(r.rect, 4.0, egui::Stroke::new(1.0, crate::ui::focus()), egui::StrokeKind::Middle);
                     }
                     if r.clicked() && agreed {
                         // (after what is typed already, not in its place)
@@ -948,7 +954,7 @@ impl App {
             for l in &lines {
                 match l {
                     Said::Me(t) => {
-                        egui::Frame::none().fill(crate::ui::pick(0xE3EEF8, 0x2F4258)).rounding(6.0).inner_margin(egui::Margin::symmetric(8.0, 6.0)).show(ui, |ui| {
+                        egui::Frame::NONE.fill(crate::ui::pick(0xE3EEF8, 0x2F4258)).corner_radius(6.0).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(t);
                         });
@@ -1195,7 +1201,7 @@ mod tests {
             turn(&talk(Wire::Anthropic, "https://example.test/v1"), &mut vec![], "Put a chair in.", &mut *host, &mut net, &AtomicBool::new(false), &mut |s| said.push(s)).map(|_| said)
         });
         for _ in 0..3000 {
-            let _ = ctx.run(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.assist_tick(ctx));
+            let _ = ctx.run_pass(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() }, |ctx| app.assist_tick(ctx));
             if t.is_finished() {
                 break;
             }

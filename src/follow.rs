@@ -806,7 +806,7 @@ mod tests {
         app.dlg = crate::app::Dlg::DimValue(grid);
         app.kit.dim.focus = true;
         for _ in 0..3 {
-            let _ = ctx.run(Default::default(), |ctx| app.dialogs(ctx));
+            let _ = ctx.run_pass(Default::default(), |ctx| app.dialogs(ctx));
         }
         assert!(app.dlg == crate::app::Dlg::DimValue(grid) && app.doc == was && app.kit.dim.text == "3000");
         // nothing to hold on to

@@ -185,7 +185,7 @@ impl App {
                 for n in STARTS {
                     if ui.button(n).clicked() {
                         self.add_start(n);
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });
@@ -392,7 +392,7 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                         let body = other_body(&Body::Extrusion(Outline::Rect(wide(), wide()), String::new()), k, f.feet);
                         f.forms.push(Form { name: format!("{} {}", name, f.forms.len() + 1), body, ..Default::default() });
                         (s.form, s.name) = (f.forms.len() - 1, None);
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
                 ui.separator();
@@ -404,7 +404,7 @@ fn shapes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Fam
                                 let ty = x.types.first().map(|t| t.name.clone()).unwrap_or_default();
                                 f.forms.push(Form { name: x.name.clone(), body: Body::Nested(x.name.clone(), ty, Default::default()), ..Default::default() });
                                 (s.form, s.name) = (f.forms.len() - 1, None);
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     }).response.on_disabled_hover_text("Make or load another family first");
@@ -620,7 +620,7 @@ fn plan_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Famil
                 if !new.is_empty() {
                     f.plan.extend(new);
                     s.mark = f.plan.len() - 1;
-                    ui.close_menu();
+                    ui.close();
                 }
             });
             if s.mark < f.plan.len() {
@@ -713,7 +713,7 @@ fn plan_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, old: &Famil
 fn plan_preview(ui: &mut egui::Ui, f: &Family, faces: &[ShapeFace], marks: &[PlanMark]) {
     let (r, _) = ui.allocate_exact_size(vec2(375.0, 400.0), Sense::hover());
     let p = ui.painter_at(r);
-    p.rect(r, 2.0, Color32::WHITE, Stroke::new(1.0, c3()));
+    p.rect(r, 2.0, Color32::WHITE, Stroke::new(1.0, c3()), egui::StrokeKind::Middle);
     let seen: Vec<P2> = faces.iter().flat_map(|f| &f.pts).map(|q| p2(q[0] as f64, q[1] as f64)).chain(marks.iter().flat_map(|k| &k.pts).map(|q| p2(q[0], q[1]))).chain([p2(0.0, 0.0)]).collect();
     let (lo, hi) = crate::kit::bounds(&seen);
     let (mid, k) = (lo.lerp(hi, 0.5), 330.0 / (hi.x - lo.x).max(hi.y - lo.y).max(0.1));
@@ -798,7 +798,7 @@ fn corners_ui(ui: &mut egui::Ui, which: usize, l: &mut Vec<Corner>, least: usize
     ui.horizontal_top(|ui| {
         let (r, resp) = ui.allocate_exact_size(vec2(170.0, 150.0), Sense::click_and_drag());
         let p = ui.painter_at(r);
-        p.rect(r, 2.0, field(), Stroke::new(1.0, c3()));
+        p.rect(r, 2.0, field(), Stroke::new(1.0, c3()), egui::StrokeKind::Middle);
         let seen: Vec<P2> = at.iter().flatten().copied().chain([p2(0.0, 0.0)]).collect();
         let (lo, hi) = crate::kit::bounds(&seen);
         // (while a corner is dragged the scale stays as it was, so the corner keeps under the pointer)
@@ -981,7 +981,7 @@ fn sizes_page(ui: &mut egui::Ui, s: &mut FamilyState, f: &mut Family, doc: &Doc,
 
 /// The shape as a picture: every point of it is compared by depth, so nothing shows through.
 pub fn picture(faces: &[ShapeFace], own: [u8; 3], yaw: f64, pitch: f64, near: f64, w: usize, h: usize) -> egui::ColorImage {
-    let mut img = egui::ColorImage::new([w, h], field());
+    let mut img = egui::ColorImage::filled([w, h], field());
     if faces.is_empty() {
         return img;
     }
@@ -1043,8 +1043,8 @@ pub fn picture(faces: &[ShapeFace], own: [u8; 3], yaw: f64, pitch: f64, near: f6
                         if z <= deep[at] {
                             continue;
                         }
-                        let was = img.pixels[at];
-                        img.pixels[at] = if glass {
+                        let was = img.pixels()[at];
+                        img.pixels_mut()[at] = if glass {
                             let m = |a: u8, b: f64| (a as f64 * 0.6 + b * 0.4) as u8;
                             Color32::from_rgb(m(was.r(), c[0]), m(was.g(), c[1]), m(was.b(), c[2]))
                         } else {
@@ -1068,7 +1068,7 @@ pub fn picture(faces: &[ShapeFace], own: [u8; 3], yaw: f64, pitch: f64, near: f6
             }
             let at = q[1] as usize * w + q[0] as usize;
             if q[2] + 1.5 >= deep[at] {
-                img.pixels[at] = line;
+                img.pixels_mut()[at] = line;
             }
         }
     }
@@ -1102,7 +1102,7 @@ fn preview(ui: &mut egui::Ui, s: &mut FamilyState, faces: &[ShapeFace], own: [u8
     if let Some((_, t)) = &s.pic {
         ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
-    ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, c3()));
+    ui.painter().rect_stroke(r, 2.0, Stroke::new(1.0, c3()), egui::StrokeKind::Middle);
     resp.on_hover_text("Drag to turn, scroll to come nearer");
 }
 
@@ -1137,7 +1137,7 @@ mod tests {
                 for form in 0..app.doc.kit.families[i].forms.len() {
                     (app.kit.family.tab, app.kit.family.form, app.kit.family.mark) = (tab, form, form);
                     for _ in 0..2 {
-                        let _ = ctx.run(Default::default(), |ctx| app.dialogs(ctx));
+                        let _ = ctx.run_pass(Default::default(), |ctx| app.dialogs(ctx));
                     }
                 }
             }
@@ -1191,7 +1191,7 @@ mod tests {
                 let n = f.values(0, &BTreeMap::new(), mm(200.0)).unwrap();
                 let l = f.build(&n, &[]).unwrap_or_else(|e| panic!("{k}: {e}"));
                 let img = picture(&l, [200, 100, 50], 0.6, 0.4, 1.0, 80, 80);
-                assert!(img.pixels.iter().filter(|p| **p != field()).count() > 300, "{k}");
+                assert!(img.pixels().iter().filter(|p| **p != field()).count() > 300, "{k}");
             }
         }
     }

@@ -670,7 +670,7 @@ fn closing_asks_to_save() {
     let close = |app: &mut App| {
         let mut raw = RawInput::default();
         raw.viewports.entry(ViewportId::ROOT).or_default().events.push(ViewportEvent::Close);
-        let o = ctx.run(raw, |ctx| app.closing(ctx));
+        let o = ctx.run_pass(raw, |ctx| app.closing(ctx));
         o.viewport_output.into_values().flat_map(|v| v.commands).any(|c| matches!(c, ViewportCommand::CancelClose))
     };
     let mut app = App::with(Doc::sample(), None);
@@ -679,7 +679,7 @@ fn closing_asks_to_save() {
     assert!(close(&mut app) && app.dlg == Dlg::Discard(LEAVE) && !app.kit.leave);
     // without being asked to close nothing happens; "Don't Save" lets it go
     app.dlg = Dlg::None;
-    let _ = ctx.run(RawInput::default(), |ctx| app.closing(ctx));
+    let _ = ctx.run_pass(RawInput::default(), |ctx| app.closing(ctx));
     assert!(app.dlg == Dlg::None);
     app.run_file_action(LEAVE);
     assert!(app.kit.leave && !close(&mut app));
