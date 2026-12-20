@@ -1186,7 +1186,7 @@ impl App {
         if self.tool != Tool::Select {
             return;
         }
-        let Some(id) = pick(prims, raw, 6.0 / cam.z, fill_first) else { return };
+        let Some(id) = pick(prims, raw, 6.0 / cam.z, fill_first).filter(|i| self.may_pick(*i)) else { return };
         if self.doc.view(id).is_some() {
             self.open_view(id);
             return;
@@ -1259,7 +1259,7 @@ impl App {
             self.drag = Drag::Box(o);
             return;
         }
-        match pick(prims, w, 6.0 / cam.z, fill_first) {
+        match pick(prims, w, 6.0 / cam.z, fill_first).filter(|i| self.may_pick(*i)) {
             Some(id) if self.doc.view(id).is_none() => {
                 if !self.sel.contains(&id) {
                     if mods.command || mods.shift {

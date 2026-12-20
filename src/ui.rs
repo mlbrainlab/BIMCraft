@@ -2112,7 +2112,8 @@ impl App {
                         ui.memory_mut(|m| m.toggle_popup(pid));
                     }
                     let mut kinds: Vec<(String, Vec<Id>)> = vec![];
-                    for id in &self.sel {
+                    let open = ui.memory(|m| m.is_popup_open(pid));
+                    for id in self.sel.iter().filter(|_| open) {
                         let name = match self.doc.get(*id) {
                             Some(e) => e.kind.label().to_string(),
                             None if self.doc.grids.iter().any(|g| g.id == *id) => "Grids".into(),
@@ -2207,17 +2208,20 @@ impl App {
     /// Gives the kinds selected with how many of each, and the things whose properties show.
     pub(crate) fn prop_pick(&mut self) -> (Vec<(Kind, usize)>, Vec<Id>) {
         let mut kinds: Vec<(Kind, usize)> = vec![];
-        for e in self.sel.iter().filter_map(|i| self.doc.get(*i)) {
-            match kinds.iter_mut().find(|(k, _)| *k == e.kind) {
+        // (one pass over the project, not one search per selected thing)
+        let picked: std::collections::HashSet<Id> = self.sel.iter().copied().collect();
+        let kind_of: std::collections::HashMap<Id, Kind> = if picked.is_empty() { Default::default() } else { self.doc.elems.iter().filter(|e| picked.contains(&e.id)).map(|e| (e.id, e.kind)).collect() };
+        for k in self.sel.iter().filter_map(|i| kind_of.get(i)) {
+            match kinds.iter_mut().find(|(x, _)| x == k) {
                 Some(x) => x.1 += 1,
-                None => kinds.push((e.kind, 1)),
+                None => kinds.push((*k, 1)),
             }
         }
         if self.prop_kind.is_some_and(|k| !kinds.iter().any(|(x, _)| *x == k)) {
             self.prop_kind = None;
         }
         let ids = match self.prop_kind {
-            Some(k) if kinds.len() > 1 => self.sel.iter().copied().filter(|i| self.doc.get(*i).is_some_and(|e| e.kind == k)).collect(),
+            Some(k) if kinds.len() > 1 => self.sel.iter().copied().filter(|i| kind_of.get(i) == Some(&k)).collect(),
             _ => self.sel.clone(),
         };
         (kinds, ids)
@@ -3429,6 +3433,18 @@ mod browser_tests {
         let fourth = add(&mut app);
         assert_eq!(app.doc.get(fourth).unwrap().prop("Option"), "Entry: Canopy");
         assert_eq!(app.doc.get(third).unwrap().prop("Option"), "");
+        // a teammate's things, which come in numbered above mine, are never given mine
+        app.push_undo();
+        let mut theirs = app.doc.elems[0].clone();
+        theirs.id = app.doc.next_id + 1_000_000;
+        theirs.props.remove("Workset");
+        theirs.props.remove("Option");
+        app.doc.elems.push(theirs.clone());
+        app.to_active_workset();
+        assert_eq!(app.doc.get(theirs.id).unwrap().prop("Option"), "");
+        // and opening a project ends the active workset and option
+        app.load_doc(Doc::sample(), None);
+        assert!(app.active_ws.is_empty() && app.active_opt.is_empty());
     }
     #[test]
     fn design_options_take_the_selection_and_give_it_back() {
@@ -3445,6 +3461,12 @@ mod browser_tests {
         app.active_opt.clear();
         app.cmd("opt_pick", &ctx);
         assert_eq!(app.active_opt, "Entry: Canopy");
+        // an option the project no longer has is not given
+        app.doc.kit.tables.insert("Design Options".into(), vec![]);
+        let other = app.doc.elems[1].id;
+        app.sel = vec![other];
+        app.cmd("opt_add", &ctx);
+        assert_eq!(app.doc.get(other).unwrap().prop("Option"), "");
     }
     #[test]
     fn pinned_things_are_picked_only_while_allowed() {

@@ -402,7 +402,9 @@ impl App {
         let opt = Some(self.active_opt.clone()).filter(|o| !o.is_empty() && self.doc.table("Design Options").iter().any(|r| format!("{}: {}", r[0], r[1]) == *o));
         for (name, give) in [("Workset", ws), ("Option", opt)] {
             let Some(give) = give else { continue };
-            for e in self.doc.elems.iter_mut().filter(|e| e.id >= mark && e.prop(name).is_empty()) {
+            // (below my next number: a teammate's numbers lie above it and are never mine)
+            let next = self.doc.next_id;
+            for e in self.doc.elems.iter_mut().filter(|e| e.id >= mark && e.id < next && e.prop(name).is_empty()) {
                 e.set_prop(name, &give);
             }
         }
@@ -1399,6 +1401,8 @@ impl App {
         self.doc = doc;
         // (nothing of another project is "made here": it keeps the worksets it has)
         self.ws_mark = None;
+        self.active_ws.clear();
+        self.active_opt.clear();
         self.last_edit = f64::INFINITY;
         self.undo.clear();
         self.redo.clear();

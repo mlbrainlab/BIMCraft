@@ -780,6 +780,8 @@ impl App {
     /// Synchronizes and says what happened. Earlier steps can no longer be undone afterwards:
     /// they would take other people's work back too.
     pub fn team_sync(&mut self, note: &str, write: bool) {
+        // what comes from the others is not made here: it keeps the worksets and options it has
+        self.ws_mark = None;
         let user = self.kit.opts.user.clone();
         let before = self.doc.kit.rev;
         match self.doc.sync_with(&user, note, write) {

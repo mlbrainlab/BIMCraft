@@ -590,7 +590,8 @@ impl App {
                 self.dlg = Dlg::More("Selection Sets");
             }
             "opt_add" => {
-                if self.active_opt.is_empty() {
+                let known = self.doc.table("Design Options").iter().any(|r| r.len() > 1 && format!("{}: {}", r[0], r[1]) == self.active_opt);
+                if self.active_opt.is_empty() || !known {
                     self.status = "Choose the design option in the status bar first (it says Main Model now).".into();
                 } else if self.sel.is_empty() {
                     self.status = "Select what goes into the design option first.".into();
@@ -613,6 +614,8 @@ impl App {
                     self.status = "Select one element of the design option to edit.".into();
                 } else if opt.is_empty() {
                     self.status = "That element belongs to the main model, not to a design option.".into();
+                } else if !self.doc.table("Design Options").iter().any(|r| r.len() > 1 && format!("{}: {}", r[0], r[1]) == opt) {
+                    self.status = format!("{opt} is not one of the project's design options (Manage > Design Options).");
                 } else {
                     self.active_opt = opt.clone();
                     self.status = format!("{opt} is the active design option now.");
