@@ -212,13 +212,13 @@ jobs:
 
           New in this version:
 
-          - Project Browser as in the original: a click picks a view, sheet, legend or schedule and the Properties pane shows its properties while the open view stays; a double click opens it. Branches open and close with their small box or a double click. The top of the views, schedules or sheets shows the browser's own properties (Folders and Filter).
-          - The type selector at the top of Properties shortens long names instead of pushing the pane off its edge.
-          - `setup.sh` installs BIMCraft on macOS and Linux from the newest release, and updates it when run again (see the README).
-          - On a Mac the app is signed and checked by Apple, so it opens without a warning.
-          - On Linux the window shows BIMCraft's icon in the dock and the app switcher once BIMCraft has its menu entry (setup.sh makes it).
-          - Each release file carries its version in its name, and `bimcraft --version` says which version is installed.
-          - The programs no longer keep the names of the computer accounts they were built on.
+          - Doors and windows loaded from family files show the family's own 3D shape, fitted to each of their sizes: frame and trim keep their width while the leaf or glass grows or shrinks, and the trim sits on the faces of the wall they stand in, however thick. Flipping one mirrors it.
+          - In plans they show the family's own lines: frame, swing and window lines, fitted the same way, with a door's swing kept round. Each line shows at the detail levels (coarse, medium, fine) the family gives it, and the faces of the wall below a window run across its opening.
+          - Window sizes written in feet and inches (2' - 2") are read in metric projects too, so each window type gets its own size.
+          - Door and window types from an opened project keep their shape for new doors and windows placed with them.
+          - `setup.sh` (was `install.sh`) installs or updates BIMCraft on macOS and Linux with one line in the Terminal; see the README.
+          - Each release has `SHA256SUMS.txt`, the fingerprint of each file, to check a download against.
+          - The README shows BIMCraft on Windows, macOS and Linux.
 
           The README lists what is still missing.
           EOF
