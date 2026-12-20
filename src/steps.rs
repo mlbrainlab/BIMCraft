@@ -139,6 +139,15 @@ fn is_tag(_: &Doc, e: &Element) -> bool {
 fn is_rebar(_: &Doc, e: &Element) -> bool {
     matches!(e.kind, Kind::Rebar) && e.pts.len() >= 2
 }
+fn is_area_reo(_: &Doc, e: &Element) -> bool {
+    e.kind == Kind::RebarArea && e.ty.starts_with("Area")
+}
+fn is_path_reo(_: &Doc, e: &Element) -> bool {
+    e.kind == Kind::RebarArea && e.ty.starts_with("Path")
+}
+fn is_fabric(_: &Doc, e: &Element) -> bool {
+    e.kind == Kind::RebarArea && e.ty.starts_with("Fabric")
+}
 fn is_line(_: &Doc, e: &Element) -> bool {
     e.kind.geo() == Geo::Line && e.pts.len() >= 2
 }
@@ -939,6 +948,7 @@ fn tag_note(a: &mut App, g: &Got) -> Out {
         "beam_note" => "<beam>",
         "bending" => "<bending>",
         "multi_rebar" => "<rebar>",
+        "area_reo_sym" | "path_reo_sym" | "fabric_sym" => "<reinforcement>",
         "keynote_elem" => "<keynote:element>",
         "keynote_mat" => "<keynote:material>",
         _ => "<keynote:user>",
@@ -2354,6 +2364,9 @@ pub const STEPS: &[Step] = &[
     Step { id: "view_ref", title: "View Reference", place: 'f', gets: &[Get::Pts(1, "click to place.")], opts: &[Opt::Text("View", "Section 1")], run: note_point },
     Step { id: "span_dir", title: "Span Direction", place: 'p', gets: &[Get::Elem(is_floor, "click a floor.")], opts: &[Opt::Num("Angle", 0.0)], run: tag_note },
     Step { id: "bending", title: "Rebar Bending Detail", place: 'f', gets: &[Get::Elem(is_rebar, "click a bar."), Get::Pts(1, "click where the drawing of it goes.")], opts: &[], run: tag_note },
+    Step { id: "area_reo_sym", title: "Area Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_area_reo, "click area reinforcement."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
+    Step { id: "path_reo_sym", title: "Path Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_path_reo, "click path reinforcement."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
+    Step { id: "fabric_sym", title: "Fabric Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_fabric, "click a fabric area or sheet."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
     Step { id: "multi_rebar", title: "Multi-Rebar Annotation", place: 'p', gets: &[Get::Elem(is_rebar, "click a set of bars."), Get::Pts(1, "click where the note goes.")], opts: &[], run: tag_note },
     Step { id: "cut_profile", title: "Cut Profile", place: 'p', gets: &[Get::Elem(is_wall, "click a wall."), Get::Poly("draw the shape it should show.")], opts: &[], run: cut_profile },
     Step { id: "displace", title: "Displace Elements", place: 'a', gets: &[Get::Elem(is_solid, "click an element in a 3D view.")], opts: &[Opt::Len("Up", 3000.0), Opt::Len("East", 0.0), Opt::Len("North", 0.0)], run: displace },
@@ -2546,6 +2559,9 @@ mod tests {
                     "unpaint" => drop(use_tool(&mut app, "paint")),
                     "unshow_hidden" => drop(use_tool(&mut app, "show_hidden")),
                     "multi_stairs" => drop(app.doc.add_level("Level 9", 60.0, false)),
+                    "area_reo_sym" => drop(use_tool(&mut app, "area_rebar")),
+                    "path_reo_sym" => drop(use_tool(&mut app, "path_rebar")),
+                    "fabric_sym" => drop(use_tool(&mut app, "fabric_area")),
                     "keynote_elem" => {
                         app.start_step(s.id);
                         app.step.vals.insert((s.id, "Key"), Val::Text("03.1".into()));

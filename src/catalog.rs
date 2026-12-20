@@ -314,9 +314,12 @@ pub const TABS: &[Tab] = &[
                 s("span_dir", "Span Direction", "Show which way a floor spans"),
                 s("stair_path", "Stair Path", "Show the walking line of a stair"),
                 s("bending", "Rebar Bending Detail", "Draw the shape of a bar"),
+                s("area_reo_sym", "Area", "Area Reinforcement Symbol: the bars and spacing of area reinforcement"),
+                s("path_reo_sym", "Path", "Path Reinforcement Symbol: the bars and spacing of path reinforcement"),
+                s("fabric_sym", "Fabric", "Fabric Reinforcement Symbol: the sheet type of fabric reinforcement"),
             ]),
         ],
-        more: "Beam System Symbol|Area Reinforcement Symbol|Path Reinforcement Symbol|Fabric Reinforcement Symbol",
+        more: "Beam System Symbol",
     },
     Tab {
         name: "Analyze",

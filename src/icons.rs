@@ -1655,6 +1655,26 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.6, 0.46), (0.76, 0.62), Stroke::new(1.2, blue));
             pen.circle((0.78, 0.64), 0.05, blue, Stroke::NONE);
         }
+        "area_reo_sym" | "path_reo_sym" | "fabric_sym" => {
+            let red = Color32::from_rgb(190, 80, 60);
+            if id == "fabric_sym" {
+                for k in 0..4 {
+                    let t = 0.14 + k as f32 * 0.16;
+                    pen.line((t, 0.1), (t, 0.62), Stroke::new(1.0, red));
+                    pen.line((0.06, t), (0.66, t), Stroke::new(1.0, red));
+                }
+            } else {
+                for k in 0..4 {
+                    let t = 0.14 + k as f32 * 0.16;
+                    pen.line((t, 0.1), (t, 0.62), Stroke::new(1.6, red));
+                }
+                if id == "path_reo_sym" {
+                    pen.line((0.06, 0.66), (0.66, 0.66), Stroke::new(1.2, blue));
+                }
+            }
+            pen.line((0.5, 0.5), (0.72, 0.78), Stroke::new(1.1, blue));
+            pen.rect((0.6, 0.72), (0.96, 0.94), paper, thin);
+        }
         _ => return false,
     }
     true

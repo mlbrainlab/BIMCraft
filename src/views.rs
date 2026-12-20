@@ -515,6 +515,7 @@ pub fn special_tag(doc: &Doc, tag: &Element, h: &Element) -> String {
             format!("{}\nT.O.S. {}", h.ty, fmt_len(top, u))
         }
         "<rebar>" => format!("{} x {}\nat {}", h.num("Number", 1.0), h.ty, fmt_len(h.d, u)),
+        "<reinforcement>" => format!("{}\nat {}", h.ty, fmt_len(h.d, u)),
         _ => String::new(),
     }
 }
