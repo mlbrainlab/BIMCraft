@@ -1927,3 +1927,31 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Activate Controls: with several walls selected, a grip of the second one can be dragged.
+    #[test]
+    fn activate_controls_lets_any_selected_grip_be_dragged() {
+        let mut app = App::with(Doc::sample(), None);
+        let plan = app.doc.views.iter().find(|v| v.kind.is_plan()).unwrap().id;
+        app.open_view(plan);
+        let v = app.av();
+        let walls: Vec<Id> = app.doc.elems.iter().filter(|e| e.kind == Kind::Wall && e.level == v.level).map(|e| e.id).take(2).collect();
+        assert_eq!(walls.len(), 2);
+        let prims = view_prims(&app.doc.clone(), &v, &Hide::default());
+        let (cam, rect) = (Cam { c: p2(0.0, 0.0), z: 20.0 }, egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 900.0)));
+        let g = app.grips(walls[1], &v)[0];
+        let at = to_screen(cam, rect, g);
+        for (on, grip) in [(false, false), (true, true)] {
+            app.sel = walls.clone();
+            app.all_grips = on;
+            app.drag = Drag::None;
+            app.drag_start(at, &prims, &v, cam, rect, false, egui::Modifiers::default());
+            // (at a corner two walls share, either one's grip answers)
+            assert_eq!(matches!(app.drag, Drag::Grip { id, .. } if walls.contains(&id)), grip, "controls on: {on}");
+        }
+    }
+}
