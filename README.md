@@ -237,7 +237,10 @@ lists views as the original does by default: by discipline, then by kind and typ
 in "Floor Plans (Architectural Plan)". Views from a Revit file keep the discipline and type the
 file gives them; views made here are Architectural. Manage, Additional Settings, Browser
 Organization can list them all together instead. Its tree has the original's dotted lines and
-a small picture before each view, sheet and family type.
+a small picture before each view, sheet and family type. As in the original, a click picks a view, sheet or
+schedule there and the Properties pane shows its properties while the open view stays; a double
+click opens it. A branch opens and closes with its small box or a double click; the top of the
+views, schedules or sheets shows the browser's own properties (its folders and filter).
 
 Every ribbon button has a picture of BIMCraft's own (no pictures of the original are used),
 and buttons the original shows as a picture alone are shown so here too. The rest of the window

@@ -158,6 +158,9 @@ pub struct App {
     pub browse: usize,
     /// Words the Project Browser's search box holds: only names with them show.
     pub browse_find: String,
+    /// What is picked in the Project Browser (as in the original, its properties show while
+    /// nothing in the drawing is selected); None: nothing.
+    pub browse_pick: Option<crate::ui::BrowsePick>,
     pub dlg: Dlg,
     pub clip: Vec<Element>,
     pub match_src: Option<(Kind, String)>,
@@ -321,6 +324,7 @@ impl App {
             show_browser: true,
             browse: 0,
             browse_find: String::new(),
+            browse_pick: None,
             dlg: Dlg::None,
             clip: vec![],
             match_src: None,

@@ -395,7 +395,7 @@ fn shown_row(ui: &mut egui::Ui, shown: &str) {
     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 24.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.add_space(4.0);
         let _ = picture_button(ui, false, "type_props", "Edit Type");
-        egui::ComboBox::from_id_salt("prop_kind").width((ui.available_width() - 14.0).max(60.0)).selected_text(shown).show_ui(ui, |_| {});
+        egui::ComboBox::from_id_salt("prop_kind").width((ui.available_width() - 14.0).max(60.0)).truncate().selected_text(shown).show_ui(ui, |_| {});
     });
     ui.add_space(2.0);
 }
@@ -1392,6 +1392,8 @@ pub fn icon(p: &egui::Painter, r: egui::Rect, id: &str, label: &str) {
             p.circle_filled(q(0.5, 0.76), 1.4, ink);
         }
         _ if crate::icons::draw(p, r, id) => {}
+        // (the browser's own properties: an empty picture, as in the original)
+        "blank" => {}
         _ => {
             p.rect(r.shrink(2.0), 4.0, paper, Stroke::new(1.0, c4()), egui::StrokeKind::Middle);
             let initials: String = label.split_whitespace().filter_map(|w| w.chars().next()).filter(|c| c.is_alphanumeric()).take(2).collect();
@@ -1437,6 +1439,45 @@ fn view_heading(kind: ViewKind, ty: Option<&str>) -> String {
         None => many.to_string(),
     }
 }
+/// What is picked in the Project Browser.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BrowsePick {
+    /// A view, legend, schedule or sheet: its properties show.
+    View(Id),
+    /// A branch that only holds others: the open view's properties show.
+    Folder(egui::Id),
+    /// The top of the views, schedules or sheets (what, and how they are grouped): the
+    /// browser's own properties show, how it sorts and which it shows.
+    Top(&'static str, String),
+}
+
+/// A branch of the tree, as in the original: its box, or a double click, opens and closes it;
+/// a click picks it. `force` opens or closes it once. Gives the branch's row, whether it was
+/// picked by this click, and what its rows gave.
+fn branch<R>(ui: &mut egui::Ui, salt: egui::Id, title: impl Into<egui::WidgetText>, default_open: bool, force: Option<bool>, picked: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> (egui::Response, bool, Option<R>) {
+    let id = ui.make_persistent_id(salt);
+    let open = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open).is_open();
+    let want = force.unwrap_or(open);
+    // (the band of a picked branch goes under its words: kept a place before them)
+    let band = ui.painter().add(egui::Shape::Noop);
+    let h = egui::CollapsingHeader::new(title).id_salt(salt).icon(plus_box).default_open(default_open).open(Some(want)).show(ui, add);
+    let r = h.header_response;
+    let on_box = r.interact_pointer_pos().is_some_and(|p| p.x < r.rect.left() + ui.spacing().indent);
+    let toggle = r.double_clicked() || (r.clicked() && on_box);
+    if toggle {
+        let mut st = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
+        st.set_open(!want);
+        st.store(ui.ctx());
+        ui.ctx().request_repaint();
+    }
+    let now = r.clicked() && !on_box;
+    if picked || now {
+        let band_rect = egui::Rect::from_min_max(egui::pos2(r.rect.left() + ui.spacing().indent - 2.0, r.rect.top()), r.rect.right_bottom());
+        ui.painter().set(band, egui::Shape::rect_filled(band_rect, 0.0, selected()));
+    }
+    (r, now, h.body_returned)
+}
+
 /// The small box with a plus or a minus that opens and closes a branch of the tree.
 fn plus_box(ui: &mut egui::Ui, openness: f32, resp: &egui::Response) {
     let c = resp.rect.center();
@@ -2291,6 +2332,10 @@ impl App {
         egui::ScrollArea::vertical().id_salt("props_scroll").auto_shrink([false, false]).show(ui, |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin { left: 6, right: 4, top: 3, bottom: 6 }).show(ui, |ui| {
             let all = self.sel.clone();
+            // (something selected in the drawing takes the place of what the browser picked)
+            if !all.is_empty() {
+                self.browse_pick = None;
+            }
             let (kinds, ids) = self.prop_pick();
             let elems: Vec<Element> = ids.iter().filter_map(|i| self.doc.get(*i)).cloned().collect();
             if let Some(e0) = elems.first().cloned() {
@@ -2312,7 +2357,7 @@ impl App {
                     let w = (ui.available_width() - 14.0).max(60.0);
                     if kinds.len() > 1 {
                         let mut pk = self.prop_kind;
-                        egui::ComboBox::from_id_salt("prop_kind").width(w).selected_text(shown).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("prop_kind").width(w).truncate().selected_text(shown).show_ui(ui, |ui| {
                             ui.selectable_value(&mut pk, None, format!("Common ({})", all.len()));
                             for (k, n) in &kinds {
                                 ui.selectable_value(&mut pk, Some(*k), format!("{} ({n})", k.label()));
@@ -2320,7 +2365,7 @@ impl App {
                         });
                         self.prop_kind = pk;
                     } else {
-                        egui::ComboBox::from_id_salt("prop_kind").width(w).selected_text(shown).show_ui(ui, |_| {});
+                        egui::ComboBox::from_id_salt("prop_kind").width(w).truncate().selected_text(shown).show_ui(ui, |_| {});
                     }
                 });
                 if matches!(e0.kind, Kind::Dim | Kind::RadDim) && ids.len() == 1 && e0.pts.len() == 3 {
@@ -2402,8 +2447,30 @@ impl App {
                         self.sel.clear();
                     }
                 });
+            } else if let Some(BrowsePick::Top(what, how)) = self.browse_pick.clone() {
+                // the browser's own properties, as in the original: which folders and which
+                // views it shows (both kept in the project's Browser Organization)
+                type_box(ui, "blank", &format!("Browser - {what}"), &how, &[], &mut String::new());
+                shown_row(ui, "Other (1)");
+                egui::Grid::new("prop_grid").num_columns(2).striped(true).min_col_width(112.0).show(ui, |ui| rows_in_order(ui, order, |ui| {
+                    sect(ui, "Other");
+                    for (row, tip) in [("Folders", "How the views are grouped and sorted"), ("Filter", "Which views the browser shows")] {
+                        if want(row) {
+                            ui.label(row);
+                            if ui.add_sized([ui.available_width().min(140.0), 18.0], egui::Button::new("Edit...")).on_hover_text(tip).clicked() {
+                                self.cmd("browser_org", ui.ctx());
+                            }
+                            ui.end_row();
+                        }
+                    }
+                }));
             } else {
-                let v0 = self.av();
+                // the view picked in the browser, else the open one
+                let vid = match &self.browse_pick {
+                    Some(BrowsePick::View(i)) if self.doc.view(*i).is_some() => *i,
+                    _ => self.active,
+                };
+                let v0 = self.doc.view(vid).cloned().unwrap_or_else(|| self.av());
                 let mut v = v0.clone();
                 type_box(ui, view_picture(v.kind), v.kind.one(), "", &[], &mut String::new());
                 shown_row(ui, &format!("{}: {}", v.kind.one(), v.name));
@@ -2486,6 +2553,10 @@ impl App {
                             if !v.takeoff && want("Columns and rows") {
                                 ui.label("Columns and rows");
                                 if ui.button("Edit...").clicked() {
+                                    // (its columns are set up in the schedule's own window)
+                                    if v.id != self.active {
+                                        self.open_view(v.id);
+                                    }
                                     self.sched.setup = Default::default();
                                     self.dlg = Dlg::Sched;
                                 }
@@ -2572,11 +2643,18 @@ impl App {
                     }
                 }
                 tree.sort_by(|a, b| a.0.cmp(&b.0));
+                let folder = match &self.browse_pick {
+                    Some(BrowsePick::Folder(f)) => Some(*f),
+                    _ => None,
+                };
+                let mut folder_now = None;
                 for t in &mut tree {
                     t.1.sort_by(|a, b| (KINDS.iter().position(|k| *k == a.0), &a.1).cmp(&(KINDS.iter().position(|k| *k == b.0), &b.1)));
                 }
                 let title = if by_discipline { "Views (Discipline)" } else { "Views (all)" };
-                egui::CollapsingHeader::new(title).id_salt("views_root").icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| {
+                let top = BrowsePick::Top("Views", if by_discipline { "Discipline".into() } else { "all".into() });
+                let picked = self.browse_pick.as_ref() == Some(&top);
+                let (_, now, _) = branch(ui, egui::Id::new("views_root"), title, true, force(true), picked, |ui| {
                     for (d, groups) in &tree {
                         let mut list = |ui: &mut egui::Ui| {
                             for (kind, ty) in groups {
@@ -2586,13 +2664,23 @@ impl App {
                             }
                         };
                         if by_discipline {
-                            let h = egui::CollapsingHeader::new(d.as_str()).id_salt(("discipline", d.as_str())).icon(plus_box).default_open(true).open(force(true)).show(ui, |ui| list(ui));
-                            twig_branch(ui, &h.header_response);
+                            let salt = egui::Id::new(("discipline", d.as_str()));
+                            let (r, now, _) = branch(ui, salt, d.as_str(), true, force(true), folder == Some(salt), |ui| list(ui));
+                            twig_branch(ui, &r);
+                            if now {
+                                folder_now = Some(salt);
+                            }
                         } else {
                             list(ui);
                         }
                     }
                 });
+                if now {
+                    self.pick_in_browser(top);
+                }
+                if let Some(f) = folder_now {
+                    self.pick_in_browser(BrowsePick::Folder(f));
+                }
             }
             if legends {
                 self.view_group(ui, ViewKind::Legend, "Legends", true, &find, changed, ("", &|v: &View| v.kind == ViewKind::Legend));
@@ -2612,13 +2700,20 @@ impl App {
             if !families {
                 return;
             }
-            egui::CollapsingHeader::new("Families").icon(plus_box).default_open(self.browse == 5).open(force(self.browse == 5 || !find.is_empty())).show(ui, |ui| {
+            let folder = match &self.browse_pick {
+                Some(BrowsePick::Folder(f)) => Some(*f),
+                _ => None,
+            };
+            let mut folder_now = None;
+            let fam_salt = egui::Id::new("families_root");
+            let (_, now, _) = branch(ui, fam_salt, "Families", self.browse == 5, force(self.browse == 5 || !find.is_empty()), folder == Some(fam_salt), |ui| {
                 for k in ALL_KINDS {
                     let names: Vec<String> = self.doc.types_of(*k).iter().map(|t| t.name.clone()).filter(|n| find.is_empty() || n.to_lowercase().contains(&find) || k.label().to_lowercase().contains(&find)).collect();
                     if names.is_empty() {
                         continue;
                     }
-                    let h = egui::CollapsingHeader::new(k.label()).id_salt(("fam", k.label())).icon(plus_box).open(force(!find.is_empty())).show(ui, |ui| {
+                    let salt = egui::Id::new(("fam", k.label()));
+                    let (r, now, _) = branch(ui, salt, k.label(), false, force(!find.is_empty()), folder == Some(salt), |ui| {
                         for n in names {
                             let r = leaf(ui, 5, false, RichText::new(&n)).on_hover_text("Click to place this type");
                             if r.clicked() {
@@ -2646,10 +2741,26 @@ impl App {
                             });
                         }
                     });
-                    twig_branch(ui, &h.header_response);
+                    twig_branch(ui, &r);
+                    if now {
+                        folder_now = Some(salt);
+                    }
                 }
             });
+            if now {
+                folder_now = Some(fam_salt);
+            }
+            if let Some(f) = folder_now {
+                self.pick_in_browser(BrowsePick::Folder(f));
+            }
         });
+    }
+
+    /// As in the original: picking in the Project Browser puts down what the drawing had
+    /// selected, and shows the picked thing's properties.
+    pub(crate) fn pick_in_browser(&mut self, what: BrowsePick) {
+        self.sel.clear();
+        self.browse_pick = Some(what);
     }
 
     /// The detail level a scale gives: from the project's own table when it has one.
@@ -2680,7 +2791,9 @@ impl App {
                 None => from_file.push((g.ty.clone(), 1)),
             }
         }
-        egui::CollapsingHeader::new("Groups").icon(plus_box).default_open(self.browse == 6).open((changed && (self.browse == 6 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+        let salt = egui::Id::new("groups_root");
+        let picked = self.browse_pick == Some(BrowsePick::Folder(salt));
+        let (_, now, _) = branch(ui, salt, "Groups", self.browse == 6, (changed && (self.browse == 6 || !find.is_empty())).then_some(true), picked, |ui| {
             if made.is_empty() && from_file.is_empty() {
                 ui.label(RichText::new("No groups. Select elements and use Create Group (GP).").color(grey_text()));
             }
@@ -2700,11 +2813,16 @@ impl App {
                 }
             }
         });
+        if now {
+            self.pick_in_browser(BrowsePick::Folder(salt));
+        }
     }
     /// Linked files, by kind.
     fn browse_links(&mut self, ui: &mut egui::Ui, find: &str, changed: bool) {
         let mut open = false;
-        egui::CollapsingHeader::new("Links").icon(plus_box).default_open(self.browse == 7).open((changed && (self.browse == 7 || !find.is_empty())).then_some(true)).show(ui, |ui| {
+        let salt = egui::Id::new("links_root");
+        let picked = self.browse_pick == Some(BrowsePick::Folder(salt));
+        let (_, now, _) = branch(ui, salt, "Links", self.browse == 7, (changed && (self.browse == 7 || !find.is_empty())).then_some(true), picked, |ui| {
             if self.doc.kit.links.is_empty() {
                 ui.label(RichText::new("Nothing is linked. Use the Link panel on the Insert tab.").color(grey_text()));
             }
@@ -2715,6 +2833,9 @@ impl App {
                 }
             }
         });
+        if now {
+            self.pick_in_browser(BrowsePick::Folder(salt));
+        }
         if open {
             self.cmd("manage_links", ui.ctx());
         }
@@ -2743,13 +2864,23 @@ impl App {
             ViewKind::Sheet => 4,
             _ => 1,
         };
-        let h = egui::CollapsingHeader::new(title).id_salt(("views", salt, title)).icon(plus_box).default_open(true).open(changed.then_some(true)).show(ui, |ui| {
+        let salt = egui::Id::new(("views", salt, title));
+        // the top of the schedules and of the sheets shows how the browser sorts them
+        let me = match kind {
+            ViewKind::Schedule if always => BrowsePick::Top("Schedules", "all".into()),
+            ViewKind::Sheet if always => BrowsePick::Top("Sheets", "all".into()),
+            _ => BrowsePick::Folder(salt),
+        };
+        let picked = self.browse_pick.as_ref() == Some(&me);
+        let (r, now, _) = branch(ui, salt, title, true, changed.then_some(true), picked, |ui| {
             for (id, name) in items {
-                // the open view in bold, as in the original
+                // the open view in bold, as in the original; a click picks it, a double click opens it
                 let shown = if self.active == id { RichText::new(name.clone()).strong() } else { RichText::new(name.clone()) };
-                let r = leaf(ui, picture, self.active == id, shown);
-                if r.clicked() {
+                let r = leaf(ui, picture, self.browse_pick == Some(BrowsePick::View(id)), shown);
+                if r.double_clicked() {
                     self.open_view(id);
+                } else if r.clicked() {
+                    self.pick_in_browser(BrowsePick::View(id));
                 }
                 r.context_menu(|ui| {
                     roomy(ui);
@@ -2786,9 +2917,12 @@ impl App {
                 self.dlg = Dlg::NewSchedule;
             }
         });
+        if now {
+            self.pick_in_browser(me);
+        }
         // (the groups at the top of the tree hang from nothing)
         if !matches!(kind, ViewKind::Legend | ViewKind::Schedule | ViewKind::Sheet) {
-            twig_branch(ui, &h.header_response);
+            twig_branch(ui, &r);
         }
     }
 
@@ -3526,6 +3660,32 @@ mod browser_tests {
         app.sel = walls.clone();
         assert_eq!(app.prop_pick().1, walls);
         assert_eq!(app.prop_kind, None);
+    }
+    #[test]
+    fn a_pick_in_the_browser_shows_until_something_is_selected() {
+        let mut app = crate::app::App::with(Doc::sample(), None);
+        let wall = app.doc.elems.iter().find(|e| e.kind == Kind::Wall).map(|e| e.id).unwrap();
+        let other = app.doc.views.iter().find(|v| v.id != app.active && v.kind == ViewKind::Plan).map(|v| v.id).unwrap();
+        let open = app.active;
+        app.sel = vec![wall];
+        // picking in the browser puts down the drawing's selection and opens nothing
+        app.pick_in_browser(BrowsePick::View(other));
+        assert!(app.sel.is_empty() && app.active == open);
+        let ctx = egui::Context::default();
+        let mut frame = |app: &mut crate::app::App| {
+            let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.left_dock(ui));
+        };
+        frame(&mut app);
+        assert_eq!(app.browse_pick, Some(BrowsePick::View(other)), "it stays while nothing is selected");
+        // selecting in the drawing takes its place
+        app.sel = vec![wall];
+        frame(&mut app);
+        assert_eq!(app.browse_pick, None);
+        // the top of the views shows the browser's own properties, drawn without trouble
+        app.sel.clear();
+        app.pick_in_browser(BrowsePick::Top("Views", "Discipline".into()));
+        frame(&mut app);
+        assert!(app.browse_pick.is_some());
     }
     #[test]
     fn what_is_made_goes_into_the_active_workset() {
