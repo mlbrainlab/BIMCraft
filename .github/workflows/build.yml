@@ -215,7 +215,8 @@ jobs:
           - The window follows the original more closely: the Properties pane (type box with a picture, the selection by kind, Edit Type, rows in groups or from A to Z), the row of small pictures under the drawing (scale, detail level, visual style, sun, hide and isolate, zoom), view tabs with the list of open views, the navigation bar, a Project Browser grouped by discipline with tree lines and a search, and the Assistant docked at the right.
           - Status bar: the selection filter with the number selected, the switch for picking pinned things, and the active workset and design option, which new things go into.
           - New buttons: Isolate Annotations; Beam System, Area, Path and Fabric reinforcement symbols; Viewports with Activate View and Deactivate View; Switch Windows and Tab Views; Add to Set and Pick to Edit for design options; selection sets; Panel Schedule Templates; Zoning By Sketch; the carbon View by category; Results Explorer; Cope Skewed; Ductwork Stiffener; Activate Controls; Piping Diagram.
-          - On a Mac: the menu bar shows BIMCraft's name and the window buttons sit in the quick-access row. On Linux the window has rounded corners.
+          - Collaborate tab: the big Collaborate button, which shares a project so that others can work on it.
+          - On a Mac: the menu bar shows BIMCraft's name and the window buttons sit in the quick-access row. On Linux the window has 18 px rounded corners and an even thin outline, and BIMCraft's own windows are as round.
           - The About window shows the version and the licenses of the libraries BIMCraft is built from, and can save them as a text file.
           - Settings that last only while BIMCraft is open: the A to Z order, the folded ribbon, the active workset and design option, Activate Controls.
 
