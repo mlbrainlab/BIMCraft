@@ -234,7 +234,9 @@ jobs:
           mv BIMCraft-Windows.zip "BIMCraft-$number-Windows.zip"
           mv BIMCraft-macOS.dmg "BIMCraft-$number-macOS.dmg"
           mv BIMCraft-Linux-x86_64.tar.gz "BIMCraft-$number-Linux-x86_64.tar.gz"
-          gh release create "$version" "BIMCraft-$number-Windows.zip" "BIMCraft-$number-macOS.dmg" "BIMCraft-$number-Linux-x86_64.tar.gz" --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
+          # each file's fingerprint, for anyone (or any launcher) checking the download
+          sha256sum "BIMCraft-$number-Windows.zip" "BIMCraft-$number-macOS.dmg" "BIMCraft-$number-Linux-x86_64.tar.gz" > SHA256SUMS.txt
+          gh release create "$version" "BIMCraft-$number-Windows.zip" "BIMCraft-$number-macOS.dmg" "BIMCraft-$number-Linux-x86_64.tar.gz" SHA256SUMS.txt --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
 
   # Writes how each part went to the branch "build-report", with the end of the log of what failed.
   report:

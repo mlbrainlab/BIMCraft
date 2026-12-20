@@ -329,6 +329,8 @@ publishes them together under **Releases**, once for each version number in `Car
 
 - Each release file carries its version in its name, as in `BIMCraft-0.10.0-macOS.dmg` (up to
   0.9.0 the names had no number).
+- Each release also has `SHA256SUMS.txt`, the fingerprint of every file in it. To check a
+  download: `sha256sum -c SHA256SUMS.txt --ignore-missing` (on a Mac: `shasum -a 256 -c ...`).
 - The macOS app works on Apple silicon and Intel Macs. It comes as a disk image: open it and
   drag BIMCraft onto Applications, or use `setup.sh` (see Install or update). From 0.8.0 on it is signed by a
   registered developer; a version that Apple has also checked (notarized) opens without a
