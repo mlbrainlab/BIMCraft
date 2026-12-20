@@ -93,6 +93,11 @@ fn main() -> eframe::Result<()> {
     // `--screenshot <file.png>`: start as usual, draw about 120 frames, save a picture of the window, and exit.
     let args: Vec<String> = std::env::args().collect();
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    // `--version`: say which version this is, and leave (install.sh reads it)
+    if args.iter().skip(1).any(|a| a == "--version") {
+        println!("BIMCraft {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     // `--js-worker`: the helper that runs an assistant's JavaScript (started by BIMCraft itself)
     if args.get(1).map(|a| a == "--js-worker").unwrap_or(false) {
         js::helper();

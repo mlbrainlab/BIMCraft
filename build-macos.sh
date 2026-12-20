@@ -2,11 +2,14 @@
 # Builds BIMCraft on a Mac and wraps it as BIMCraft.app (double-click to start).
 # Run from this folder:  sh build-macos.sh
 #   --universal   one program for both kinds of Mac (Apple silicon and Intel)
-#   --dmg         also a disk image, dist/BIMCraft-macOS.dmg: open it, drag BIMCraft onto Applications
+#   --dmg         also a disk image, dist/BIMCraft-<version>-macOS.dmg: open it, drag BIMCraft onto
+#                 Applications
 # To sign it as a registered developer, set SIGN_IDENTITY to the certificate's name
-# ("Developer ID Application: ..."); with --dmg, also set NOTARY_APPLE_ID, NOTARY_TEAM_ID and
-# NOTARY_PASSWORD (an app-specific password) so Apple checks it. Without them it is signed
-# without a name, and macOS warns the first time it is opened.
+# ("Developer ID Application: ..."); with --dmg, also let Apple check it (notarize it): either
+# set NOTARY_PROFILE to the name of a login saved on this Mac with
+#   xcrun notarytool store-credentials <name> --apple-id <Apple ID> --team-id <team>
+# or set NOTARY_APPLE_ID, NOTARY_TEAM_ID and NOTARY_PASSWORD (an app-specific password).
+# Without them it is signed without a name, and macOS warns the first time it is opened.
 # Needs Apple's command line tools (xcode-select --install) and Rust (https://rustup.rs).
 set -e
 cd "$(dirname "$0")"
@@ -84,9 +87,9 @@ echo "Done: $(pwd)/$APP"
 
 if [ "$DMG" = yes ]; then
     # A disk image with the app and a way to the Applications folder beside it.
-    IMAGE="dist/BIMCraft-macOS.dmg"
+    IMAGE="dist/BIMCraft-$VERSION-macOS.dmg"
     STAGE="dist/dmg"
-    rm -rf "$STAGE" "$IMAGE"
+    rm -rf "$STAGE" dist/BIMCraft-*macOS.dmg
     mkdir -p "$STAGE"
     # (ditto keeps the app's signature and permissions)
     ditto "$APP" "$STAGE/BIMCraft.app"
@@ -105,9 +108,12 @@ if [ "$DMG" = yes ]; then
     if [ -n "$SIGN_IDENTITY" ]; then
         codesign --force --timestamp --sign "$SIGN_IDENTITY" "$IMAGE"
     fi
-    if [ -n "$SIGN_IDENTITY" ] && [ -n "$NOTARY_APPLE_ID" ]; then
-        # Apple checks the disk image and the app in it, then its answer is attached to the
-        # image, so Macs open it without the "could not verify" warning
+    # Apple checks the disk image and the app in it, then its answer is attached to the image,
+    # so Macs open it without the "could not verify" warning
+    if [ -n "$SIGN_IDENTITY" ] && [ -n "${NOTARY_PROFILE:-}" ]; then
+        xcrun notarytool submit "$IMAGE" --wait --keychain-profile "$NOTARY_PROFILE"
+        xcrun stapler staple "$IMAGE"
+    elif [ -n "$SIGN_IDENTITY" ] && [ -n "${NOTARY_APPLE_ID:-}" ]; then
         xcrun notarytool submit "$IMAGE" --wait \
             --apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD"
         xcrun stapler staple "$IMAGE"

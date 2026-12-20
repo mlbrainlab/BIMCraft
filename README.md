@@ -264,6 +264,31 @@ follows the original as well:
   or by name (the three small buttons at its bottom left).
 - On Linux the window has rounded corners, as on macOS and Windows 11.
 
+## Install or update (macOS and Linux)
+
+`install.sh` puts the newest release in place the first time, and updates it each time it is
+run again. It downloads the file for your computer from the project's **Releases**, so nothing
+has to be built.
+
+```sh
+sh install.sh                    # install, or update to the newest release
+sh install.sh --check            # which version is installed, and which is newest
+sh install.sh --version 0.9.0    # that release instead (also to go back to it)
+sh install.sh --from BIMCraft-0.9.0-macOS.dmg   # from a release file already downloaded
+sh install.sh --uninstall        # take BIMCraft away (saved projects stay)
+```
+
+- **macOS:** BIMCraft goes into Applications (into your own Applications folder when the main
+  one cannot be written). Start it from Launchpad or Applications.
+- **Linux** (64-bit Intel and AMD, Ubuntu 22.04 or newer): it goes into
+  `~/.local/share/bimcraft`, with `bimcraft` to type in `~/.local/bin` and an entry in the
+  applications menu.
+- Close BIMCraft before an update: the script stops if it is open.
+- While the project is private, the download needs your GitHub sign-in: either the GitHub
+  command line tool signed in (`gh auth login`), or an access token that may read the project,
+  as in `GITHUB_TOKEN=... sh install.sh`. With `--from` no sign-in is needed.
+- On Windows, unpack the zip from **Releases** instead.
+
 ## Build it
 
 You need [Rust](https://rustup.rs).
@@ -271,7 +296,7 @@ You need [Rust](https://rustup.rs).
 | System | Command | Result |
 | --- | --- | --- |
 | Windows | `cargo build --release` | `target/release/bimcraft.exe` |
-| macOS | `sh build-macos.sh` (with `--dmg` also a disk image) | `dist/BIMCraft.app`, `dist/BIMCraft-macOS.dmg` |
+| macOS | `sh build-macos.sh` (with `--dmg` also a disk image) | `dist/BIMCraft.app`, `dist/BIMCraft-<version>-macOS.dmg` |
 | Ubuntu | `sh build-ubuntu.sh` | `target/release/bimcraft` |
 
 GitHub builds all three versions: open **Actions**, then **Build for Windows, macOS and
@@ -281,11 +306,16 @@ publishes them together under **Releases**, once for each version number in `Car
 (up to 0.3.0 only the Windows version), and writes how the build went to the branch
 `build-report`.
 
-- The macOS app works on Apple silicon and Intel Macs. It comes as a disk image
-  (`BIMCraft-macOS.dmg`): open it and drag BIMCraft onto Applications. Versions after 0.7.0
-  are signed by a registered developer and checked by Apple, so they open without a warning.
-  Earlier versions were not: macOS blocks them the first time; allow them in System Settings,
-  Privacy & Security.
+- Each release file carries its version in its name, as in `BIMCraft-0.10.0-macOS.dmg` (up to
+  0.9.0 the names had no number).
+- The macOS app works on Apple silicon and Intel Macs. It comes as a disk image: open it and
+  drag BIMCraft onto Applications, or use `install.sh`. From 0.8.0 on it is signed by a
+  registered developer; a version that Apple has also checked (notarized) opens without a
+  warning. 0.8.0 and 0.9.0 were not checked by Apple, so macOS asks the first time: allow it
+  in System Settings, Privacy & Security, Open Anyway. (When `install.sh` downloads it itself,
+  macOS does not ask: only files a browser downloads are marked for that question.) Versions up to 0.7.0 were not signed at all. `build-macos.sh` has Apple check the
+  disk image when it is given `NOTARY_PROFILE` (a login saved with `xcrun notarytool
+  store-credentials`) or the Apple ID, team and app-specific password.
 - On a Mac the menus are in the system's menu bar at the top of the screen (BIMCraft, File,
   Edit, View, Tools, Window, Help) with the usual Command keys, and the window has the
   system's own title bar. The Tools menu holds every button of the ribbon, so the search box
@@ -311,6 +341,7 @@ come with Revit 2027, and are skipped when those are not on the computer.
 | `--assist` | lets AI assistants use this window, this one time |
 | `--mcp` | connects an AI assistant to the open window |
 | `--mcp <file> --allow look` | lets an assistant work on a project file without a window; `look`, `values` or `all` |
+| `--version` | says which version this is, and exits (from 0.10.0 on) |
 
 ## More
 

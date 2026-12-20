@@ -111,18 +111,18 @@ jobs:
       - name: Check that Macs will open it without a warning
         if: ${{ steps.keychain.outcome == 'success' && env.NOTARY_APPLE_ID != '' }}
         run: |
-          xcrun stapler validate dist/BIMCraft-macOS.dmg
-          spctl --assess --type open --context context:primary-signature --verbose dist/BIMCraft-macOS.dmg
+          xcrun stapler validate dist/BIMCraft-*-macOS.dmg
+          spctl --assess --type open --context context:primary-signature --verbose dist/BIMCraft-*-macOS.dmg
       - name: Check the disk image (it opens, and the app in it is whole)
         run: |
-          hdiutil verify dist/BIMCraft-macOS.dmg
+          hdiutil verify dist/BIMCraft-*-macOS.dmg
           mkdir -p "$RUNNER_TEMP/image"
-          hdiutil attach dist/BIMCraft-macOS.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          hdiutil attach dist/BIMCraft-*-macOS.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
           codesign --verify --deep --strict "$RUNNER_TEMP/image/BIMCraft.app"
           test -x "$RUNNER_TEMP/image/BIMCraft.app/Contents/MacOS/bimcraft"
           test -L "$RUNNER_TEMP/image/Applications"
           hdiutil detach "$RUNNER_TEMP/image"
-          cp dist/BIMCraft-macOS.dmg BIMCraft-macOS.dmg
+          cp dist/BIMCraft-*-macOS.dmg BIMCraft-macOS.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: BIMCraft-macOS
@@ -205,9 +205,10 @@ jobs:
           cat > notes.md <<'EOF'
           Choose the file for your computer below; nothing has to be installed.
 
-          - **Windows (64-bit):** unpack `BIMCraft-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
-          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. MAC_SIGNING_NOTE
-          - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** unpack `BIMCraft-Linux-x86_64.tar.gz`, then start `bimcraft`.
+          - **Windows (64-bit):** unpack `BIMCraft-VERSION_NUMBER-Windows.zip`, then start `bimcraft.exe`. The program is not signed, so Windows may warn the first time.
+          - **macOS 11 or newer (Apple silicon and Intel):** `BIMCraft-VERSION_NUMBER-macOS.dmg`: open it, drag BIMCraft onto Applications, then start BIMCraft. MAC_SIGNING_NOTE
+          - **Linux (64-bit Intel and AMD, Ubuntu 22.04 or newer):** unpack `BIMCraft-VERSION_NUMBER-Linux-x86_64.tar.gz`, then start `bimcraft`.
+          - **macOS and Linux, to install or update in one step:** `sh install.sh` from the project (see the README).
 
           New in this version:
 
@@ -223,7 +224,13 @@ jobs:
             note="It is not signed by a registered developer, so macOS blocks it the first time; allow it in System Settings, Privacy \& Security."
           fi
           sed -i "s|MAC_SIGNING_NOTE|$note|" notes.md
-          gh release create "$version" BIMCraft-Windows.zip BIMCraft-macOS.dmg BIMCraft-Linux-x86_64.tar.gz --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
+          # each file with its version in its name
+          number="${version#v}"
+          sed -i "s|VERSION_NUMBER|$number|g" notes.md
+          mv BIMCraft-Windows.zip "BIMCraft-$number-Windows.zip"
+          mv BIMCraft-macOS.dmg "BIMCraft-$number-macOS.dmg"
+          mv BIMCraft-Linux-x86_64.tar.gz "BIMCraft-$number-Linux-x86_64.tar.gz"
+          gh release create "$version" "BIMCraft-$number-Windows.zip" "BIMCraft-$number-macOS.dmg" "BIMCraft-$number-Linux-x86_64.tar.gz" --target "$GITHUB_SHA" --title "BIMCraft $version" --notes-file notes.md
 
   # Writes how each part went to the branch "build-report", with the end of the log of what failed.
   report:
