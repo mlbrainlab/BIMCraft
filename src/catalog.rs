@@ -197,6 +197,7 @@ pub const TABS: &[Tab] = &[
                 b("air_terminal", "Air Terminal", "Place a diffuser"),
             ], &[("Sizing Calculator", "sizing"), ("Apply Sizes", "apply_sizes"), ("Flow Arrows", "flow_arrows")]),
             p("Fabrication", &[b("fabrication", "Fabrication Part", "Place a fabrication part"), b("multi_route", "Multi-Point Routing", "Route a run through several points")]),
+            p("MEP Detailing", &[b("duct_stiffener", "MEP Fabrication Ductwork Stiffener", "Put stiffener rings along a section of fabrication ductwork")]),
             p("Piping Diagrams", &[b("schematic", "Piping Diagram", "Draw a system as a diagram and build it in the model")]),
             p("Mechanical", &[b("mech_equipment", "Mechanical Equipment", "Place a unit"), b("dev_control", "Mechanical Control Device", "Place a thermostat or other control")]),
             p("Plumbing & Piping", &[
@@ -229,7 +230,7 @@ pub const TABS: &[Tab] = &[
                 i("plane_viewer", "Work Plane Viewer", "Look at the work plane in a view of its own"),
             ]),
         ],
-        more: "MEP Fabrication Ductwork Stiffener",
+        more: "",
     },
     Tab {
         name: "Insert",

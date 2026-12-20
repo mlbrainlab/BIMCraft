@@ -1935,6 +1935,37 @@ fn fabricate(a: &mut App, g: &Got) -> Out {
     a.sel = ids;
     Ok(format!("Made {} section(s) ready for fabrication.", n))
 }
+/// A section of fabrication ductwork (made by Fabrication Part).
+fn is_fab_duct(_: &Doc, e: &Element) -> bool {
+    e.kind == Kind::Duct && e.ty.starts_with("Fabrication") && e.pts.len() >= 2
+}
+/// Rings around a fabrication duct section, evenly spaced.
+fn stiffen(a: &mut App, g: &Got) -> Out {
+    let h = a.doc.get(g.ids[0]).cloned().ok_or("It is gone.")?;
+    let len = h.pts[0].dist(h.pts[1]);
+    let gap = a.num("Spacing").max(mm(100.0));
+    let n = ((len / gap).floor() as usize).saturating_sub(if (len / gap).fract() < 1e-6 { 1 } else { 0 });
+    if n == 0 {
+        return no("The section is shorter than the spacing; make the spacing smaller.");
+    }
+    // (none twice: rings already on this section go first)
+    let old: Vec<Id> = a.doc.elems.iter().filter(|e| e.kind == Kind::Fitting && e.ty == "Stiffener" && e.host == Some(h.id)).map(|e| e.id).collect();
+    a.doc.remove(&old);
+    let start = (len - gap * (n as f64 - 1.0)) / 2.0;
+    let d = (h.pts[1] - h.pts[0]).norm();
+    let mut ids = vec![];
+    for i in 0..n {
+        let p = h.pts[0] + d * (start + gap * i as f64);
+        ids.push(a.put(Kind::Fitting, Some("Volume Damper"), h.level, vec![p], |e| {
+            e.ty = "Stiffener".into();
+            (e.w, e.h, e.d, e.off) = (h.w + mm(40.0), h.h + mm(40.0), mm(6.0), h.off);
+            e.rot = d.angle();
+            e.host = Some(h.id);
+        }));
+    }
+    a.sel = ids;
+    Ok(format!("Added {} stiffener(s) at {}.", n, fmt_len(gap, a.doc.units)))
+}
 fn multi_route(a: &mut App, g: &Got) -> Out {
     let h = a.doc.get(g.ids[0]).cloned().ok_or("It is gone.")?;
     let (p, q) = (h.pts[0], h.pts[1]);
@@ -2379,6 +2410,7 @@ pub const STEPS: &[Step] = &[
     Step { id: "wire", title: "Wire", place: 'p', gets: &[Get::Pts(2, "click the two devices it connects.")], opts: &[Opt::Type(Kind::Wire), Opt::Num("Hot", 1.0), Opt::Num("Neutral", 1.0), Opt::Text("Circuit", "LP-1"), Opt::Pick("Home run", &["No", "Yes"])], run: wire },
     Step { id: "fabrication", title: "Fabrication Part", place: 'p', gets: &[Get::Elem(is_duct_pipe, "click a duct or pipe.")], opts: &[Opt::Len("Section length", 1200.0)], run: fabricate },
     Step { id: "multi_route", title: "Multi-Point Routing", place: 'p', gets: &[Get::Elem(is_run, "click the main run."), Get::Path("click every point to connect.")], opts: &[], run: multi_route },
+    Step { id: "duct_stiffener", title: "MEP Fabrication Ductwork Stiffener", place: 'p', gets: &[Get::Elem(is_fab_duct, "click a fabrication duct section.")], opts: &[Opt::Len("Spacing", 600.0)], run: stiffen },
     Step { id: "zone_sketch", title: "Zone by Sketch", place: 'p', gets: &[Get::Poly("draw around the spaces of the zone.")], opts: &[Opt::Text("Zone", "Zone 1")], run: zone_sketch },
     Step { id: "zone", title: "Zone", place: 'p', gets: &[Get::Elem(is_space, "click a space to put it in the zone.")], opts: &[Opt::Text("Zone", "Zone 1")], run: zone },
     Step { id: "dim_equal", title: "Equal Spacing", place: 'p', gets: &[Get::Path("click the things in a row, one after another."), Get::Pts(1, "click where the dimension goes.")], opts: &[], run: crate::tie::equal },
@@ -2600,6 +2632,15 @@ mod tests {
                     "unshow_hidden" => drop(use_tool(&mut app, "show_hidden")),
                     "multi_stairs" => drop(app.doc.add_level("Level 9", 60.0, false)),
                     "area_reo_sym" => drop(use_tool(&mut app, "area_rebar")),
+                    "duct_stiffener" => {
+                        // a section of fabrication ductwork, 4 long
+                        let lv = app.doc.views.iter().find(|v| v.id == plan).unwrap().level;
+                        let mut dt = app.doc.make(Kind::Duct, lv, None);
+                        dt.ty = "Fabrication Duct".into();
+                        dt.pts = vec![p2(120.0, 40.0), p2(124.0, 40.0)];
+                        (dt.w, dt.h) = (mm(400.0), mm(300.0));
+                        app.doc.elems.push(dt);
+                    }
                     "zone_sketch" => {
                         // a space where the outline is drawn
                         let lv = app.doc.views.iter().find(|v| v.id == plan).unwrap().level;

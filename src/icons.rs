@@ -1726,6 +1726,12 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.5, 0.18), (0.5, 0.86), thin);
             pen.rect((0.1, 0.06), (0.9, 0.2), blue, thin);
         }
+        "duct_stiffener" => {
+            pen.rect((0.06, 0.34), (0.94, 0.66), pale, s);
+            for x in [0.28, 0.5, 0.72] {
+                pen.rect((x - 0.04, 0.24), (x + 0.04, 0.76), blue, thin);
+            }
+        }
         _ => return false,
     }
     true
