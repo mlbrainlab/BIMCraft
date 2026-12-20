@@ -1428,6 +1428,7 @@ impl App {
         self.ws_mark = None;
         self.active_ws.clear();
         self.active_opt.clear();
+        self.from_sheet = None;
         self.last_edit = f64::INFINITY;
         self.undo.clear();
         self.redo.clear();

@@ -3455,6 +3455,36 @@ mod browser_tests {
         assert!(app.active_ws.is_empty() && app.active_opt.is_empty());
     }
     #[test]
+    fn the_new_symbols_say_what_they_are_placed_on() {
+        let mut doc = Doc::sample();
+        let lv = doc.levels[0].id;
+        let group = doc.new_id();
+        let mut beams = vec![];
+        for k in 0..3 {
+            let mut b = doc.make(Kind::Beam, lv, None);
+            b.pts = vec![p2(k as f64 * 2.0, 0.0), p2(k as f64 * 2.0, 8.0)];
+            b.group = group;
+            beams.push(b.id);
+            doc.elems.push(b);
+        }
+        let mut reo = doc.make(Kind::RebarArea, lv, None);
+        reo.ty = "Area Reinforcement 12 mm".into();
+        reo.d = 0.2;
+        let reo_id = reo.id;
+        doc.elems.push(reo);
+        let note = |doc: &mut Doc, host: Id, text: &str| {
+            let mut t = doc.make(Kind::Tag, lv, None);
+            t.host = Some(host);
+            t.text = text.into();
+            t.pts = vec![p2(1.0, 1.0)];
+            doc.tag_text(&t)
+        };
+        let words = note(&mut doc, beams[1], "<beam system>");
+        assert!(words.starts_with("3 x ") && words.contains("at "), "{words}");
+        let words = note(&mut doc, reo_id, "<reinforcement>");
+        assert!(words.starts_with("Area Reinforcement 12 mm") && words.contains("at "), "{words}");
+    }
+    #[test]
     fn the_panel_template_leaves_columns_out() {
         let mut doc = Doc::sample();
         let all = crate::reports::run("panel_schedules", &doc, &[], 0).unwrap();
