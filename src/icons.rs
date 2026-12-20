@@ -1675,6 +1675,15 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.5, 0.5), (0.72, 0.78), Stroke::new(1.1, blue));
             pen.rect((0.6, 0.72), (0.96, 0.94), paper, thin);
         }
+        "beam_sys_sym" => {
+            for k in 0..4 {
+                let t = 0.12 + k as f32 * 0.16;
+                pen.line((t, 0.08), (t, 0.6), Stroke::new(2.0, pale));
+            }
+            pen.line((0.06, 0.34), (0.66, 0.34), Stroke::new(1.0, blue));
+            pen.line((0.5, 0.5), (0.72, 0.78), Stroke::new(1.1, blue));
+            pen.rect((0.6, 0.72), (0.96, 0.94), paper, thin);
+        }
         _ => return false,
     }
     true

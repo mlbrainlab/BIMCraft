@@ -516,6 +516,15 @@ pub fn special_tag(doc: &Doc, tag: &Element, h: &Element) -> String {
         }
         "<rebar>" => format!("{} x {}\nat {}", h.num("Number", 1.0), h.ty, fmt_len(h.d, u)),
         "<reinforcement>" => format!("{}\nat {}", h.ty, fmt_len(h.d, u)),
+        "<beam system>" => {
+            // how many beams of the system, of what, and how far apart
+            let all: Vec<&Element> = doc.elems.iter().filter(|o| o.kind == Kind::Beam && h.group != 0 && o.group == h.group).collect();
+            let gap = match (all.first(), all.get(1)) {
+                (Some(a), Some(b)) if a.pts.len() >= 2 && b.pts.len() >= 2 => crate::geom::seg_dist(b.pts[0], a.pts[0], a.pts[1]).min(crate::geom::seg_dist(b.pts[1], a.pts[0], a.pts[1])),
+                _ => 0.0,
+            };
+            format!("{} x {}\nat {}", all.len(), h.ty, fmt_len(gap, u))
+        }
         _ => String::new(),
     }
 }

@@ -139,6 +139,10 @@ fn is_tag(_: &Doc, e: &Element) -> bool {
 fn is_rebar(_: &Doc, e: &Element) -> bool {
     matches!(e.kind, Kind::Rebar) && e.pts.len() >= 2
 }
+/// A beam of a beam system: the beams it made keep one group.
+fn is_system_beam(d: &Doc, e: &Element) -> bool {
+    e.kind == Kind::Beam && e.group != 0 && d.elems.iter().any(|o| o.id != e.id && o.kind == Kind::Beam && o.group == e.group)
+}
 fn is_area_reo(_: &Doc, e: &Element) -> bool {
     e.kind == Kind::RebarArea && e.ty.starts_with("Area")
 }
@@ -949,6 +953,7 @@ fn tag_note(a: &mut App, g: &Got) -> Out {
         "bending" => "<bending>",
         "multi_rebar" => "<rebar>",
         "area_reo_sym" | "path_reo_sym" | "fabric_sym" => "<reinforcement>",
+        "beam_sys_sym" => "<beam system>",
         "keynote_elem" => "<keynote:element>",
         "keynote_mat" => "<keynote:material>",
         _ => "<keynote:user>",
@@ -2364,6 +2369,7 @@ pub const STEPS: &[Step] = &[
     Step { id: "view_ref", title: "View Reference", place: 'f', gets: &[Get::Pts(1, "click to place.")], opts: &[Opt::Text("View", "Section 1")], run: note_point },
     Step { id: "span_dir", title: "Span Direction", place: 'p', gets: &[Get::Elem(is_floor, "click a floor.")], opts: &[Opt::Num("Angle", 0.0)], run: tag_note },
     Step { id: "bending", title: "Rebar Bending Detail", place: 'f', gets: &[Get::Elem(is_rebar, "click a bar."), Get::Pts(1, "click where the drawing of it goes.")], opts: &[], run: tag_note },
+    Step { id: "beam_sys_sym", title: "Beam System Symbol", place: 'p', gets: &[Get::Elem(is_system_beam, "click a beam of a beam system."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
     Step { id: "area_reo_sym", title: "Area Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_area_reo, "click area reinforcement."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
     Step { id: "path_reo_sym", title: "Path Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_path_reo, "click path reinforcement."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
     Step { id: "fabric_sym", title: "Fabric Reinforcement Symbol", place: 'p', gets: &[Get::Elem(is_fabric, "click a fabric area or sheet."), Get::Pts(1, "click where the symbol goes.")], opts: &[], run: tag_note },
@@ -2560,6 +2566,17 @@ mod tests {
                     "unshow_hidden" => drop(use_tool(&mut app, "show_hidden")),
                     "multi_stairs" => drop(app.doc.add_level("Level 9", 60.0, false)),
                     "area_reo_sym" => drop(use_tool(&mut app, "area_rebar")),
+                    "beam_sys_sym" => {
+                        // a beam system of three
+                        let lv = app.doc.views.iter().find(|v| v.id == plan).unwrap().level;
+                        let group = app.doc.new_id();
+                        for k in 0..3 {
+                            let mut b = app.doc.make(Kind::Beam, lv, None);
+                            b.pts = vec![p2(200.0 + k as f64 * 2.0, 0.0), p2(200.0 + k as f64 * 2.0, 8.0)];
+                            b.group = group;
+                            app.doc.elems.push(b);
+                        }
+                    }
                     "path_reo_sym" => drop(use_tool(&mut app, "path_rebar")),
                     "fabric_sym" => drop(use_tool(&mut app, "fabric_area")),
                     "keynote_elem" => {
