@@ -825,6 +825,9 @@ fn door_family_fitted_to_its_sizes() {
         let (end, open) = if a[1] < b[1] { (a, b) } else { (b, a) };
         let c = [open[0], end[1]];
         assert!((r(&end, c) - w / 12.0).abs() < 0.003 && arc.pts.iter().all(|p| (r(p, c) - w / 12.0).abs() < 0.003), "{w}: {:?}", arc.pts);
+        // the trim keeps its shape: its outer edge stands straight across, at the project's width
+        let trim: Vec<&[f64; 2]> = plan.iter().filter(|k| k.pts.len() == 2).flat_map(|k| k.pts.iter()).filter(|p| p[0].abs() > half - 0.01).collect();
+        assert!(!trim.is_empty() && trim.iter().all(|p| (p[0].abs() - half).abs() < 0.003), "{w}: {trim:?}");
         let wall = wall.expect("the wall it was made in");
         assert!((wall[0] + 0.198).abs() < 0.005 && (wall[1] - 0.177).abs() < 0.005, "{wall:?}");
         let pts = || faces.iter().flat_map(|f| f.pts.iter());
@@ -875,7 +878,12 @@ fn study_place_families() {
         let made = crate::rvt_family::family_shape(&path).unwrap_or_default();
         let before = d.types.len();
         let (_, kind) = crate::orig::add_family_with(&mut d, &fam, made.shape.as_ref());
-        names.extend(d.types[before..].iter().map(|t| (kind, t.name.clone())).take(1));
+        // (the size the file was saved at, and the last listed, fitted)
+        let new = &d.types[before..];
+        names.extend(new.first().into_iter().chain(new.last().filter(|_| new.len() > 1)).map(|t| (kind, t.name.clone())));
+    }
+    if let Ok(only) = std::env::var("BIMCRAFT_STUDY_ONLY") {
+        names.retain(|(_, n)| only.split(';').any(|o| n.contains(o)));
     }
     let walls: Vec<Element> = d.elems.iter().filter(|e| e.kind == Kind::Wall).cloned().collect();
     // the house's own doors and windows first, then more along each wall
@@ -905,12 +913,17 @@ fn study_place_families() {
             let arc = marks.iter().filter(|k| k.pts.len() > 2).map(|k| format!("{:.2}->{:.2}", dist(&k.pts[0]), dist(k.pts.last().unwrap()))).collect::<Vec<_>>();
             println!("MARKS {:55} w {:.2} {} marks, reach {:.2}, arcs from middle {:?} flip {} {}", e.ty, e.w, marks.len(), reach, arc, e.flip, e.flip2);
             let (c, dd, n, hw) = d.hosted_frame(e).unwrap();
+                }
+            }
             let rel = |p: &[f64; 2]| { let v = p2(p[0] - c.x, p[1] - c.y); (v.x * dd.x + v.y * dd.y, v.x * n.x + v.y * n.y) };
             let ys: Vec<f64> = marks.iter().flat_map(|k| k.pts.iter()).map(|p| rel(p).1).collect();
             println!("      across the wall {:.2}..{:.2} (wall half {:.2}), wall {:?} pts {:?}", ys.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MIN, f64::max), hw, e.shape.as_ref().unwrap().wall, e.pts);
         } else {
             println!("MARKS {:55} none", e.ty);
         }
+    }
+    for t in d.types.iter().filter(|t| t.name.contains("20\" x 36") || t.name.contains("29\" x 41") || t.name.contains("26\" x 44")) {
+        println!("TYPE {:?} w {:.3} h {:.3} d {:.3}", t.name, t.w, t.h, t.d);
     }
     println!("PLACED {}", d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window) && e.shape.is_some()).count());
     std::fs::write(out, serde_json::to_string_pretty(&d).unwrap()).unwrap();
@@ -951,6 +964,15 @@ fn study_family_curves() {
             let owners: Vec<String> = ["m_ownerDBViewId", "m_famId", "m_assocLevelId"].iter().map(|k| format!("{}={:?}", &k[2..], e.int(k))).collect();
             let others: Vec<String> = objs.iter().skip(1).map(cls).filter(|n| !["ParamValueSetInt", "GeomStepList", "GeomTable", "CellList", "CurveElemDriver", "CurveElemGStep", "PatternHelper", "GLine", "GArc"].contains(&n.as_str())).collect();
             println!("C {} sketch {} {} ints {:?} {} also {:?}", r.id, sketch, owners.join(" "), ints, geo.unwrap_or_default(), others);
+            return;
+        }
+        if let Ok(field) = std::env::var("BIMCRAFT_STUDY_FIELD") {
+            let (objs, _) = l.graph(r);
+            for o in &objs {
+                if let Some(v) = o.int(&field) {
+                    println!("FIELD {} {} {}", c.name, r.id, v);
+                }
+            }
             return;
         }
         if c.name == "GElement" && std::env::var("BIMCRAFT_STUDY_GSUM").is_ok() {
@@ -1085,5 +1107,40 @@ fn study_family_plans() {
         }
         println!("WALL {:60} block {:?} faces rule {:?}", path.file_name().unwrap().to_string_lossy(), s.host, crate::orig::opening_wall(&crate::rvt_shapes::RvtShape { host: None, ..s.clone() }));
         println!("PLAN {:60} {:3} lines ({arcs} curved), x {:.2}..{:.2} y {:.2}..{:.2}; 3D x {:.2}..{:.2} y {:.2}..{:.2}", path.file_name().unwrap().to_string_lossy(), s.plan.len(), lo[0], hi[0], lo[1], hi[1], s.lo[0], s.hi[0], s.lo[1], s.hi[1]);
+    }
+}
+
+#[test]
+fn family_sizes_in_feet_and_inches() {
+    use crate::units::UnitSys;
+    for u in [UnitSys::Metric, UnitSys::Imperial] {
+        let v = crate::orig::family_len("2' - 2\"", u);
+        assert!(v.is_some_and(|v| (v - 26.0 / 12.0).abs() < 1e-9), "{u:?}: {v:?}");
+        let v = crate::orig::family_len("2' - 10 1/2\"", u);
+        assert!(v.is_some_and(|v| (v - 34.5 / 12.0).abs() < 1e-9), "{u:?}: {v:?}");
+    }
+}
+
+/// For study (BIMCRAFT_STUDY_FIT = family file; BIMCRAFT_STUDY_FIT_TO = width,height in inches):
+/// faces of the fitted shape that reach past the frame and trim.
+#[test]
+fn study_fit_faces() {
+    let (Ok(file), Ok(to)) = (std::env::var("BIMCRAFT_STUDY_FIT"), std::env::var("BIMCRAFT_STUDY_FIT_TO")) else { return };
+    let file = std::path::Path::new(&file);
+    let (f, _) = crate::orig::read_all(file).unwrap();
+    let fam = f.family.unwrap();
+    let s = crate::rvt_family::family_shape(file).unwrap().shape.unwrap();
+    let kind = if fam.category.contains("Door") { Kind::Door } else { Kind::Window };
+    let (w0, h0, z0) = crate::orig::opening_fit(&fam, &s, kind, crate::units::UnitSys::Metric).expect("fit");
+    let v: Vec<f64> = to.split(',').map(|x| x.parse::<f64>().unwrap() / 12.0).collect();
+    let (faces, _, _) = crate::orig::reshape_opening(&s, kind, w0, h0, z0, v[0], v[1]);
+    let limit = s.hi[0].max(-s.lo[0]) + (v[0] - w0) * 0.5 + 0.01;
+    println!("FIT w0 {w0:.3} h0 {h0:.3} z0 {z0:.3} -> {:.3} x {:.3}; x limit {limit:.3}", v[0], v[1]);
+    for (i, (a, b)) in s.faces.iter().zip(&faces).enumerate() {
+        let xs = |f: &crate::model::ShapeFace| f.pts.iter().map(|p| p[0].abs()).fold(0.0f32, f32::max) as f64;
+        let span = |f: &[[f32; 3]], k: usize| (f.iter().map(|p| p[k]).fold(f32::MAX, f32::min), f.iter().map(|p| p[k]).fold(f32::MIN, f32::max));
+        if xs(b) > limit {
+            println!("   face {i}: {} pts; saved x {:?} z {:?} -> x {:?} z {:?}", a.pts.len(), span(&a.pts, 0), span(&a.pts, 2), span(&b.pts, 0), span(&b.pts, 2));
+        }
     }
 }

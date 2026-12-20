@@ -1112,7 +1112,7 @@ impl Doc {
             });
             let Some(([w, d, h], key, top)) = made else { continue };
             let (x, y) = if f.kind.geo() == Geo::Hosted { (if e.flip { -1.0 } else { 1.0 }, if e.flip2 { -1.0 } else { 1.0 }) } else { (1.0, 1.0) };
-            let shape = ShapeUse { def: key, m: [x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: true, wall: None };
+            let shape = ShapeUse { def: key, m: [x, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: true, wall: None, hole: None };
             if e.shape.as_ref() != Some(&shape) || !near(e.w, w) || !near(e.h, h) || (f.kind.geo() != Geo::Hosted && !near(e.d, d)) {
                 e.shape = Some(shape);
                 (e.w, e.h) = (w, h);

@@ -1213,6 +1213,8 @@ pub(crate) fn family_len(text: &str, fallback: UnitSys) -> Option<f64> {
             UnitSys::Metric => num / 304.8,
             UnitSys::Imperial => num,
         },
+        // (feet and inches, as in 2' - 10 1/2", whatever units the project uses)
+        _ if t.contains('\'') || t.contains('"') => return parse_len(t, UnitSys::Imperial),
         _ => return parse_len(t, fallback),
     };
     Some(feet)
@@ -1319,15 +1321,24 @@ pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0:
     // middle of the opening on that face, so that the arc stays round and meets the far side
     let faces_at = wall.map(|f| [f[0] as f64, f[1] as f64]).unwrap_or([s.lo[1], s.hi[1]]);
     let grow = w / w0.max(1e-6);
-    let flat = |p: &[f32; 3]| -> [f64; 2] {
-        let (x, y) = (p[0] as f64, p[1] as f64);
-        let face = if y > faces_at[1] { Some(faces_at[1]) } else if y < faces_at[0] { Some(faces_at[0]) } else { None };
-        match face {
-            Some(f) if kind == Kind::Door => [x * grow, f + (y - f) * grow],
-            _ => [mx(x), y],
-        }
+    // (a line reaching well past the trim on that face, half a foot and more, is part of the
+    // leaf or its swing; the trim and frame keep their own shape)
+    let swing = |l: &Vec<[f32; 3]>| -> Option<f64> {
+        let out = l.iter().map(|p| p[1] as f64).fold(f64::MIN, f64::max);
+        let back = l.iter().map(|p| p[1] as f64).fold(f64::MAX, f64::min);
+        (kind == Kind::Door).then_some(()).and(if out > faces_at[1] + 0.5 { Some(faces_at[1]) } else if back < faces_at[0] - 0.5 { Some(faces_at[0]) } else { None })
     };
-    let plan = s.plan.iter().map(|l| crate::model::PlanMark { pts: l.iter().map(flat).collect(), closed: false, pen: 1, dash: false, fill: None }).collect();
+    let plan = s
+        .plan
+        .iter()
+        .map(|l| {
+            let pts = match swing(l) {
+                Some(f) => l.iter().map(|p| [p[0] as f64 * grow, f + (p[1] as f64 - f) * grow]).collect(),
+                None => l.iter().map(|p| [mx(p[0] as f64), p[1] as f64]).collect(),
+            };
+            crate::model::PlanMark { pts, closed: false, pen: 1, dash: false, fill: None }
+        })
+        .collect();
     (faces, wall, plan)
 }
 
@@ -1434,7 +1445,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
                 (1u64 << 62) | (hs.finish() >> 3)
             };
             std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan, both: false, faces });
-            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def: own, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: false, wall });
+            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def: own, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: false, wall, hole: Some([(w * 0.5) as f32, h as f32]) });
             // (the hole in the wall is the rough opening the family states, where it does)
             let (rw, rh) = (get(&["Rough Width"]).filter(|r| *r >= w).unwrap_or(w), get(&["Rough Height"]).filter(|r| *r >= h).unwrap_or(h));
             d.types.push(ElemType { kind, name, w: rw, h: rh, d: depth, material });
@@ -1444,7 +1455,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
         if let Some(s) = shape {
             // (each size shows the saved shape stretched to its own sizes, from the family's zero point)
             let f = stretch.get(k).copied().unwrap_or([1.0; 3]);
-            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [f[0], 0.0, 0.0, 0.0, f[1], 0.0, 0.0, 0.0, f[2], 0.0, 0.0, 0.0], top: s.hi[2].max(0.0) * f[2], family: false, wall: None });
+            d.type_shapes.insert(type_key(kind, &name), ShapeUse { def, m: [f[0], 0.0, 0.0, 0.0, f[1], 0.0, 0.0, 0.0, f[2], 0.0, 0.0, 0.0], top: s.hi[2].max(0.0) * f[2], family: false, wall: None, hole: None });
         }
         d.types.push(ElemType { kind, name, w, h, d: depth, material });
         added += 1;
@@ -2560,6 +2571,6 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
             })
             .collect(),
     });
-    e.shape = Some(ShapeUse { def: key as u64, m, top, family: false, wall: None });
+    e.shape = Some(ShapeUse { def: key as u64, m, top, family: false, wall: None, hole: None });
     true
 }

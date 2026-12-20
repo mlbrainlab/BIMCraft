@@ -228,7 +228,7 @@ impl Doc {
                 w: (hi[0] - lo[0]) as f64,
                 d: (hi[1] - lo[1]) as f64,
                 h: (hi[2] - lo[2]) as f64,
-                shape: Some(ShapeUse { def: key, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top: (hi[2] - lo[2]) as f64, family: false, wall: None }),
+                shape: Some(ShapeUse { def: key, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top: (hi[2] - lo[2]) as f64, family: false, wall: None, hole: None }),
                 ..Default::default()
             });
             out.push(id);

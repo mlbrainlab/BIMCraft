@@ -1102,6 +1102,10 @@ pub struct ShapeUse {
     /// across the wall (its trim lies on them; in another wall it moves to that wall's faces)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall: Option<[f32; 2]>,
+    /// a door or window from a family file: half the width and the height of its opening, in
+    /// the shape's own measure (what stands in front of the opening stays with the leaf or sash)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hole: Option<[f32; 2]>,
 }
 /// The shapes of a project. Shared rather than copied, so that keeping a copy of the
 /// project for undo stays cheap however many shapes there are.
@@ -1128,14 +1132,24 @@ impl<'de> Deserialize<'de> for ShapeStore {
 pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>, u32);
 
 /// Across a door or window's wall: its trim moves to the faces of the wall it stands in, and
-/// what lies between keeps its depth, in the middle of the wall (`Doc::opening_fit`).
-pub fn across_wall(fit: Option<([f32; 2], f64)>, y: f64) -> f64 {
-    match fit {
-        Some(([lo, _], half)) if y <= lo as f64 => y - lo as f64 - half,
-        Some(([_, hi], half)) if y >= hi as f64 => y - hi as f64 + half,
-        Some(([lo, hi], _)) => y - (lo as f64 + hi as f64) * 0.5,
-        None => y,
+/// the rest keeps its depth, in the middle of the wall (`Doc::opening_fit`). `around`: the face
+/// or line belongs to what stands around the opening (`around_opening`).
+pub fn across_wall(fit: Option<([f32; 2], f64)>, around: bool, y: f64) -> f64 {
+    let ([lo, hi], half) = match fit {
+        Some(f) => (f.0.map(|v| v as f64), f.1),
+        None => return y,
+    };
+    match y {
+        y if y <= lo && around => y - lo - half,
+        y if y >= hi && around => y - hi + half,
+        y => y - (lo + hi) * 0.5,
     }
+}
+/// Whether a face or line of a door or window's shape, about its middle point `x` along the
+/// wall and `z` up, stands around the opening (frame, trim, sill) rather than in front of it
+/// (a leaf, a sash, a handle). Decided for a whole face, so that it stays in one piece.
+pub fn around_opening(hole: Option<[f32; 2]>, x: f64, z: f64) -> bool {
+    hole.map_or(true, |[hw, h]| x.abs() > hw as f64 - 0.01 || z > h as f64 - 0.01 || z < 0.01)
 }
 
 impl Doc {
@@ -1149,12 +1163,20 @@ impl Doc {
         let (o, angle) = self.shape_frame(e)?;
         let (m, fit) = if u.family { (u.m, None) } else { self.opening_fit(e, u) };
         let m = &m;
-        let at = |p: &[f64; 2]| {
-            let p = [p[0], across_wall(fit, p[1])];
+        let at = |p: &[f64; 2], around: bool| {
+            let p = [p[0], across_wall(fit, around, p[1])];
             let q = p2(m[0] * p[0] + m[3] * p[1] + m[9], m[1] * p[0] + m[4] * p[1] + m[10]).rot(angle);
             [o[0] + q.x, o[1] + q.y]
         };
-        Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(at).collect(), ..k.clone() }).collect(), def.both))
+        // (a line of a door or window's plan: around its opening as a face is, at the middle
+        // height of the opening; one reaching well out of the wall is the leaf or its swing)
+        let around = |k: &PlanMark| {
+            let n = k.pts.len().max(1) as f64;
+            let x = k.pts.iter().map(|p| p[0]).sum::<f64>() / n;
+            let out = fit.is_some_and(|(f, _)| k.pts.iter().any(|p| p[1] > f[1] as f64 + 0.5 || p[1] < f[0] as f64 - 0.5));
+            !out && around_opening(u.hole, x, u.hole.map_or(1.0, |h| h[1] as f64 * 0.5))
+        };
+        Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(|p| at(p, around(k))).collect(), ..k.clone() }).collect(), def.both))
     }
     /// How a door or window's shape stands: its directions, mirrored when the door or window is
     /// turned to its other hand or its other side, and where the faces of the wall the shape was
@@ -1234,9 +1256,8 @@ impl Doc {
         let (s, c) = angle.sin_cos();
         let (m, fit) = self.opening_fit(e, u);
         let m = &m;
-        let across = |y: f64| across_wall(fit, y);
-        let at = |p: &[f32; 3]| -> [f64; 3] {
-            let (px, py, pz) = (p[0] as f64, across(p[1] as f64), p[2] as f64);
+        let at = |p: &[f32; 3], around: bool| -> [f64; 3] {
+            let (px, py, pz) = (p[0] as f64, across_wall(fit, around, p[1] as f64), p[2] as f64);
             let l = [m[0] * px + m[3] * py + m[6] * pz + m[9], m[1] * px + m[4] * py + m[7] * pz + m[10], m[2] * px + m[5] * py + m[8] * pz + m[11]];
             [o[0] + c * l[0] - s * l[1], o[1] + s * l[0] + c * l[1], o[2] + l[2]]
         };
@@ -1246,6 +1267,10 @@ impl Doc {
             def.faces
                 .iter()
                 .map(|f| {
+                    let n = f.pts.len().max(1) as f64;
+                    let mid = |k: usize| f.pts.iter().map(|p| p[k] as f64).sum::<f64>() / n;
+                    let around = around_opening(u.hole, mid(0), mid(2));
+                    let at = |p: &[f32; 3]| at(p, around);
                     let mut pts: Vec<[f64; 3]> = f.pts.iter().map(at).collect();
                     if det < 0.0 {
                         pts.reverse();

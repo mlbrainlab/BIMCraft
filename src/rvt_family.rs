@@ -57,7 +57,9 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     let mut waiting: Option<i64> = None;
     // the lines of plan symbols drawn in the families: (family, sketch, points), whether each
     // sketch lies flat, and where each placed family stands
-    let mut lines: Vec<(i64, i64, Vec<[f64; 3]>)> = vec![];
+    let mut lines: Vec<(i64, i64, Vec<[f64; 3]>, i64)> = vec![];
+    // the line style that is never drawn (its number is the file's own; views name it)
+    let mut invisible: Option<i64> = None;
     let mut flat_sketches: HashMap<i64, bool> = HashMap::new();
     let mut placings: HashMap<i64, Trf> = HashMap::new();
     scan_records(path, &mut |l, r| {
@@ -131,8 +133,11 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
             let Some(sketch) = objs.iter().find(|o| o.class == member).and_then(|o| o.int("m_groupId")) else { return };
             let Some(curve) = e.link("m_pCurveDriver").and_then(|i| objs.get(i)).and_then(|d| d.link("m_pCrv")).and_then(|i| objs.get(i)) else { return };
             if let Some(pts) = curve_points(l, curve) {
-                lines.push((e.int("m_famId").unwrap_or(-1), sketch, pts));
+                lines.push((e.int("m_famId").unwrap_or(-1), sketch, pts, style_of(curve)));
             }
+        } else if name.starts_with("DBView") && invisible.is_none() {
+            let (objs, _) = l.graph(r);
+            invisible = objs.iter().find_map(|o| o.int("m_invisibleGStyleId")).filter(|i| *i > 0);
         } else if name == "VarSketch" {
             let (objs, _) = l.graph(r);
             let plane = l.number("Plane");
@@ -225,7 +230,8 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     }
     // its plan symbol: the lines drawn flat in the family itself, and those that the families
     // placed in it show from above, at the size they are placed at
-    let mut plan: Vec<Vec<[f32; 3]>> = lines.iter().filter(|(f, sketch, _)| *f == main && flat_sketches.get(sketch) == Some(&true)).map(|(_, _, p)| p.iter().map(|q| q.map(|v| v as f32)).collect()).collect();
+    let shown = |style: i64| Some(style) != invisible;
+    let mut plan: Vec<Vec<[f32; 3]>> = lines.iter().filter(|(f, sketch, _, style)| *f == main && flat_sketches.get(sketch) == Some(&true) && shown(*style)).map(|(_, _, p, _)| p.iter().map(|q| q.map(|v| v as f32)).collect()).collect();
     let mut placed: Vec<(i64, Trf)> = pieces.iter().filter(|(id, p)| p.family == main && !p.form && p.symbol > 0 && !hosts.contains(id)).filter_map(|(id, p)| Some((p.symbol, *placings.get(id)?))).collect();
     placed.sort_by_key(|p| p.0);
     if !placed.is_empty() {
@@ -233,7 +239,7 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
         let mut seen_from_above: HashMap<i64, (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>)> = HashMap::new();
         scan_records(path, &mut |l, r| {
             if !r.header && r.class != 0 && r.class == l.number("GElement") && wanted.contains(&r.id) {
-                seen_from_above.insert(r.id, plan_lines(l, r));
+                seen_from_above.insert(r.id, plan_lines(l, r, invisible));
             }
         })?;
         for (symbol, t) in &placed {
@@ -255,6 +261,14 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
 /// The whole-number value (set to 1) a line drawn for views has, and a form's outline has not.
 /// Found by looking at the sample door and window families.
 const SYMBOLIC: i64 = -1006206;
+
+/// The line style a drawn line or arc has (-1: its element's own).
+fn style_of(c: &crate::rvt::Obj) -> i64 {
+    match c.part("m_GInfo", "m_categoryId") {
+        Some(Val::Int(i)) => *i,
+        _ => -1,
+    }
+}
 
 /// A line or arc's points, in feet: an arc in steps of at most an eighth of a right angle.
 fn curve_points(l: &crate::rvt::Layout, c: &crate::rvt::Obj) -> Option<Vec<[f64; 3]>> {
@@ -282,7 +296,7 @@ fn curve_points(l: &crate::rvt::Layout, c: &crate::rvt::Obj) -> Option<Vec<[f64;
 /// those kept for looking straight down at it (the record keeps a second set for looking up,
 /// and others for the sides and for 3D); and apart, those kept for every view. Found by looking at the sample door and window
 /// families: their swing and plan symbol stand under that condition, at the size placed.
-fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record) -> (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) {
+fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record, invisible: Option<i64>) -> (Vec<Vec<[f64; 3]>>, Vec<Vec<[f64; 3]>>) {
     let (objs, whole) = l.graph(r);
     if !whole {
         return (vec![], vec![]);
@@ -311,6 +325,9 @@ fn plan_lines(l: &crate::rvt::Layout, r: &crate::rvt::Record) -> (Vec<Vec<[f64; 
             continue;
         }
         if let Some(pts) = curve_points(l, o) {
+            if invisible.is_some() && Some(style_of(o)) == invisible {
+                continue;
+            }
             // (a line under no condition shows in every view: in a plan, unless it stands
             // upright and so is seen end on)
             let pts: Vec<[f64; 3]> = pts.into_iter().map(|p| trf.as_ref().map_or(p, |t| place(t, p))).collect();
