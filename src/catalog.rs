@@ -598,6 +598,7 @@ pub const TABS: &[Tab] = &[
                 i("linework", "Linework", "Change the look of one edge in this view"),
                 i("demolish", "Demolish", "Mark the selection as demolished"),
             ]),
+            p("Controls", &[b("activate_controls", "Activate", "Activate Controls: show the grips of everything selected, not only of one (again: off)")]),
             p("Modify", &[
                 i("align", "Align", "Click a reference line, then the element to line up (AL)"),
                 i("move", "Move", "Two clicks: from and to (MV)"),
@@ -630,7 +631,7 @@ pub const TABS: &[Tab] = &[
                 i("create_similar", "Create Similar", "Place more of the selected kind (CS)"),
             ]),
         ],
-        more: "Activate Controls",
+        more: "",
     },
 ];
 

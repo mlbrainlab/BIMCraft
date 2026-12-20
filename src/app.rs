@@ -140,6 +140,8 @@ pub struct App {
     pub sel_pinned: bool,
     /// The sheet a placed view was activated from (View > Viewports), to go back to.
     pub from_sheet: Option<Id>,
+    /// Modify > Activate Controls: the grips of every selected thing, not only of one.
+    pub all_grips: bool,
     /// The order of the Properties pane's rows: 0 in their groups, 1 from A to Z, 2 from Z to A.
     pub prop_order: u8,
     /// The ribbon is folded to its tabs; `ribbon_peek`: a tab's buttons show over the drawing for now.
@@ -309,6 +311,7 @@ impl App {
             prop_kind: None,
             sel_pinned: true,
             from_sheet: None,
+            all_grips: false,
             prop_order: 0,
             ribbon_folded: false,
             ribbon_peek: false,
@@ -1277,6 +1280,10 @@ impl App {
                     }
                     None => self.status = "Select a view on a sheet first, then Activate View.".into(),
                 }
+            }
+            "activate_controls" => {
+                self.all_grips = !self.all_grips;
+                self.status = if self.all_grips { "The grips of everything selected show; drag any of them.".into() } else { "Grips show when one thing is selected.".into() };
             }
             "deactivate_view" => match self.from_sheet.take().filter(|s| self.doc.view(*s).is_some()) {
                 Some(s) => self.open_view(s),

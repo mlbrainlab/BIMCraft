@@ -1709,6 +1709,14 @@ pub fn draw(p: &Painter, r: Rect, id: &str) -> bool {
             pen.line((0.4, 0.4), (0.62, 0.2), Stroke::new(1.6, red));
             pen.dashed(&[(0.06, 0.2), (0.62, 0.2)], Stroke::new(1.0, blue));
         }
+        "activate_controls" => {
+            pen.line((0.14, 0.3), (0.86, 0.3), Stroke::new(1.4, red));
+            pen.line((0.14, 0.18), (0.14, 0.42), Stroke::new(1.2, red));
+            pen.line((0.86, 0.18), (0.86, 0.42), Stroke::new(1.2, red));
+            pen.line((0.5, 0.42), (0.5, 0.9), Stroke::new(1.4, blue));
+            pen.circle((0.5, 0.9), 0.06, paper, Stroke::new(1.2, blue));
+            pen.circle((0.5, 0.42), 0.06, paper, Stroke::new(1.2, blue));
+        }
         _ => return false,
     }
     true

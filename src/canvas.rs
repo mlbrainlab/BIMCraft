@@ -7,6 +7,8 @@ use crate::ui::{c2, dark_paper, pick as tint};
 use crate::units::*;
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use std::collections::{HashMap, HashSet};
+/// The most selected things whose grips Activate Controls shows at once.
+const GRIPS_MOST: usize = 200;
 
 pub fn chainable(k: Kind) -> bool {
     use Kind::*;
@@ -1246,12 +1248,13 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     fn drag_start(&mut self, o: Pos2, prims: &[Prim], v: &View, cam: Cam, rect: egui::Rect, fill_first: bool, mods: egui::Modifiers) {
         let w = to_world(cam, rect, o);
-        if self.sel.len() == 1 {
-            let id = self.sel[0];
-            for (i, g) in self.grips(id, v).iter().enumerate() {
-                if to_screen(cam, rect, *g).distance(o) < 8.0 {
-                    self.drag = Drag::Grip { id, idx: i, moved: false };
-                    return;
+        if self.sel.len() == 1 || (self.all_grips && self.sel.len() <= GRIPS_MOST) {
+            for id in self.sel.clone() {
+                for (i, g) in self.grips(id, v).iter().enumerate() {
+                    if to_screen(cam, rect, *g).distance(o) < 8.0 {
+                        self.drag = Drag::Grip { id, idx: i, moved: false };
+                        return;
+                    }
                 }
             }
         }
@@ -1864,6 +1867,14 @@ impl App {
             painter.galley(at, g, blue);
         }
         // grips on a single selected element
+        // (or on all of them, with Activate Controls)
+        if self.tool == Tool::Select && self.all_grips && self.sel.len() > 1 && self.sel.len() <= GRIPS_MOST {
+            for id in &self.sel {
+                for g in self.grips(*id, v) {
+                    painter.circle(s(g), 4.0, Color32::WHITE, Stroke::new(1.6, sel_color()));
+                }
+            }
+        }
         if self.tool == Tool::Select && self.sel.len() == 1 {
             for g in self.grips(self.sel[0], v) {
                 painter.circle(s(g), 4.0, Color32::WHITE, Stroke::new(1.6, sel_color()));
