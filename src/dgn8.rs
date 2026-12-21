@@ -3,7 +3,8 @@
 //! file is a container of streams; the model's elements lie in streams squeezed in parts of
 //! a thousand, each element with a head (kind, size, level, number, colours, box) and its own
 //! numbers as reals. Read: lines, line strings, shapes, arcs, ellipses, curves, words, cells
-//! and shared cells (a symbol kept once and placed many times); solids and surfaces made by
+//! and shared cells (a symbol kept once and placed many times); dimensions (sizes and places
+//! along a line with their lengths, marks at the middle of circles, the lines of others); solids and surfaces made by
 //! moving an outline (two outlines and the lines joining them), meshes (points and the
 //! numbers of each face's points), and curves and surfaces kept as poles, knots and weights.
 //! Other kinds (among them smart solids, whose shape is kept in another program's own form)
@@ -182,6 +183,8 @@ struct Model<'a> {
     deep: bool,
     /// a step of the file in feet
     k: f64,
+    /// steps to the file's own unit, in which dimensions give their lengths
+    unit: f64,
     symbols: HashMap<String, Vec<El<'a>>>,
 }
 
@@ -358,6 +361,79 @@ impl Model<'_> {
         };
         Some(grid)
     }
+    /// Words written along `x` (and up along `y`), their middle at `mid` and their foot on
+    /// it, `h` high.
+    fn label(&self, s: String, mid: V3, x: V3, y: V3, h: f64, put: &Put, out: &mut Drawing) {
+        let (x, y) = (put.dir(x), put.dir(y));
+        let grow = (y[0] * y[0] + y[1] * y[1] + y[2] * y[2]).sqrt();
+        let lx = (x[0] * x[0] + x[1] * x[1]).sqrt();
+        if grow < 1e-12 || lx < 1e-12 {
+            return;
+        }
+        let h = h * grow * self.k;
+        // (about as wide as the letters of a plain font, to keep the words in the middle)
+        let wide = h * 0.8 * s.chars().count() as f64;
+        let p = put.at(mid).map(|v| v * self.k);
+        let (ax, up) = (p2(x[0], x[1]) * (1.0 / lx), p2(y[0], y[1]) * (1.0 / grow));
+        out.words.push((p2(p[0], p[1]) - ax * (wide / 2.0) + up * h, h, x[1].atan2(x[0]), s));
+    }
+    /// A dimension: its measured points, each with how far the dimension line stands off; its
+    /// kind; its turn; the size of its words and ends.
+    fn dimension(&self, b: &[u8], put: &Put, out: &mut Drawing) {
+        let kind = b.get(29).copied().unwrap_or(0);
+        let n = (b.get(31).copied().unwrap_or(0) as usize).min(b.len().saturating_sub(200) / 48);
+        let p: Vec<V3> = (0..n).map(|j| [real(b, 200 + j * 48), real(b, 208 + j * 48), if self.deep { real(b, 216 + j * 48) } else { 0.0 }]).collect();
+        if p.is_empty() {
+            return;
+        }
+        let along = |a: V3, d: V3, t: f64| -> V3 { std::array::from_fn(|i| a[i] + d[i] * t) };
+        let dot = |a: V3, d: V3| a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+        let len = |a: V3| dot(a, a).sqrt();
+        let unit = |a: V3, or: V3| if len(a) > 1e-12 { a.map(|v| v / len(a)) } else { or };
+        let x = unit([real(b, 168), real(b, 176), 0.0], [1.0, 0.0, 0.0]);
+        let y = unit([real(b, 184), real(b, 192), 0.0], [-x[1], x[0], 0.0]);
+        let (text, end) = (real(b, 48), real(b, 88));
+        let span = p.windows(2).map(|w| len(along(w[1], w[0], -1.0))).fold(0.0, f64::max);
+        let text = if text > 0.0 { text } else { span / 12.0 };
+        let end = if end > 0.0 { end } else { text / 2.0 };
+        match kind {
+            // sizes and places along a line
+            1..=4 | 15 if n >= 2 => {
+                let level = dot(p[0], y) + real(b, 224);
+                let q: Vec<V3> = p.iter().map(|a| along(*a, y, level - dot(*a, y))).collect();
+                for (a, c) in p.iter().zip(&q) {
+                    if len(along(*c, *a, -1.0)) > 1e-9 {
+                        let past = if dot(along(*c, *a, -1.0), y) >= 0.0 { 1.0 } else { -1.0 };
+                        self.chain(&[*a, along(*c, y, past * end / 2.0)], put, out);
+                    }
+                }
+                // a place is measured from the first point, a size from the one before
+                let from = |j: usize| if matches!(kind, 3 | 4) { 0 } else { j - 1 };
+                for j in 1..n {
+                    let (a, c) = (q[j - 1], q[j]);
+                    self.chain(&[a, c], put, out);
+                    let way = if dot(along(c, a, -1.0), x) >= 0.0 { x } else { x.map(|v| -v) };
+                    for (tip, back) in [(a, way), (c, way.map(|v| -v))] {
+                        for side in [1.0, -1.0] {
+                            let wing: V3 = std::array::from_fn(|i| tip[i] + (back[i] * 0.94 + y[i] * side * 0.34) * end);
+                            self.chain(&[tip, wing], put, out);
+                        }
+                    }
+                    let length = dot(along(p[j], p[from(j)], -1.0), x).abs() / self.unit;
+                    let s = format!("{length:.4}").trim_end_matches('0').trim_end_matches('.').to_string();
+                    self.label(s, along(along(a, along(c, a, -1.0), 0.5), y, text * 0.25), x, y, text, put, out);
+                }
+            }
+            // a mark at the middle of a circle: a cross, as wide as the second point is far
+            19 => {
+                let arm = p.get(1).map(|c| len(along(*c, p[0], -1.0))).filter(|a| *a > 1e-9).unwrap_or(end);
+                self.chain(&[along(p[0], x, -arm), along(p[0], x, arm)], put, out);
+                self.chain(&[along(p[0], y, -arm), along(p[0], y, arm)], put, out);
+            }
+            // other kinds (angles, radii, notes): the line through their points
+            _ => self.chain(&p, put, out),
+        }
+    }
     /// Draws a run of elements; gives how many were of kinds not read. `faces`: shapes,
     /// which are surfaces only in a drawing with heights; `bodies`: faces of solids, meshes
     /// and curved surfaces.
@@ -459,6 +535,7 @@ impl Model<'_> {
                     }
                 }
                 15 | 16 => self.chain(&self.arc(e), put, out),
+                33 => self.dimension(b, put, out),
                 17 => {
                     let n = word(b, 6);
                     let (turn, o) = self.turned(b, 40);
@@ -532,13 +609,14 @@ fn from_streams(streams: &[(&str, &[u8])]) -> Result<(Drawing, usize), String> {
     let drawn = parts(&format!("Dgn-Md/{model}/Dgn^G/"));
     let shared = parts("Dgn^Nm/");
     // the model's units: steps to a unit of keeping, and how many such units make a metre
-    let mut k = 1.0 / 304_800.0;
+    let (mut k, mut unit) = (1.0 / 304_800.0, 304_800.0);
     if let Some(h) = streams.iter().find(|s| s.0 == format!("Dgn-Md/{model}/Dgn~Mh")) {
         let h = unfold(h.1, 0);
         if let Some(s) = (0..h.len().saturating_sub(0x100)).step_by(4).find(|s| word(&h, s + 4) == 66 && s + 4 + long(&h, s + 8) * 2 == h.len()) {
             let (steps, n, d) = (real(&h, s + 4 + 0xE0), real(&h, s + 4 + 0xE8), real(&h, s + 4 + 0xF0));
             if steps > 0.0 && n > 0.0 && d > 0.0 {
                 k = d / n / 0.3048 / steps;
+                unit = steps;
             }
         }
     }
@@ -554,6 +632,11 @@ fn from_streams(streams: &[(&str, &[u8])]) -> Result<(Drawing, usize), String> {
             }
             4 | 6 if long(e.own, 0) > 0 && e.own.len() >= 8 => {
                 deep = (e.own.len() - 8) / long(e.own, 0) >= 24;
+                break 'find;
+            }
+            // an ellipse or arc keeps a turn of four numbers in space, one in a flat drawing
+            15 | 16 if matches!(e.own.len(), 40 | 56 | 72 | 88) => {
+                deep = e.own.len() >= 72;
                 break 'find;
             }
             _ => {}
@@ -576,7 +659,7 @@ fn from_streams(streams: &[(&str, &[u8])]) -> Result<(Drawing, usize), String> {
             }
         }
     }
-    let m = Model { deep, k, symbols };
+    let m = Model { deep, k, unit, symbols };
     let (mut out, mut left, mut faces, mut bodies) = (Drawing::default(), 0, vec![], vec![]);
     for list in &lists {
         left += m.draw(list, &Put::SAME, 0, &mut faces, &mut bodies, &mut out);
@@ -801,6 +884,61 @@ mod tests {
         }
     }
 
+    /// A dimension of this kind through these points (the first with the dimension line
+    /// standing `off` from it), its words `h` high.
+    fn dim(kind: u8, p: &[[f64; 3]], off: f64, h: f64) -> Vec<u8> {
+        let mut own = vec![0u8; 200];
+        own[29] = kind;
+        own[31] = p.len() as u8;
+        for (at, v) in [(48, h), (88, h / 2.0), (168, 1.0), (176, 0.0), (184, 0.0), (192, 1.0)] {
+            own[at..at + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        for (j, q) in p.iter().enumerate() {
+            own.extend(reals(&[q[0], q[1], q[2], if j == 0 { off } else { 0.0 }, 0.0, 0.0]));
+        }
+        own.extend(reals(&[0.0, 1.0, 0.0, 0.0, 1.0]));
+        el(33, 0x1080, &own, &[])
+    }
+
+    #[test]
+    fn version_8_dimensions_are_drawn() {
+        let f = 304_800.0;
+        // a size of 1.5 ft along x, its line 2 ft above the points
+        let (d, left) = drawn_alone(&[dim(1, &[[f, f, 0.0], [2.5 * f, f, 0.0]], 2.0 * f, 0.25 * f)]);
+        assert_eq!(left, 0);
+        let has = |a: [f64; 2], b: [f64; 2]| d.lines.iter().any(|l| (l.0[0] - a[0]).abs() < 1e-6 && (l.0[1] - a[1]).abs() < 1e-6 && (l.1[0] - b[0]).abs() < 1e-6 && (l.1[1] - b[1]).abs() < 1e-6);
+        // the dimension line, and the lines up to it from both points (a little past it)
+        assert!(has([1.0, 3.0], [2.5, 3.0]), "{:?}", d.lines);
+        assert!(has([1.0, 1.0], [1.0, 3.0625]) && has([2.5, 1.0], [2.5, 3.0625]), "{:?}", d.lines);
+        // its ends: two short strokes at each end, pointing out
+        assert_eq!(d.lines.iter().filter(|l| (l.0[0] - 1.0).abs() < 1e-6 && (l.0[1] - 3.0).abs() < 1e-6 && l.1[0] > 1.0 && (l.1[1] - 3.0).abs() > 1e-6).count(), 2);
+        // its words: the length in the file's unit, over the middle of the line
+        assert_eq!(d.words.len(), 1);
+        let w = &d.words[0];
+        assert_eq!(w.3, "1.5");
+        assert!((w.1 - 0.25).abs() < 1e-9 && w.2.abs() < 1e-9 && w.0.y > 3.0 && w.0.x < 1.75 && w.0.x > 1.0, "{w:?}");
+        // places along a line are measured from the first point
+        let (d, _) = drawn_alone(&[dim(3, &[[0.0, 0.0, 0.0], [f, 0.0, 0.0], [3.0 * f, 0.0, 0.0]], f, 0.1 * f)]);
+        assert_eq!(d.words.iter().map(|w| w.3.as_str()).collect::<Vec<_>>(), vec!["1", "3"]);
+        // a mark at the middle of a circle: a cross
+        let (d, _) = drawn_alone(&[dim(19, &[[f, f, 0.0], [1.5 * f, f, 0.0]], 0.0, 0.1 * f)]);
+        assert!(d.lines.len() == 2 && d.words.is_empty());
+        // other kinds: the line through their points
+        let (d, _) = drawn_alone(&[dim(53, &[[0.0, 0.0, 0.0], [f, f, 0.0], [f, 2.0 * f, 0.0]], 0.0, 0.1 * f)]);
+        assert_eq!(d.lines.len(), 2);
+        // a flat drawing that holds only an arc is known by the arc's size
+        let (d, _) = drawn_alone(&[el(15, 0x1080, &reals(&[f, f, 0.0, 5.0 * f, 7.0 * f]), &[])]);
+        assert!(d.lines.iter().all(|l| ((l.0[0] - 5.0).powi(2) + (l.0[1] - 7.0).powi(2)).sqrt() - 1.0 < 1e-6), "{:?}", &d.lines[..2]);
+        // broken ones: no crash
+        let raw = dim(1, &[[f, f, 0.0], [2.5 * f, f, 0.0]], 2.0 * f, 0.25 * f);
+        for cut in 0..raw.len() {
+            let _ = drawn_alone(&[raw[..cut].to_vec()]);
+            let mut part = raw[..cut].to_vec();
+            part.resize(raw.len(), 0xff);
+            let _ = drawn_alone(&[part]);
+        }
+    }
+
     #[test]
     fn a_version_8_drawing_is_read() {
         // a foot is 304,800 steps, as the original program writes it
@@ -943,7 +1081,7 @@ mod tests {
                     println!("   whole ints {:?}", (0..size / 4).take(40).map(|i| long(e, i * 4) as i32).collect::<Vec<_>>());
                 }
                 if size > attr {
-                    println!("   links {}", e[attr..].iter().take(64).map(|c| format!("{c:02x}")).collect::<String>());
+                    println!("   links {}", e[attr..].iter().take(400).map(|c| format!("{c:02x}")).collect::<String>());
                 }
                 n += 1;
                 at += 4 + size;
@@ -959,7 +1097,7 @@ mod tests {
         let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8_POLES") else { return };
         let b = std::fs::read(&file).unwrap();
         let streams = crate::rvt::read_container(&b).unwrap();
-        let m = Model { deep: true, k: 1.0, symbols: HashMap::new() };
+        let m = Model { deep: true, k: 1.0, unit: 1.0, symbols: HashMap::new() };
         for st in streams.iter().filter(|s| s.name.contains("/Dgn^G/")) {
             let d = unfold(&st.data, 16);
             let list = elements(&d);
