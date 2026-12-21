@@ -1047,7 +1047,7 @@ impl Doc {
             if !store.0.contains_key(&key) {
                 let faces = f.build(n, &families).ok()?;
                 let plan = f.marks(n).ok()?;
-                std::sync::Arc::make_mut(&mut store.0).insert(key, ShapeDef { faces, plan, both: f.both });
+                std::sync::Arc::make_mut(&mut store.0).insert(key, ShapeDef { faces, plan, both: f.both, cuts: vec![] });
             }
             used.insert(key);
             let (lo, hi) = span(&store.0[&key].faces);

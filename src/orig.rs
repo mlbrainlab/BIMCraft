@@ -770,7 +770,9 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 let Some(level) = level_of(&d, v.level_id) else { continue };
                 let straight = matches!((v.right, v.up), (Some(r), Some(u)) if (r[0] - 1.0).abs() < 1e-6 && (u[1] - 1.0).abs() < 1e-6);
                 let kind = if v.kind == "floor plan" { ViewKind::Plan } else { ViewKind::Ceiling };
-                fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, ..Default::default() });
+                // (its cut, measured from the level its view range names: kept above its own)
+                let cut = v.cut.and_then(|(l, h)| level_of(&d, l).map(|from| from.elev + h - level.elev));
+                fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, cut, ..Default::default() });
                 any_plan = true;
                 (kind, Proj::Plan, straight)
             }
@@ -1413,7 +1415,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
     };
     if let Some(s) = shape {
         let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass, paint: None, soft: vec![] }).collect();
-        std::sync::Arc::make_mut(&mut d.shapes.0).insert(def, ShapeDef { plan: vec![], both: false, faces });
+        std::sync::Arc::make_mut(&mut d.shapes.0).insert(def, ShapeDef { plan: vec![], both: false, faces, cuts: vec![] });
     }
     let stretch = shape.map(|s| family_stretch(fam, s, d.units)).unwrap_or_default();
     for (k, (type_name, params)) in fam.types.iter().enumerate() {
@@ -1448,7 +1450,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
                 (&fam.name, type_name).hash(&mut hs);
                 (1u64 << 62) | (hs.finish() >> 3)
             };
-            std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan, both: false, faces });
+            std::sync::Arc::make_mut(&mut d.shapes.0).insert(own, ShapeDef { plan, both: false, faces, cuts: s.cuts.clone() });
             d.type_shapes.insert(type_key(kind, &name), ShapeUse { def: own, m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], top, family: false, wall, hole: Some([(w * 0.5) as f32, h as f32]) });
             // (the hole in the wall is the rough opening the family states, where it does)
             let (rw, rh) = (get(&["Rough Width"]).filter(|r| *r >= w).unwrap_or(w), get(&["Rough Height"]).filter(|r| *r >= h).unwrap_or(h));
@@ -2562,12 +2564,13 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
     if m.iter().any(|v| !v.is_finite()) {
         return false;
     }
-    // (a door type that keeps plan lines: its frame too, cut from its shape)
-    let frame = if e.kind == crate::model::Kind::Door && !shape.plan.is_empty() { crate::rvt_family::frame_plan(&shape.faces) } else { vec![] };
+    // (a door type that keeps plan lines: its frame too, cut from its shape at each plan's height)
+    let cuts = if e.kind == crate::model::Kind::Door && !shape.plan.is_empty() { vec![crate::model::ShapeCut { frame: true, ..Default::default() }] } else { vec![] };
     defs.entry(key as u64).or_insert_with(|| ShapeDef {
         // (a door or window type's plan lines, where its record keeps them)
-        plan: shape.plan.iter().zip(shape.plan_levels.iter().chain(std::iter::repeat(&0))).chain(frame.iter().zip(std::iter::repeat(&0))).filter(|(l, _)| l.len() >= 2).map(|(l, lv)| crate::model::PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: *lv }).collect(),
+        plan: shape.plan.iter().zip(shape.plan_levels.iter().chain(std::iter::repeat(&0))).filter(|(l, _)| l.len() >= 2).map(|(l, lv)| crate::model::PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: *lv }).collect(),
         both: false,
+        cuts,
         faces: shape
             .faces
             .iter()

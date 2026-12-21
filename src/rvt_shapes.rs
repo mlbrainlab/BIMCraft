@@ -31,6 +31,8 @@ pub struct RvtShape {
     /// a family made to stand in a wall: where the faces of the block of wall it was made in
     /// stand, across the wall
     pub host: Option<[f64; 2]>,
+    /// what a plan cuts through, at its own height (see `crate::model::ShapeCut`)
+    pub cuts: Vec<crate::model::ShapeCut>,
 }
 
 /// What reading shapes came to, for checks and study.
@@ -699,7 +701,7 @@ impl Shapes {
                 kept <= 24 || (kept <= MAX_FACES && f.0 >= SMALL_FACE)
             });
             let plan = self.plans.remove(&id).unwrap_or_default();
-            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan_levels: vec![0; plan.len()], plan, host: None };
+            let mut shape = RvtShape { faces: faces.into_iter().map(|f| f.1).collect(), lo: [f64::MAX; 3], hi: [f64::MIN; 3], plan_levels: vec![0; plan.len()], plan, host: None, cuts: vec![] };
             for p in shape.faces.iter().flat_map(|f| f.pts.iter()) {
                 for a in 0..3 {
                     shape.lo[a] = shape.lo[a].min(p[a] as f64);

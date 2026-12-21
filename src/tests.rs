@@ -883,7 +883,7 @@ fn window_family_plan_follows_its_visibility() {
     assert_eq!(shape.plan_levels.len(), shape.plan.len());
     // a family that did show it would have it from its shape, on both sides of the wall, cut
     // at the plan's height (the casings) and seen below it (the sill)
-    let trim = crate::rvt_family::trim_plan(&shape.faces, host);
+    let trim = crate::rvt_family::trim_plan(&shape.faces.iter().collect::<Vec<_>>(), host, crate::rvt_family::PLAN_CUT);
     assert!(side(&trim, host[0]) >= 4 && side(&trim, host[1]) >= 4, "{} {}", side(&trim, host[0]), side(&trim, host[1]));
     assert!(trim.iter().any(|l| l.iter().all(|p| p[1] as f64 > host[1] + 0.1)), "the sill's outer edge");
     // nothing above the cut, such as the head casing
@@ -900,6 +900,14 @@ fn window_family_plan_follows_its_visibility() {
     let (_, _, _, hw) = d.hosted_frame(&e).unwrap();
     assert!(hw > 0.3, "a thick wall: {hw}");
     assert!(d.plan_marks(&e).is_some_and(|m| !m.0.is_empty()), "it shows its own plan lines");
+    // a plan's cut is measured in its shape as its 3D shape stands, from its sill up: a foot
+    // above the lowest point of the window in 3D is a foot above the lowest point of its shape
+    let def = &d.shapes.0[&e.shape.as_ref().unwrap().def];
+    let low = def.faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2]).fold(f32::MAX, f32::min);
+    let placed_low = d.shape_faces(&e).unwrap().iter().flat_map(|f| f.0.iter()).map(|p| p[2]).fold(f64::MAX, f64::min);
+    assert!(placed_low > d.elev(e.level) + 1.0, "the window stands on its sill, above its level: {placed_low}");
+    let at = d.cut_in_shape(&e, placed_low + 1.0).unwrap();
+    assert!((at - (low + 1.0)).abs() < 1e-3, "{at} {low}");
 }
 
 /// For study (BIMCRAFT_STUDY_PLACE = a project file to write): the sample house with the door and
@@ -1376,7 +1384,8 @@ fn study_placed_marks() {
     let mut items = vec![];
     let (mut own, mut kept) = (0, 0);
     for e in d.elems.iter().filter(|e| e.level == level && matches!(e.kind, Kind::Door | Kind::Window)) {
-        let marks = d.plan_marks(e).map(|m| m.0).unwrap_or_default();
+        let cut = std::env::var("BIMCRAFT_STUDY_CUT").ok().and_then(|c| c.parse::<f64>().ok()).map(|c| d.elev(level) + c);
+        let marks = d.plan_marks_at(e, cut).map(|m| m.0).unwrap_or_default();
         if marks.is_empty() { own += 1 } else { kept += 1 }
         items.push(serde_json::json!({"kind": format!("{:?}", e.kind), "fam": e.family, "marks": marks.iter().map(|k| k.pts.clone()).collect::<Vec<_>>()}));
     }
@@ -1396,6 +1405,19 @@ fn project_doors_and_windows_show_their_kept_plan_lines() {
     }
     let (f, extras) = crate::orig::read_all(file).unwrap();
     let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    // each plan keeps its own cut height (most at the usual 4'-0")
+    let cut_of = |name: &str| d.views.iter().find(|v| v.name == name).and_then(|v| v.cut);
+    assert_eq!(cut_of("Level 01  (El Cabrillo)"), Some(4.0));
+    assert_eq!(cut_of("WV_Level 01"), Some(5.0));
+    assert_eq!(cut_of("Level 01  (All) - Foundation"), Some(1.0));
+    // a door's frame is cut at the plan's height; a plan cut above the whole door still shows it
+    let door = d.elems.iter().find(|e| e.kind == Kind::Door && !e.family.contains("Sliding") && d.plan_marks(e).is_some()).unwrap();
+    let base = d.elev(door.level);
+    let own = d.shapes.0[&door.shape.as_ref().unwrap().def].plan.len();
+    for cut in [1.0, 4.0, 5.0, 200.0] {
+        let n = d.plan_marks_at(door, Some(base + cut)).unwrap().0.len();
+        assert!(n > own + 2, "cut at {cut}: {n} lines, {own} kept by its type");
+    }
     let (mut doors, mut windows, mut sliding) = (0, 0, 0);
     for e in d.elems.iter().filter(|e| matches!(e.kind, Kind::Door | Kind::Window)) {
         let marks = d.plan_marks(e).map(|m| m.0).unwrap_or_default();
@@ -1458,4 +1480,49 @@ fn door_panels_side_by_side_on_one_face_both_show() {
     };
     assert!(panel(0.76, 2.69), "the lower panel's front");
     assert!(panel(3.31, 6.61), "the upper panel's front");
+}
+
+#[test]
+fn study_view_records() {
+    // study: the classes whose names match BIMCRAFT_STUDY_VIEWCLS (a word), counted; with
+    // BIMCRAFT_STUDY_VIEWDUMP = a class name, each record's own fields
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_VIEWS") else { return };
+    let word = std::env::var("BIMCRAFT_STUDY_VIEWCLS").unwrap_or("View".into());
+    let dump = std::env::var("BIMCRAFT_STUDY_VIEWDUMP").ok();
+    let mut count: std::collections::BTreeMap<String, usize> = Default::default();
+    let _ = crate::rvt::scan_records(std::path::Path::new(&file), &mut |l, r| {
+        if r.header || r.class == 0 {
+            return;
+        }
+        let Some(c) = l.by_index(r.class) else { return };
+        if word.split(',').any(|w| c.name.contains(w)) {
+            *count.entry(c.name.clone()).or_default() += 1;
+        }
+        if dump.as_deref() == Some(c.name.as_str()) {
+            let (objs, _) = l.graph(r);
+            println!("REC {} {} ({} objs)", r.id, c.name, objs.len());
+            for (i, o) in objs.iter().enumerate() {
+                let n = l.by_index(o.class).map(|c| c.name.clone()).unwrap_or_default();
+                let t = o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ");
+                println!("   [{i}] {n}: {}", t.chars().take(4000).collect::<String>());
+            }
+        }
+    });
+    for (k, n) in &count {
+        println!("CLASS {k}: {n}");
+    }
+}
+
+/// For study (BIMCRAFT_STUDY_CUTS = a project): each plan's cut height, and how many door
+/// frame lines its doors give at it.
+#[test]
+fn study_plan_cuts() {
+    let Ok(file) = std::env::var("BIMCRAFT_STUDY_CUTS") else { return };
+    let (f, extras) = crate::orig::read_all(std::path::Path::new(&file)).unwrap();
+    let (d, _) = crate::orig::to_doc_with(&f, "Study", &extras);
+    for v in d.views.iter().filter(|v| matches!(v.kind, crate::model::ViewKind::Plan | crate::model::ViewKind::Ceiling)) {
+        let cut = d.elev(v.level) + v.cut.unwrap_or(crate::model::PLAN_CUT);
+        let lines: usize = d.elems.iter().filter(|e| e.level == v.level && matches!(e.kind, Kind::Door | Kind::Window)).filter_map(|e| d.plan_marks_at(e, Some(cut))).map(|m| m.0.len()).sum();
+        println!("PLAN {:?} {:40} level {:.2} cut {:?} marks {}", v.kind, v.name, d.elev(v.level), v.cut, lines);
+    }
 }

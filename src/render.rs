@@ -265,7 +265,9 @@ fn shape_plan(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
 }
 /// The plan symbol its family gives it, when there is one.
 fn own_symbol(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
-    let Some((marks, both)) = c.doc.plan_marks(e) else { return false };
+    // (cut at the plan's own height: what the cut goes through in its shape, such as a frame)
+    let cut = c.doc.elev(c.v.level) + c.v.cut.unwrap_or(crate::model::PLAN_CUT);
+    let Some((marks, both)) = c.doc.plan_marks_at(e, Some(cut)) else { return false };
     if both {
         shape_above(c, e, shaded);
     }
@@ -812,8 +814,6 @@ fn wall_rect(a: P2, b: P2, hw: f64, ea: f64, eb: f64) -> Vec<P2> {
 
 /// Top of a plan's view range above its level: 7 ft 6 in (estimated: the usual default).
 const PLAN_TOP: f64 = 7.5;
-/// How high above its level a plan cuts what leans (mm): the original's usual cut plane.
-const PLAN_CUT: f64 = 1200.0;
 
 fn plan(c: &mut Ctx, hide: &Hide) {
     use Kind::*;
@@ -850,7 +850,7 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.faint() && on_level(e) && visible(v, hide, e) && !doc.in_parts(e)).collect();
     // a leaning wall shows where the plan's cut meets it
-    let cut = doc.elev(v.level) + mm(PLAN_CUT);
+    let cut = doc.elev(v.level) + v.cut.unwrap_or(crate::model::PLAN_CUT);
     let tipped: Vec<Element> = es
         .iter()
         .filter(|e| matches!(e.kind, Wall | CurtainWall) && e.shape.is_none())

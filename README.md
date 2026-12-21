@@ -278,18 +278,24 @@ Known gaps when opening Revit files:
   shows at the detail levels (coarse, medium, fine) the family gives it, so a door's frame is
   plainer in a coarse plan than in a fine one. A family that draws nothing outside its wall
   but lets the 3D shape of its trim show in plans has that trim drawn from the shape: cut at
-  4'-0" above the level and seen from above below that; the sample windows let theirs show only
-  in elevations, so their plans have none. The cut height of the plan they are shown in is
-  not read, and which settings mean what was worked out from the sample families and one
-  plan of the original, not from its documents.
+  the plan's cut height and seen from above below that; the sample windows let theirs show only
+  in elevations, so their plans have none. Which settings mean what was worked out from the
+  sample families and one plan of the original, not from its documents.
   Doors and windows from an opened project of the original show, in plans, the lines the
   project keeps for each of their types: a door's swing and leaf, a window's frame and sashes,
   at the size of the type. A door's frame and trim, which the original cuts from its 3D shape,
-  are cut from the shape at 4'-0" above the level, its closed panel left out (found by looking
-  at the sample doors; the plan's own cut height is not read). These lines show at every
-  detail level, and a
+  are cut from the shape at the plan's cut height, its closed panel left out (found by looking
+  at the sample doors). These lines show at every detail level, and a
   door or window type that keeps no such lines, like the sample sliding doors, keeps
   BIMCraft's own symbol.
+- Each plan has a cut height (Cut Plane in its properties, 4'-0" above its level unless set);
+  a plan from an opened project of the original takes the cut of its view range. It sets
+  where door frames, trim and sills are cut and where a leaning wall is shown. Only the cut
+  is read: a plan's top, bottom and view depth are not, and plans keep showing what lies
+  between their level and 7'-6" above it. A cut above or below a whole door or window cuts its
+  shape halfway up instead, a stand-in for how the original shows it from above. Lines a
+  project's door and window types keep for every view are drawn when they lie below 4'-0",
+  whatever the plan's cut, and a view template's view range is not followed.
 - Assistants can press the buttons that work on the project, but not those for files,
   printing, sharing and the program's own options.
 

@@ -537,6 +537,9 @@ pub struct View {
     pub scale: f64,
     /// 0 coarse, 1 medium, 2 fine.
     pub detail: u8,
+    /// How high above its level a plan is cut (feet); the usual `PLAN_CUT` when not set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<f64>,
     /// 0 wireframe, 1 hidden line, 2 shaded, 3 consistent colours, 4 realistic (shaded, with
     /// the pictures of materials on their surfaces).
     pub style: u8,
@@ -865,7 +868,7 @@ pub fn cell_number(text: &str) -> Option<f64> {
 impl Default for View {
     fn default() -> Self {
         View {
-            id: 0, kind: ViewKind::Plan, file_id: 0, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, phase: 0,
+            id: 0, kind: ViewKind::Plan, file_id: 0, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, cut: None, phase: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
             kit: Default::default(),
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
@@ -1076,7 +1079,33 @@ pub struct ShapeDef {
     /// the shape is drawn under that symbol
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub both: bool,
+    /// more of that symbol: what each plan cuts through at its own height (a door or window's
+    /// frame and trim)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<ShapeCut>,
 }
+/// Part of a door or window's plan symbol that comes from its shape: where a plan's cut goes
+/// through some of its faces, at that plan's own height.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct ShapeCut {
+    /// a door's frame (`rvt_family::frame_plan`), or else what stands out of the faces of the
+    /// wall the shape was made in, such as trim and a sill (`rvt_family::trim_plan`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub frame: bool,
+    /// those faces of the wall, across y
+    #[serde(default)]
+    pub host: [f64; 2],
+    /// the shape's faces it cuts, by their place in its list (none: all of them)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faces: Vec<u32>,
+    /// the detail levels its lines show at (as `PlanMark::levels`)
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub levels: u8,
+}
+/// How high above its level a plan is cut when it does not say (feet): the original's usual
+/// 4'-0".
+pub const PLAN_CUT: f64 = 4.0;
+
 /// One line or area of a plan symbol, in feet from the component's own point.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct PlanMark {
@@ -1165,13 +1194,35 @@ impl Doc {
     /// The plan symbol of an element's family where the element stands, and whether the shape
     /// is drawn under it; nothing when the family has none.
     pub fn plan_marks(&self, e: &Element) -> Option<(Vec<PlanMark>, bool)> {
+        self.plan_marks_at(e, None)
+    }
+    /// The same, for a plan cut at the height `cut` (none: the usual height above the
+    /// element's level): what its shape gives where the cut goes through it, such as a door's
+    /// frame, is cut there.
+    pub fn plan_marks_at(&self, e: &Element, cut: Option<f64>) -> Option<(Vec<PlanMark>, bool)> {
         let u = e.shape.as_ref()?;
         // (a family of the project's own, or one a family file brought: a door or window's)
         let def = if u.family { self.kit.family_shapes.0.get(&u.def) } else { self.shapes.0.get(&u.def).filter(|_| matches!(e.kind, Kind::Door | Kind::Window)) };
-        let def = def.filter(|d| !d.plan.is_empty())?;
+        let def = def.filter(|d| !d.plan.is_empty() || !d.cuts.is_empty())?;
         let (o, angle) = self.shape_frame(e)?;
         let (m, fit) = if u.family { (u.m, None) } else { self.opening_fit(e, u) };
         let m = &m;
+        let local = self.cut_in_shape(e, cut.unwrap_or(self.elev(e.level) + PLAN_CUT));
+        let mut cuts: Vec<PlanMark> = vec![];
+        for c in def.cuts.iter().filter(|_| local.is_some()) {
+            let faces: Vec<&ShapeFace> = if c.faces.is_empty() { def.faces.iter().collect() } else { c.faces.iter().filter_map(|i| def.faces.get(*i as usize)).collect() };
+            // (a cut above or below them all goes through them halfway up: a stand-in for how
+            // they look from above, as the original draws what lies below its cut; their ends
+            // and tops, such as a door's head, would cross the opening)
+            let zs = || faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[2]);
+            let (lo, hi) = (zs().fold(f32::MAX, f32::min), zs().fold(f32::MIN, f32::max));
+            if lo > hi {
+                continue;
+            }
+            let local = local.filter(|z| *z > lo && *z < hi).unwrap_or((lo + hi) * 0.5);
+            let lines = if c.frame { crate::rvt_family::frame_plan(&faces, local) } else { crate::rvt_family::trim_plan(&faces, c.host, local) };
+            cuts.extend(lines.into_iter().map(|l| PlanMark { pts: l.iter().map(|p| [p[0] as f64, p[1] as f64]).collect(), closed: false, pen: 1, dash: false, fill: None, levels: c.levels }));
+        }
         let at = |p: &[f64; 2], around: bool| {
             let p = [p[0], across_wall(fit, around, p[1])];
             let q = p2(m[0] * p[0] + m[3] * p[1] + m[9], m[1] * p[0] + m[4] * p[1] + m[10]).rot(angle);
@@ -1181,7 +1232,16 @@ impl Doc {
         // was made in, such as trim or a sill, moves to the faces of this one; one reaching well
         // out of the wall is a door's leaf or its swing, and stays with the leaf)
         let around = |k: &PlanMark| !fit.is_some_and(|(f, _)| k.pts.iter().any(|p| p[1] > f[1] as f64 + 0.5 || p[1] < f[0] as f64 - 0.5));
-        Some((def.plan.iter().map(|k| PlanMark { pts: k.pts.iter().map(|p| at(p, around(k))).collect(), ..k.clone() }).collect(), def.both))
+        Some((def.plan.iter().chain(cuts.iter()).map(|k| PlanMark { pts: k.pts.iter().map(|p| at(p, around(k))).collect(), ..k.clone() }).collect(), def.both))
+    }
+    /// The height `cut` (feet) in an element's shape's own directions, measured as its 3D
+    /// shape is placed (from the element's base, such as a window's sill); none when the shape
+    /// does not stand upright.
+    pub fn cut_in_shape(&self, e: &Element, cut: f64) -> Option<f32> {
+        let u = e.shape.as_ref()?;
+        let (o, _) = self.shape_frame(e)?;
+        let (m, _) = if u.family { (u.m, None) } else { self.opening_fit(e, u) };
+        (m[8].abs() > 1e-9 && m[2].abs() < 1e-6 && m[5].abs() < 1e-6).then(|| ((cut - o[2] - m[11]) / m[8]) as f32)
     }
     /// How a door or window's shape stands: its directions, mirrored when the door or window is
     /// turned to its other hand or its other side, and where the faces of the wall the shape was

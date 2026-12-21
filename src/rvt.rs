@@ -1364,6 +1364,20 @@ impl Found {
                         if let (Some(n), Some(v)) = (surfaces, self.views.iter_mut().find(|v| v.0 == rec.id)) {
                             v.1.surfaces = n;
                         }
+                        // a plan's view range: the heights of its planes (cut, top, bottom, view
+                        // depth), each above a level it names (found by looking at the sample
+                        // projects: most plans give 4'-0" and 7'-6", the usual cut and top)
+                        if *kind == "plan" {
+                            let range = all.iter().find_map(|o| {
+                                let heights = o.nums("m_viewDepthPlaneOffsets", 5)?;
+                                let Some(Val::Rows(rows)) = o.get("m_viewDepthPlaneLevelIds") else { return None };
+                                let level = rows.first()?.iter().find(|(k, _)| k == "m_id").and_then(|(_, v)| if let Val::Int(i) = v { Some(*i) } else { None })?;
+                                Some((level, heights[0]))
+                            });
+                            if let (Some(r), Some(v)) = (range.filter(|r| r.0 > 0 && r.1.is_finite() && r.1.abs() < 1000.0), self.views.iter_mut().find(|v| v.0 == rec.id)) {
+                                v.1.cut = Some(r);
+                            }
+                        }
                     }
                     // a sheet also keeps typed-in words, further on in its record
                     if let Some(sheet) = self.sheets.iter_mut().find(|s| s.0 == rec.id) {
@@ -1763,7 +1777,7 @@ impl Found {
             _ => 0.0,
         };
         let v3 = |n: &str| e.nums(n, 3).filter(|v| v.iter().all(|x| x.is_finite() && x.abs() < 1.0e7)).map(|v| [v[0], v[1], v[2]]);
-        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string(), scope_box_id: set(-1012202).unwrap_or(-1), surfaces: 0 });
+        keep(&mut self.views, id, RvtView { name: name.to_string(), kind: kind.to_string(), scale, template: e.flag("m_isTemplate"), id, level_id: e.int("m_genElemId").unwrap_or(-1), origin: v3("m_origin"), right: v3("m_horzDir"), up: v3("m_vertDir"), toward: v3("m_viewDir"), phase_id, phase_filter_id: set(-1012103).unwrap_or(-1), detail: set(-1011002).unwrap_or(0), discipline: set(-1005163).unwrap_or(0), type_id: e.int("m_dbViewTypeId").unwrap_or(-1), template_id: e.int("m_viewTemplateId").unwrap_or(-1), title: e.text("m_viewDescription").unwrap_or("").to_string(), scope_box_id: set(-1012202).unwrap_or(-1), surfaces: 0, cut: None });
     }
 }
 
@@ -1859,6 +1873,9 @@ pub struct RvtView {
     /// how surfaces show: 1 wireframe, 2 hidden line, 3 and 4 shaded, 5 rendering, 6 and 8
     /// realistic, 7 consistent colours (0 when not known)
     pub surfaces: i64,
+    /// a plan's cut: the level it is measured from (its own number in the file) and how high
+    /// above it (feet)
+    pub cut: Option<(i64, f64)>,
 }
 
 #[derive(Clone, Debug, Default)]

@@ -229,7 +229,9 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
     let mut ids: Vec<&i64> = found.keys().collect();
     ids.sort();
     let mut faces: Vec<crate::rvt_shapes::ShapeFace> = ids.iter().flat_map(|i| found[*i].faces.iter().cloned()).collect();
-    if faces.len() > MOST_FACES {
+    let mut cuts: Vec<crate::model::ShapeCut> = vec![];
+    let trimmed = faces.len() > MOST_FACES;
+    if trimmed {
         let size = |f: &crate::rvt_shapes::ShapeFace| {
             let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
             for p in &f.pts {
@@ -291,37 +293,71 @@ pub fn family_shape(path: &std::path::Path) -> Result<FamilyShape, String> {
         let outside = |p: &[f32; 3]| (p[1] as f64) < h[0] - 0.01 || (p[1] as f64) > h[1] + 0.01;
         if !plan.iter().flatten().any(outside) {
             // (of the parts the family shows in plans, each at its own detail levels)
-            for id in ids.iter().filter(|id| pieces.get(*id).is_none_or(|p| p.vis <= 0 || p.vis & IN_PLAN != 0)) {
-                let lv = pieces.get(*id).map_or(0, |p| levels(p.vis));
-                plan.extend(trim_plan(&found[*id].faces, h));
-                plan_levels.resize(plan.len(), lv);
+            // (each part's faces, where they stand among the shape's: a plan cuts them at its own
+            // height; where only the largest faces were kept, they are cut here, at the usual one)
+            let mut first = 0;
+            for id in &ids {
+                let n = found[*id].faces.len();
+                if pieces.get(*id).is_none_or(|p| p.vis <= 0 || p.vis & IN_PLAN != 0) {
+                    let lv = pieces.get(*id).map_or(0, |p| levels(p.vis));
+                    if trimmed {
+                        plan.extend(trim_plan(&found[*id].faces.iter().collect::<Vec<_>>(), h, PLAN_CUT));
+                        plan_levels.resize(plan.len(), lv);
+                    } else {
+                        cuts.push(crate::model::ShapeCut { frame: false, host: h, faces: (first as u32..(first + n) as u32).collect(), levels: lv });
+                    }
+                }
+                first += n;
             }
         }
     }
-    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, plan_levels, host }), pieces: found.len(), hollows })
+    Ok(FamilyShape { shape: Some(RvtShape { faces, lo, hi, plan, plan_levels, host, cuts }), pieces: found.len(), hollows })
 }
 
 /// The height a plan is cut at in a family, above its level (Revit's usual 4'-0").
-const PLAN_CUT: f32 = 4.0;
+pub(crate) const PLAN_CUT: f32 = 4.0;
+
+/// A face a plan can be cut through: its corners, and whether it is glass.
+pub(crate) trait CutFace {
+    fn corners(&self) -> &[[f32; 3]];
+    fn is_glass(&self) -> bool;
+}
+impl CutFace for crate::rvt_shapes::ShapeFace {
+    fn corners(&self) -> &[[f32; 3]] {
+        &self.pts
+    }
+    fn is_glass(&self) -> bool {
+        self.glass
+    }
+}
+impl CutFace for crate::model::ShapeFace {
+    fn corners(&self) -> &[[f32; 3]] {
+        &self.pts
+    }
+    fn is_glass(&self) -> bool {
+        self.glass
+    }
+}
 
 /// The plan lines of what stands out of the faces of the wall `host` (across y, about 0) a door or window
 /// was made in, its trim and sill: what is cut at the plan's height, and the tops of what lies
 /// below it, less the edges that something higher hides.
-pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) -> Vec<Vec<[f32; 3]>> {
+pub(crate) fn trim_plan<F: CutFace>(faces: &[&F], host: [f64; 2], cut: f32) -> Vec<Vec<[f32; 3]>> {
     // (wholly on one side of the wall, and not only on its face: the frame inside it is drawn by
     // the family's own lines)
-    let side = |f: &crate::rvt_shapes::ShapeFace, k: f64| f.pts.iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01) && f.pts.iter().any(|p| (p[1] as f64 - k) * k.signum() > 0.01);
-    let out = |f: &&crate::rvt_shapes::ShapeFace| side(f, host[0]) || side(f, host[1]);
-    let trim: Vec<&crate::rvt_shapes::ShapeFace> = faces.iter().filter(|f| f.pts.len() >= 3 && !f.glass).filter(out).collect();
-    let zs = |f: &crate::rvt_shapes::ShapeFace| (f.pts.iter().map(|p| p[2]).fold(f32::MAX, f32::min), f.pts.iter().map(|p| p[2]).fold(f32::MIN, f32::max));
-    let mut segs = cut_through(&trim);
+    let side = |f: &F, k: f64| f.corners().iter().all(|p| (p[1] as f64 - k) * k.signum() > -0.01) && f.corners().iter().any(|p| (p[1] as f64 - k) * k.signum() > 0.01);
+    let out = |f: &&F| side(f, host[0]) || side(f, host[1]);
+    let trim: Vec<&F> = faces.iter().copied().filter(|f| f.corners().len() >= 3 && !f.is_glass()).filter(out).collect();
+    let zs = |f: &F| (f.corners().iter().map(|p| p[2]).fold(f32::MAX, f32::min), f.corners().iter().map(|p| p[2]).fold(f32::MIN, f32::max));
+    let mut segs = cut_through(&trim, cut);
     // the tops below it: the edges of what lies flat, where nothing higher covers them
-    let flat: Vec<(&crate::rvt_shapes::ShapeFace, f32)> = trim.iter().map(|f| (*f, zs(f))).filter(|(_, (lo, hi))| hi - lo < 0.01 && *hi < PLAN_CUT).map(|(f, z)| (f, z.1)).collect();
-    let covers = |g: &crate::rvt_shapes::ShapeFace, m: [f32; 2]| {
-        let n = g.pts.len();
+    let flat: Vec<(&F, f32)> = trim.iter().map(|f| (*f, zs(f))).filter(|(_, (lo, hi))| hi - lo < 0.01 && *hi < cut).map(|(f, z)| (f, z.1)).collect();
+    let covers = |g: &F, m: [f32; 2]| {
+        let pts = g.corners();
+        let n = pts.len();
         let mut inside = false;
         for i in 0..n {
-            let (a, b) = (g.pts[i], g.pts[(i + 1) % n]);
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
             // (on its edge is not under it)
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let len2 = dx * dx + dy * dy;
@@ -336,9 +372,10 @@ pub(crate) fn trim_plan(faces: &[crate::rvt_shapes::ShapeFace], host: [f64; 2]) 
         inside
     };
     for (f, z) in &flat {
-        let n = f.pts.len();
+        let pts = f.corners();
+        let n = pts.len();
         for i in 0..n {
-            let (a, b) = ([f.pts[i][0], f.pts[i][1]], [f.pts[(i + 1) % n][0], f.pts[(i + 1) % n][1]]);
+            let (a, b) = ([pts[i][0], pts[i][1]], [pts[(i + 1) % n][0], pts[(i + 1) % n][1]]);
             let m = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
             if !flat.iter().any(|(g, zg)| *zg > z + 0.005 && covers(g, m)) {
                 segs.push((a, b, *z));
@@ -363,16 +400,17 @@ fn once(segs: Vec<([f32; 2], [f32; 2], f32)>) -> Vec<Vec<[f32; 3]>> {
 }
 
 /// Where faces cross the plan's cut height: in pairs along the cut, each face's crossings.
-fn cut_through(faces: &[&crate::rvt_shapes::ShapeFace]) -> Vec<([f32; 2], [f32; 2], f32)> {
+fn cut_through<F: CutFace>(faces: &[&F], cut: f32) -> Vec<([f32; 2], [f32; 2], f32)> {
     let mut segs: Vec<([f32; 2], [f32; 2], f32)> = vec![];
     // what the cut goes through: where each face crosses its height, in pairs along the cut
     for f in faces {
-        let n = f.pts.len();
+        let pts = f.corners();
+        let n = pts.len();
         let mut hits: Vec<[f32; 2]> = (0..n)
             .filter_map(|i| {
-                let (a, b) = (f.pts[i], f.pts[(i + 1) % n]);
-                ((a[2] - PLAN_CUT) * (b[2] - PLAN_CUT) < 0.0).then(|| {
-                    let t = (PLAN_CUT - a[2]) / (b[2] - a[2]);
+                let (a, b) = (pts[i], pts[(i + 1) % n]);
+                ((a[2] - cut) * (b[2] - cut) < 0.0).then(|| {
+                    let t = (cut - a[2]) / (b[2] - a[2]);
                     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
                 })
             })
@@ -380,7 +418,7 @@ fn cut_through(faces: &[&crate::rvt_shapes::ShapeFace]) -> Vec<([f32; 2], [f32; 
         let spread = |k: usize| hits.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hits.iter().map(|p| p[k]).fold(f32::MAX, f32::min);
         let k = if spread(0) >= spread(1) { 0 } else { 1 };
         hits.sort_by(|a, b| a[k].total_cmp(&b[k]));
-        segs.extend(hits.chunks_exact(2).map(|c| (c[0], c[1], PLAN_CUT)));
+        segs.extend(hits.chunks_exact(2).map(|c| (c[0], c[1], cut)));
     }
     segs
 }
@@ -392,15 +430,15 @@ const FRAME_BAND: f32 = 0.4;
 /// A door's frame in a plan, from its 3D shape (as the original draws the frames of its sample
 /// doors): where the shape is cut at the plan's height, less its glass and what spans most of
 /// the opening, which is the door's panel, closed in the 3D shape (the plan shows it open).
-pub(crate) fn frame_plan(faces: &[crate::rvt_shapes::ShapeFace]) -> Vec<Vec<[f32; 3]>> {
-    let xs = || faces.iter().flat_map(|f| f.pts.iter()).map(|p| p[0]);
+pub(crate) fn frame_plan<F: CutFace>(faces: &[&F], cut: f32) -> Vec<Vec<[f32; 3]>> {
+    let xs = || faces.iter().flat_map(|f| f.corners().iter()).map(|p| p[0]);
     let wide = xs().fold(f32::MIN, f32::max) - xs().fold(f32::MAX, f32::min);
-    let span = |f: &crate::rvt_shapes::ShapeFace| f.pts.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - f.pts.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+    let span = |f: &F| f.corners().iter().map(|p| p[0]).fold(f32::MIN, f32::max) - f.corners().iter().map(|p| p[0]).fold(f32::MAX, f32::min);
     // (the frame stands at the two ends of the opening; the bars of a glazed panel, between them)
     let (lo, hi) = (xs().fold(f32::MAX, f32::min), xs().fold(f32::MIN, f32::max));
-    let at_end = |f: &crate::rvt_shapes::ShapeFace| f.pts.iter().any(|p| p[0] < lo + FRAME_BAND || p[0] > hi - FRAME_BAND);
-    let frame: Vec<&crate::rvt_shapes::ShapeFace> = faces.iter().filter(|f| f.pts.len() >= 3 && !f.glass && span(f) < wide * 0.3 && at_end(f)).collect();
-    once(cut_through(&frame))
+    let at_end = |f: &F| f.corners().iter().any(|p| p[0] < lo + FRAME_BAND || p[0] > hi - FRAME_BAND);
+    let frame: Vec<&F> = faces.iter().copied().filter(|f| f.corners().len() >= 3 && !f.is_glass() && span(f) < wide * 0.3 && at_end(f)).collect();
+    once(cut_through(&frame, cut))
 }
 
 /// The whole-number value (set to 1) a line drawn for views has, and a form's outline has not.
@@ -642,7 +680,7 @@ mod tests {
         use crate::model::*;
         let ft = |mm: f64| mm / 304.8;
         let flat = |z: f64| crate::rvt_shapes::ShapeFace { pts: [[-300.0, 0.0], [300.0, 0.0], [300.0, 1200.0], [-300.0, 1200.0]].iter().map(|p| [ft(p[0]) as f32, ft(p[1]) as f32, ft(z) as f32]).collect(), ..Default::default() };
-        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)], plan: vec![], plan_levels: vec![], host: None };
+        let shape = RvtShape { faces: vec![flat(0.0), flat(750.0)], lo: [ft(-300.0), 0.0, 0.0], hi: [ft(300.0), ft(1200.0), ft(750.0)], plan: vec![], plan_levels: vec![], host: None, cuts: vec![] };
         let ty = |name: &str, sizes: &[(&str, &str)]| (name.to_string(), sizes.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>());
         let fam = crate::rvt::RvtFamily {
             name: "Desk".into(),

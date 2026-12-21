@@ -2535,6 +2535,15 @@ impl App {
                         ViewKind::Plan | ViewKind::Ceiling => {
                             sect(ui, "Extents");
                             ro(ui, "Associated Level", self.doc.level_name(v.level));
+                            // how high above its level the plan is cut (doors' frames and
+                            // windows' trim are drawn where the cut goes through them)
+                            if v.kind == ViewKind::Plan && want("Cut Plane") {
+                                let mut cut = v.cut.unwrap_or(crate::model::PLAN_CUT);
+                                len_row(ui, "Cut Plane", &mut cut, self.doc.units);
+                                if (cut - v.cut.unwrap_or(crate::model::PLAN_CUT)).abs() > 1e-9 {
+                                    v.cut = Some(cut);
+                                }
+                            }
                         }
                         ViewKind::ThreeD => {
                             sect(ui, "Camera");
