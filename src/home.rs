@@ -12,6 +12,27 @@ pub fn allowed(id: &str) -> bool {
     matches!(id, "new" | "new_imperial" | "open" | "open_sample" | "exit" | "about" | "shortcuts" | "options" | "close_project") || id.starts_with("theme") || id.starts_with("look")
 }
 
+/// How a project's file is named in the list (its full path, as the system spells it).
+pub fn key(p: &Path) -> String {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf()).display().to_string()
+}
+/// Where the home screen's picture of a project is kept: in the program's own folder, named
+/// by a number made from the project's path.
+pub fn pic_path(p: &Path) -> Option<std::path::PathBuf> {
+    let mut n: u64 = 0xcbf29ce484222325;
+    for b in key(p).bytes() {
+        n = (n ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    Some(crate::panels::own_folder()?.join("pictures").join(format!("{n:016x}.png")))
+}
+/// Writes a picture of a project (PNG bytes), only for the person.
+pub fn keep_pic(to: &Path, png: &[u8]) {
+    if let Some(dir) = to.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = crate::files_out::write_private(to, png);
+}
+
 /// One project of the list: its name, its folder, when it last changed, and what kind of file.
 struct Recent {
     path: String,
@@ -20,6 +41,7 @@ struct Recent {
     when: String,
     kind: &'static str,
     there: bool,
+    pic: Option<std::path::PathBuf>,
 }
 fn recent(path: &str) -> Recent {
     let p = Path::new(path);
@@ -37,10 +59,27 @@ fn recent(path: &str) -> Recent {
             _ => "BIMCraft project",
         },
         there: meta.is_some(),
+        pic: pic_path(p).filter(|f| f.is_file()),
     }
 }
 
 impl App {
+    /// The picture of a project in the list, read once and again when it is written anew.
+    fn pic_of(&mut self, ctx: &egui::Context, r: &Recent) -> Option<egui::TextureHandle> {
+        let f = r.pic.as_ref()?;
+        let when = std::fs::metadata(f).and_then(|m| m.modified()).ok()?;
+        if let Some((t, tex)) = self.home_pics.get(&r.path) {
+            if *t == when {
+                return Some(tex.clone());
+            }
+        }
+        let img = image::load_from_memory(&std::fs::read(f).ok()?).ok()?;
+        let img = if img.width() > 640 || img.height() > 640 { img.thumbnail(640, 640) } else { img };
+        let rgba = img.to_rgba8();
+        let tex = ctx.load_texture(format!("home picture {}", r.path), egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw()), egui::TextureOptions::LINEAR);
+        self.home_pics.insert(r.path.clone(), (when, tex.clone()));
+        Some(tex)
+    }
     /// The whole window, while no project is open.
     pub fn home_screen(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
@@ -104,7 +143,8 @@ impl App {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 14.0;
                                 for r in row {
-                                    match card(ui, r) {
+                                    let pic = self.pic_of(&ctx, r);
+                                    match card(ui, r, pic) {
                                         Some(true) => open = Some(r.path.clone()),
                                         Some(false) => forget = Some(r.path.clone()),
                                         None => {}
@@ -132,7 +172,9 @@ impl App {
     }
 }
 
-const CARD: egui::Vec2 = egui::vec2(250.0, 112.0);
+const CARD: egui::Vec2 = egui::vec2(250.0, 232.0);
+/// the picture's part of a card, above its words
+const PIC_HIGH: f32 = 150.0;
 
 /// A large button with a picture, a name and a line under it. True when clicked.
 fn big_button(ui: &mut egui::Ui, icon_id: &str, title: &str, words: &str) -> bool {
@@ -154,34 +196,49 @@ fn big_button(ui: &mut egui::Ui, icon_id: &str, title: &str, words: &str) -> boo
 }
 
 /// A project in the list: Some(true) to open it, Some(false) to take it off the list.
-fn card(ui: &mut egui::Ui, r: &Recent) -> Option<bool> {
+fn card(ui: &mut egui::Ui, r: &Recent, pic: Option<egui::TextureHandle>) -> Option<bool> {
     let (rect, resp) = ui.allocate_exact_size(CARD, Sense::click());
     let resp = resp.on_hover_text(&r.path);
     let p = ui.painter().clone();
     let (fill, line) = if resp.hovered() && r.there { (hover(), Stroke::new(1.0, focus())) } else { (c3(), Stroke::new(1.0, pick(0xD0D4DA, 0x3A4350))) };
     p.rect(rect, 6.0, fill, line, egui::StrokeKind::Inside);
-    // a band of colour by the kind of file
-    let band = egui::Rect::from_min_size(rect.min, egui::vec2(6.0, rect.height()));
-    let tint = if !r.there { pick(0xB8BDC4, 0x4A515C) } else if r.kind == "BIMCraft project" { pick(0x0160BF, 0x4A8BAD) } else { pick(0x2E8B57, 0x5DB585) };
-    p.rect_filled(band, egui::CornerRadius { nw: 6, sw: 6, ne: 0, se: 0 }, tint);
+    // the picture on top, filling its part (cut at the sides or ends to keep its shape)
+    let top = egui::Rect::from_min_size(rect.min + egui::vec2(1.0, 1.0), egui::vec2(rect.width() - 2.0, PIC_HIGH));
+    let round = egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 };
+    p.rect_filled(top, round, pick(0xE4E7EB, 0x2B323C));
+    if let Some(t) = &pic {
+        let [w, h] = t.size().map(|v| v as f32);
+        let (box_w, box_h) = (top.width(), top.height());
+        let s = (box_w / w).max(box_h / h);
+        let (u, v) = ((box_w / (w * s)).min(1.0), (box_h / (h * s)).min(1.0));
+        let uv = egui::Rect::from_min_max(egui::pos2((1.0 - u) / 2.0, (1.0 - v) / 2.0), egui::pos2((1.0 + u) / 2.0, (1.0 + v) / 2.0));
+        let tint = if r.there { Color32::WHITE } else { Color32::from_white_alpha(90) };
+        egui::Image::new(t).uv(uv).tint(tint).corner_radius(round).paint_at(ui, top);
+    } else {
+        let id = if r.kind == "BIMCraft project" { "new" } else { "open" };
+        crate::ui::icon(&p, egui::Rect::from_center_size(top.center(), egui::vec2(40.0, 40.0)), id, r.kind);
+    }
+    p.line_segment([top.left_bottom(), top.right_bottom()], Stroke::new(1.0, pick(0xD0D4DA, 0x3A4350)));
     let ink = if r.there { ui.visuals().text_color() } else { grey_text() };
     let fit = |t: &str, size: f32, font: egui::FontFamily, color: Color32| {
         let mut j = egui::text::LayoutJob::simple_singleline(t.to_string(), egui::FontId::new(size, font), color);
-        j.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 34.0);
+        j.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 28.0);
         ui.ctx().fonts_mut(|f| f.layout_job(j))
     };
-    let x = rect.left() + 20.0;
-    p.galley(egui::pos2(x, rect.top() + 14.0), fit(&r.name, 15.0, crate::ui::heavy(), ink), ink);
-    p.galley(egui::pos2(x, rect.top() + 38.0), fit(r.kind, 12.0, egui::FontFamily::Proportional, grey_text()), ink);
-    p.galley(egui::pos2(x, rect.top() + 56.0), fit(&r.folder, 12.0, egui::FontFamily::Proportional, grey_text()), ink);
-    let last = if r.there { format!("Changed {}", r.when) } else { "Not found".to_string() };
-    p.galley(egui::pos2(x, rect.top() + 82.0), fit(&last, 12.0, egui::FontFamily::Proportional, grey_text()), ink);
+    let x = rect.left() + 14.0;
+    let y = top.bottom() + 10.0;
+    p.galley(egui::pos2(x, y), fit(&r.name, 15.0, crate::ui::heavy(), ink), ink);
+    let last = if r.there { format!("{}  \u{b7}  {}", r.when, r.kind) } else { format!("Not found  \u{b7}  {}", r.kind) };
+    p.galley(egui::pos2(x, y + 24.0), fit(&last, 12.0, egui::FontFamily::Proportional, grey_text()), ink);
+    p.galley(egui::pos2(x, y + 42.0), fit(&r.folder, 12.0, egui::FontFamily::Proportional, grey_text()), ink);
     // a small cross to take it off the list, on hover
-    let cross = egui::Rect::from_center_size(egui::pos2(rect.right() - 16.0, rect.top() + 16.0), egui::vec2(20.0, 20.0));
+    let cross = egui::Rect::from_center_size(egui::pos2(rect.right() - 16.0, rect.top() + 16.0), egui::vec2(22.0, 22.0));
     let mut out = None;
     if resp.hovered() || ui.rect_contains_pointer(cross) {
         let c = ui.interact(cross, ui.id().with(("forget", &r.path)), Sense::click()).on_hover_text("Take it off this list (the file stays)");
-        let col = if c.hovered() { ink } else { grey_text() };
+        // (on a round patch, to stand out on any picture)
+        p.circle_filled(cross.center(), 11.0, if c.hovered() { c3() } else { Color32::from_black_alpha(110) });
+        let col = if c.hovered() { ink } else { Color32::WHITE };
         let s = Stroke::new(1.4, col);
         let k = 4.5;
         p.line_segment([cross.center() + egui::vec2(-k, -k), cross.center() + egui::vec2(k, k)], s);

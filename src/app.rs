@@ -89,6 +89,12 @@ pub enum Xf {
 pub struct App {
     /// the home screen shows instead of a project (after Close Project)
     pub home: bool,
+    /// a picture of the project for the home screen is to be taken at this frame; true when
+    /// the project closes once it is taken
+    pub pic_at: Option<(u64, bool)>,
+    pic_asked: bool,
+    /// the home screen's pictures of projects, by file, with when each picture was written
+    pub home_pics: HashMap<String, (std::time::SystemTime, egui::TextureHandle)>,
     pub doc: Doc,
     pub undo: Vec<Doc>,
     pub redo: Vec<Doc>,
@@ -277,6 +283,9 @@ impl App {
     pub fn with(doc: Doc, shot: Option<PathBuf>) -> App {
         let mut app = App {
             home: false,
+            pic_at: None,
+            pic_asked: false,
+            home_pics: HashMap::new(),
             doc,
             undo: vec![],
             redo: vec![],
@@ -1426,12 +1435,12 @@ impl App {
             1 => self.load_doc(Doc::new(UnitSys::Imperial), None),
             2 => self.open_file(),
             LEAVE => self.kit.leave = true,
-            CLOSE => {
-                self.load_doc(Doc::new(UnitSys::Metric), None);
-                self.home = true;
+            CLOSE if self.shot.is_none() && self.pic_file().is_some() && !matches!(self.pic_at, Some((_, true))) => {
+                // (a picture of it for the home screen first, once menus and questions are gone)
                 self.dlg = Dlg::None;
-                self.status = "Ready".into();
+                self.pic_at = Some((self.frame + 3, true));
             }
+            CLOSE => self.close_now(),
             _ => self.load_doc(Doc::sample(), None),
         }
     }
@@ -1449,7 +1458,7 @@ impl App {
         if self.shot.is_some() {
             return;
         }
-        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf()).display().to_string();
+        let p = crate::home::key(p);
         let r = &mut self.kit.opts.recent;
         r.retain(|x| *x != p);
         r.insert(0, p);
@@ -1458,8 +1467,12 @@ impl App {
     }
     pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
         self.home = false;
+        self.pic_at = None;
         if let Some(p) = &path {
             self.remember(p);
+            if crate::home::pic_path(p).is_some_and(|f| !f.exists()) {
+                self.pic_at = Some((self.frame + 40, false));
+            }
         }
         self.doc = doc;
         // (nothing of another project is "made here": it keeps the worksets it has)
@@ -1558,6 +1571,9 @@ impl App {
                     lines.extend(extras.notes.iter().cloned());
                     self.load_doc(doc, None);
                     self.remember(&path);
+                    if let (Some(png), Some(to), None) = (&f.preview_png, crate::home::pic_path(&path), &self.shot) {
+                        crate::home::keep_pic(&to, png);
+                    }
                     self.orig_path = Some(path.clone());
                     self.dirty = true;
                     lines.extend(more);
@@ -1670,6 +1686,7 @@ impl App {
                     self.status = format!("Saved {}", path.display());
                     self.remember(&path);
                     self.path = Some(path);
+                    self.pic_at = Some((self.frame + 2, false));
                     self.dirty = false;
                     // (scripts saved here are the person's own: they run when it is opened again)
                     if !self.kit.assist.held {
@@ -1917,6 +1934,7 @@ impl App {
             }
             return;
         }
+        let img = self.project_pic(ctx, img);
         if let (Some(img), Some(path)) = (img, self.img_export.take()) {
             let part = img.region(&self.canvas_rect, Some(ctx.pixels_per_point()));
             match image::save_buffer(&path, part.as_raw(), part.size()[0] as u32, part.size()[1] as u32, image::ExtendedColorType::Rgba8) {
@@ -1924,6 +1942,61 @@ impl App {
                 Err(e) => self.status = format!("Could not export the image: {}", e),
             }
         }
+    }
+}
+
+impl App {
+    /// Closes the project: the home screen shows, with an empty project behind it.
+    pub fn close_now(&mut self) {
+        self.pic_at = None;
+        self.load_doc(Doc::new(UnitSys::Metric), None);
+        self.home = true;
+        self.dlg = Dlg::None;
+        self.status = "Ready".into();
+    }
+    /// The file a picture of this project is kept for: its own, or the Revit file it came from.
+    pub fn pic_file(&self) -> Option<PathBuf> {
+        self.path.clone().or_else(|| self.orig_path.clone())
+    }
+    /// Takes the picture of the project for the home screen when it is due (the drawing area
+    /// only), and closes the project afterwards if that was asked. Gives back a picture that
+    /// was not for this.
+    fn project_pic(&mut self, ctx: &egui::Context, img: Option<std::sync::Arc<egui::ColorImage>>) -> Option<std::sync::Arc<egui::ColorImage>> {
+        let Some((at, close)) = self.pic_at else { return img };
+        if self.img_export.is_some() || self.home {
+            self.pic_at = None;
+            return img;
+        }
+        ctx.request_repaint();
+        if self.frame < at {
+            return img;
+        }
+        if !self.pic_asked {
+            self.pic_asked = true;
+            ask_picture(ctx, egui::ViewportId::ROOT);
+            return img;
+        }
+        let got = img.is_some();
+        if let (Some(img), Some(to)) = (&img, self.pic_file().and_then(|p| crate::home::pic_path(&p))) {
+            let part = img.region(&self.canvas_rect, Some(ctx.pixels_per_point()));
+            let [w, h] = part.size();
+            if let Some(buf) = image::RgbaImage::from_raw(w as u32, h as u32, part.as_raw().to_vec()) {
+                let small = image::DynamicImage::ImageRgba8(buf).thumbnail(480, 320).to_rgb8();
+                let mut png = std::io::Cursor::new(Vec::new());
+                if small.write_to(&mut png, image::ImageFormat::Png).is_ok() {
+                    crate::home::keep_pic(&to, &png.into_inner());
+                }
+            }
+        }
+        // (the picture may never come, on some systems: then after a while without it)
+        if got || self.frame > at + 30 {
+            self.pic_at = None;
+            self.pic_asked = false;
+            if close {
+                self.close_now();
+            }
+        }
+        None
     }
 }
 

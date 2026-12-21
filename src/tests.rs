@@ -1586,4 +1586,9 @@ fn close_project_shows_the_home_screen() {
         app.kit.opts.recent.clear();
     }
     assert!(app.home);
+    // each project's picture has a file of its own, in the program's own folder
+    let (a, b) = (crate::home::pic_path(std::path::Path::new("/a/One.bimcraft")), crate::home::pic_path(std::path::Path::new("/a/Two.rvt")));
+    if let (Some(a), Some(b)) = (a, b) {
+        assert!(a != b && a.parent() == b.parent() && a.parent().is_some_and(|d| d.ends_with("pictures")));
+    }
 }
