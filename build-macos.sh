@@ -57,6 +57,8 @@ mkdir -p "$APP/Contents/MacOS"
 cp "$PROGRAM" "$APP/Contents/MacOS/bimcraft"
 mkdir -p "$APP/Contents/Resources"
 cp assets/bimcraft.icns "$APP/Contents/Resources/bimcraft.icns"
+# the license BIMCraft is shared under
+cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -94,6 +96,7 @@ if [ "$DMG" = yes ]; then
     # (ditto keeps the app's signature and permissions)
     ditto "$APP" "$STAGE/BIMCraft.app"
     ln -s /Applications "$STAGE/Applications"
+    cp LICENSE "$STAGE/License.txt"
     # the system's disk tool sometimes answers "resource busy" at first
     tries=0
     until hdiutil create -volname "BIMCraft" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$IMAGE"; do

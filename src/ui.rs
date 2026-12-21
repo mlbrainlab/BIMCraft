@@ -3544,6 +3544,7 @@ impl App {
                 ui.label("A building design program made for you with Craft Anything.");
                 ui.label("Walls, doors, windows, floors, roofs, stairs, rooms, levels, grids, dimensions, tags, schedules, sheets, ducts and pipes, with plans, elevations, sections and 3D.");
                 ui.label(RichText::new("Projects are saved in BIMCraft's own file format. The original program's projects, templates and families can be opened; changed names, numbers, notes, view scales and moved furniture can be saved into a copy of projects and templates.").color(grey_text()));
+                ui.label(RichText::new("BIMCraft is free software: you can share and change it under the GNU General Public License, version 3 or any later version. It comes with no warranty. The license's text is the first in the list below.").strong());
                 ui.label(RichText::new("Letters: Instrument Sans, (c) 2022 The Instrument Sans Project Authors; where it lacks a sign: Inter, (c) 2016 The Inter Project Authors; both under the SIL Open Font License 1.1.").color(grey_text()));
                 ui.separator();
                 let lines = license_lines();
@@ -3727,7 +3728,8 @@ mod browser_tests {
                 held.insert(format!("{name} {}", v.trim_matches('"')));
             }
         }
-        let listed: Vec<&str> = license_lines().iter().take_while(|l| !l.starts_with("License texts")).filter_map(|l| l.split_once(": ").map(|x| x.0)).filter(|n| !n.contains("(letters")).collect();
+        // (from the line that counts them: BIMCraft's own license stands before it)
+        let listed: Vec<&str> = license_lines().iter().skip_while(|l| !l.ends_with(" libraries:")).skip(1).take_while(|l| !l.starts_with("License texts")).filter_map(|l| l.split_once(": ").map(|x| x.0)).filter(|n| !n.contains("(letters")).collect();
         // (and the two fonts BIMCraft brings itself)
         assert_eq!(listed.len() + 2, license_count());
         let stale = "run python3 make-licenses.py after a change of libraries";

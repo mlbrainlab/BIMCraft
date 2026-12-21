@@ -412,6 +412,14 @@ come with Revit 2027, and are skipped when those are not on the computer.
 | `--mcp <file> --allow look` | lets an assistant work on a project file without a window; `look`, `values` or `all` |
 | `--version` | says which version this is, and exits (from 0.10.0 on) |
 
+## License
+
+BIMCraft is free software: you can use it, share it and change it under the terms of the
+[GNU General Public License](LICENSE), version 3 or (at your choice) any later version. If you
+share BIMCraft or a changed version of it, you share it under the same license, with its source.
+It comes with no warranty. The libraries and fonts it is built with keep their own licenses
+(see below).
+
 ## More
 
 [MECHANICS.md](MECHANICS.md) lists the rules and numbers BIMCraft uses, where each one comes
