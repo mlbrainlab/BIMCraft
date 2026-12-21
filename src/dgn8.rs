@@ -4,7 +4,8 @@
 //! a thousand, each element with a head (kind, size, level, number, colours, box) and its own
 //! numbers as reals. Read: lines, line strings, shapes, arcs, ellipses, curves, words, cells
 //! and shared cells (a symbol kept once and placed many times); dimensions (sizes and places
-//! along a line with their lengths, marks at the middle of circles, the lines of others); solids and surfaces made by
+//! along a line with their lengths, radii and diameters with the size of the circle they
+//! touch, marks at the middle of circles, the lines of others); solids and surfaces made by
 //! moving an outline (two outlines and the lines joining them), meshes (points and the
 //! numbers of each face's points), and curves and surfaces kept as poles, knots and weights.
 //! Other kinds (among them smart solids, whose shape is kept in another program's own form)
@@ -186,6 +187,8 @@ struct Model<'a> {
     /// steps to the file's own unit, in which dimensions give their lengths
     unit: f64,
     symbols: HashMap<String, Vec<El<'a>>>,
+    /// the circles drawn in the model (middle, radius), for dimensions of radii
+    circles: Vec<(V3, f64)>,
 }
 
 impl Model<'_> {
@@ -230,6 +233,18 @@ impl Model<'_> {
         let mid = self.point(b, o);
         let m = ((way.abs() / PI * 18.0).ceil() as usize).clamp(2, 72);
         (0..=m).map(|j| from + way * j as f64 / m as f64).map(|t| (r * t.cos(), q * t.sin())).map(|(x, y)| std::array::from_fn(|a| mid[a] + turn[0][a] * x + turn[1][a] * y)).collect()
+    }
+    /// The middle and radius of a round arc or circle.
+    fn circle(&self, e: &El) -> Option<(V3, f64)> {
+        let b = e.own;
+        let s = if e.kind == 16 { 16 } else { 0 };
+        let (r, q) = (real(b, s), real(b, s + 8));
+        let (_, o) = self.turned(b, s + 16);
+        (r > 0.0 && (r - q).abs() <= 1e-9 * r).then(|| (self.point(b, o), r))
+    }
+    /// A length in the file's own unit, as dimensions write it.
+    fn number(&self, steps: f64) -> String {
+        format!("{:.4}", steps / self.unit).trim_end_matches('0').trim_end_matches('.').to_string()
     }
     /// The points along a plain outline: a line, a line string, a shape, an arc or ellipse.
     fn outline(&self, e: &El) -> Option<Vec<V3>> {
@@ -419,8 +434,7 @@ impl Model<'_> {
                             self.chain(&[tip, wing], put, out);
                         }
                     }
-                    let length = dot(along(p[j], p[from(j)], -1.0), x).abs() / self.unit;
-                    let s = format!("{length:.4}").trim_end_matches('0').trim_end_matches('.').to_string();
+                    let s = self.number(dot(along(p[j], p[from(j)], -1.0), x).abs());
                     self.label(s, along(along(a, along(c, a, -1.0), 0.5), y, text * 0.25), x, y, text, put, out);
                 }
             }
@@ -430,7 +444,17 @@ impl Model<'_> {
                 self.chain(&[along(p[0], x, -arm), along(p[0], x, arm)], put, out);
                 self.chain(&[along(p[0], y, -arm), along(p[0], y, arm)], put, out);
             }
-            // other kinds (angles, radii, notes): the line through their points
+            // radii and diameters: the line through their points, and the size of the circle
+            // the first point lies on, at the last
+            11..=14 | 17 | 18 | 53 => {
+                self.chain(&p, put, out);
+                let on = |c: &(V3, f64)| (len(along(p[0], c.0, -1.0)) - c.1).abs() <= 1e-6 * c.1.max(1.0);
+                if let Some((_, r)) = self.circles.iter().filter(|c| on(c)).min_by(|a, b| a.1.total_cmp(&b.1)) {
+                    let s = if matches!(kind, 12 | 13 | 14 | 18) { format!("\u{2300}{}", self.number(2.0 * r)) } else { format!("R{}", self.number(*r)) };
+                    self.label(s, along(p[n - 1], y, text * 0.25), x, y, text, put, out);
+                }
+            }
+            // other kinds (angles, notes): the line through their points
             _ => self.chain(&p, put, out),
         }
     }
@@ -659,7 +683,8 @@ fn from_streams(streams: &[(&str, &[u8])]) -> Result<(Drawing, usize), String> {
             }
         }
     }
-    let m = Model { deep, k, unit, symbols };
+    let mut m = Model { deep, k, unit, symbols, circles: vec![] };
+    m.circles = lists.iter().flatten().filter(|e| matches!(e.kind, 15 | 16)).filter_map(|e| m.circle(e)).collect();
     let (mut out, mut left, mut faces, mut bodies) = (Drawing::default(), 0, vec![], vec![]);
     for list in &lists {
         left += m.draw(list, &Put::SAME, 0, &mut faces, &mut bodies, &mut out);
@@ -923,9 +948,21 @@ mod tests {
         // a mark at the middle of a circle: a cross
         let (d, _) = drawn_alone(&[dim(19, &[[f, f, 0.0], [1.5 * f, f, 0.0]], 0.0, 0.1 * f)]);
         assert!(d.lines.len() == 2 && d.words.is_empty());
-        // other kinds: the line through their points
-        let (d, _) = drawn_alone(&[dim(53, &[[0.0, 0.0, 0.0], [f, f, 0.0], [f, 2.0 * f, 0.0]], 0.0, 0.1 * f)]);
-        assert_eq!(d.lines.len(), 2);
+        // other kinds (angles): the line through their points
+        let (d, _) = drawn_alone(&[dim(9, &[[0.0, 0.0, 0.0], [f, f, 0.0], [f, 2.0 * f, 0.0]], 0.0, 0.1 * f)]);
+        assert_eq!((d.lines.len(), d.words.len()), (2, 0));
+        // a radius: its leader, and the radius of the circle its first point lies on, at the
+        // leader's end; a diameter gives twice that
+        let circle = el(15, 0x1080, &reals(&[2.0 * f, 2.0 * f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), &[]);
+        let far = el(15, 0x1080, &reals(&[0.5 * f, 0.5 * f, 0.0, 0.0, 0.0, 0.0, 0.0, 9.0 * f, 0.0]), &[]);
+        for (kind, want) in [(53, "R2"), (11, "R2"), (12, "\u{2300}4")] {
+            let (d, _) = drawn_alone(&[circle.clone(), far.clone(), dim(kind, &[[2.0 * f, 0.0, 0.0], [4.0 * f, -f, 0.0]], 0.0, 0.1 * f)]);
+            assert_eq!(d.words.iter().map(|w| w.3.as_str()).collect::<Vec<_>>(), vec![want]);
+            assert!(d.words[0].0.x > 3.0 && d.words[0].0.y > -1.0, "{:?}", d.words);
+        }
+        // no circle there: the leader only
+        let (d, _) = drawn_alone(&[far.clone(), dim(53, &[[2.0 * f, 0.0, 0.0], [4.0 * f, -f, 0.0]], 0.0, 0.1 * f)]);
+        assert!(d.words.is_empty());
         // a flat drawing that holds only an arc is known by the arc's size
         let (d, _) = drawn_alone(&[el(15, 0x1080, &reals(&[f, f, 0.0, 5.0 * f, 7.0 * f]), &[])]);
         assert!(d.lines.iter().all(|l| ((l.0[0] - 5.0).powi(2) + (l.0[1] - 7.0).powi(2)).sqrt() - 1.0 < 1e-6), "{:?}", &d.lines[..2]);
@@ -1097,7 +1134,7 @@ mod tests {
         let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8_POLES") else { return };
         let b = std::fs::read(&file).unwrap();
         let streams = crate::rvt::read_container(&b).unwrap();
-        let m = Model { deep: true, k: 1.0, unit: 1.0, symbols: HashMap::new() };
+        let m = Model { deep: true, k: 1.0, unit: 1.0, symbols: HashMap::new(), circles: vec![] };
         for st in streams.iter().filter(|s| s.name.contains("/Dgn^G/")) {
             let d = unfold(&st.data, 16);
             let list = elements(&d);

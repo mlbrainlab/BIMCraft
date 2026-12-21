@@ -265,7 +265,7 @@ Known gaps when opening Revit files:
   sized as in SketchUp. A picture whose corners were dragged apart (distorted) is laid on as
   the nearest even placement. Left out: DGN version 8 solids made by turning an outline, smart
   solids (kept in another program's own form), the cut-out edges of curved surfaces, the
-  numbers of radius and angle dimensions and words typed in place of a dimension's own;
+  numbers of angle dimensions and words typed in place of a dimension's own;
   SketchUp's words, dimensions and guides. They are not written: BIMCraft writes
   DGN version 7 and DWFx.)
 - What needs Autodesk's own online services: rendering in the cloud, the online component
