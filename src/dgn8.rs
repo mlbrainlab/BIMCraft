@@ -450,7 +450,7 @@ impl Model<'_> {
                 self.chain(&p, put, out);
                 let on = |c: &(V3, f64)| (len(along(p[0], c.0, -1.0)) - c.1).abs() <= 1e-6 * c.1.max(1.0);
                 if let Some((_, r)) = self.circles.iter().filter(|c| on(c)).min_by(|a, b| a.1.total_cmp(&b.1)) {
-                    let s = if matches!(kind, 12 | 13 | 14 | 18) { format!("\u{2300}{}", self.number(2.0 * r)) } else { format!("R{}", self.number(*r)) };
+                    let s = if matches!(kind, 12 | 13 | 14 | 18) { format!("\u{d8}{}", self.number(2.0 * r)) } else { format!("R{}", self.number(*r)) };
                     // beside the far end of the leader, on the side away from the circle
                     let tip = *p.iter().max_by(|a, b| len(along(**a, p[0], -1.0)).total_cmp(&len(along(**b, p[0], -1.0)))).unwrap_or(&p[0]);
                     let side = if dot(along(tip, p[0], -1.0), x) >= 0.0 { 1.0 } else { -1.0 };
@@ -959,7 +959,7 @@ mod tests {
         // leader's end; a diameter gives twice that
         let circle = el(15, 0x1080, &reals(&[2.0 * f, 2.0 * f, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), &[]);
         let far = el(15, 0x1080, &reals(&[0.5 * f, 0.5 * f, 0.0, 0.0, 0.0, 0.0, 0.0, 9.0 * f, 0.0]), &[]);
-        for (kind, want) in [(53, "R2"), (11, "R2"), (12, "\u{2300}4")] {
+        for (kind, want) in [(53, "R2"), (11, "R2"), (12, "\u{d8}4")] {
             let (d, _) = drawn_alone(&[circle.clone(), far.clone(), dim(kind, &[[2.0 * f, 0.0, 0.0], [4.0 * f, -f, 0.0]], 0.0, 0.1 * f)]);
             assert_eq!(d.words.iter().map(|w| w.3.as_str()).collect::<Vec<_>>(), vec![want]);
             // (beside the far end, to its right, its middle about level with it)

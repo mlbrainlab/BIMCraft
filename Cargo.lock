@@ -563,6 +563,7 @@ dependencies = [
  "arboard",
  "boa_engine",
  "eframe",
+ "egui",
  "flate2",
  "image",
  "monty",

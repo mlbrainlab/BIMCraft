@@ -9,6 +9,9 @@ description = "BIMCraft - a building design (BIM) desktop app"
 # computer offers it, OpenGL ("glow") otherwise. Computers whose OpenGL is older than 2.0
 # (virtual machines, remote desktops) can only use the first.
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "glow", "wgpu", "wayland", "x11"] }
+# The window library's own fonts of signs and emoji (a magnifying glass, ticks, small arrows),
+# which it leaves out unless asked.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
 # Same wgpu that eframe uses, with the Direct3D 12 backend switched on (it is off by default there).
 wgpu = { version = "30", features = ["dx12"] }
 pollster = "1"
