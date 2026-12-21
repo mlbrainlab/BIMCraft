@@ -258,10 +258,12 @@ Known gaps when opening Revit files:
   formats are not published and are not read. Save those as IFC, DWG, COLLADA or a newer
   SketchUp file first. (DGN version 8, the older DWF and newer SketchUp files are read with
   BIMCraft's own readers, worked out from sample files: lines, arcs, words and placed symbols
-  of DGN version 8; lines, outlines and words of DWF pages; faces, groups, components and
-  colours of SketchUp models. Solids in DGN version 8 files, pictures on SketchUp faces and
-  SketchUp's words and dimensions are left out. They are not written: BIMCraft writes DGN
-  version 7 and DWFx.)
+  of DGN version 8; lines, outlines and words of DWF pages; faces, groups, components,
+  colours and the pictures of materials of SketchUp models. A SketchUp picture is kept in the
+  project and shows in the realistic style at the size the material gives it, but it starts
+  where BIMCraft starts its pictures, not where it was moved or turned to on each face in
+  SketchUp. Solids in DGN version 8 files, SketchUp's words, dimensions and guides are left
+  out. They are not written: BIMCraft writes DGN version 7 and DWFx.)
 - What needs Autodesk's own online services: rendering in the cloud, the online component
   library and the parameters service. Cloud projects and the assistant are replaced by the
   two sections above, not connected to Autodesk's.

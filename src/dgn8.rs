@@ -488,6 +488,29 @@ mod tests {
         }
     }
 
+    /// Counts the kinds of elements of a real file (BIMCRAFT_STUDY_DGN8_KINDS = a file):
+    /// kind, whether a part of another, how many, and the sizes of their own numbers.
+    #[test]
+    fn study_dgn8_kinds() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8_KINDS") else { return };
+        let b = std::fs::read(&file).unwrap();
+        let streams = crate::rvt::read_container(&b).unwrap();
+        let mut count: std::collections::BTreeMap<(String, u16, bool), (usize, std::collections::BTreeSet<usize>)> = Default::default();
+        for st in &streams {
+            let fam = if st.name.contains("/Dgn^G/") { "model" } else if st.name.starts_with("Dgn^Nm/") { "shared" } else { continue };
+            for e in elements(&unfold(&st.data, 16)) {
+                let c = count.entry((fam.into(), e.kind as u16, e.marks & IS_PART != 0)).or_default();
+                c.0 += 1;
+                if c.1.len() < 6 {
+                    c.1.insert(e.own.len());
+                }
+            }
+        }
+        for (k, v) in count {
+            println!("KIND {k:?}: {} sizes {:?}", v.0, v.1);
+        }
+    }
+
     /// Says what a real file gives (BIMCRAFT_STUDY_DGN8 = a file).
     #[test]
     fn study_dgn8_read() {

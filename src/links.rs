@@ -423,7 +423,12 @@ impl Doc {
                     (self.add_bodies(b, l.what == "Coordination Model"), format!("{} shape(s)", n))
                 }
                 "skp" => {
-                    let (b, left) = crate::skp::read(&bytes()?)?;
+                    let (b, left, pictures) = crate::skp::read_all(&bytes()?)?;
+                    // (its materials' pictures, kept in the project for the realistic style;
+                    // a material of that name the project has keeps its own)
+                    for (name, pic) in pictures {
+                        self.mat_pics.entry(name).or_insert(pic);
+                    }
                     if b.is_empty() {
                         return Err("No faces were found in it.".into());
                     }
@@ -1174,6 +1179,43 @@ mod tests {
     }
     fn ask(id: &str) -> &'static Ask {
         ASKS.iter().find(|a| a.id == id).unwrap()
+    }
+    #[test]
+    fn sketchup_pictures_come_in_and_are_drawn() {
+        // (a SketchUp study file; only where the private samples are)
+        let Ok(b) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/skp/uvvar.skp")) else { return };
+        let dir = folder("skp-pictures");
+        let path = dir.join("uvvar.skp");
+        std::fs::write(&path, b).unwrap();
+        let d = Doc::sample();
+        let plan = d.views.iter().find(|v| v.kind == ViewKind::Plan).unwrap().clone();
+        let mut app = App::with(d.clone(), None);
+        app.open_view(plan.id);
+        app.links_cmd("import_cad");
+        app.take_file(ask("import_cad"), path);
+        assert!(app.status.starts_with("Brought"), "{}", app.status);
+        // the picture is kept in the project, and comes back from its saved file
+        let pic = app.doc.mat_pics.get("UVTile").expect("the picture of UVTile").clone();
+        assert!((pic.w - 20.0 / 12.0).abs() < 1e-6 && pic.inline.len() > 1000);
+        let again: Doc = serde_json::from_str(&serde_json::to_string(&app.doc).unwrap()).unwrap();
+        let img = again.mat_pic_image(crate::pattern::pic_key(&pic.file)).expect("the kept picture reads");
+        assert_eq!((img.width(), img.height()), (512, 512));
+        // a realistic 3D view draws it on the faces
+        let mut v = app.doc.views.iter().find(|v| v.kind == ViewKind::ThreeD).expect("a 3D view").clone();
+        v.style = 4;
+        let want = crate::pattern::pic_key(&pic.file);
+        let tex = crate::render::view_prims(&again, &v, &Default::default()).iter().filter(|p| matches!(&p.shape, crate::render::Shape::Tex { pic, .. } if *pic == want)).count();
+        assert!(tex >= 10, "{tex} pieces with the picture");
+        if let Ok(out) = std::env::var("BIMCRAFT_STUDY_SKP_SAVE") {
+            if let Some(w) = again.views.iter().position(|w| w.id == v.id) {
+                let mut again = again;
+                again.views[w].style = 4;
+                // (only what came in, for the picture)
+                let old: std::collections::HashSet<Id> = d.elems.iter().map(|e| e.id).collect();
+                again.elems.retain(|e| !old.contains(&e.id));
+                std::fs::write(out, serde_json::to_vec(&again).unwrap()).unwrap();
+            }
+        }
     }
     #[test]
     fn files_come_in_move_and_load_again() {

@@ -1635,7 +1635,7 @@ impl App {
                 // under it stays
                 let have = self.pic_tex.borrow().contains_key(pic);
                 if !have {
-                    let made = self.doc.mat_pic_file(*pic).and_then(|f| image::open(f).ok()).map(|img| {
+                    let made = self.doc.mat_pic_image(*pic).map(|img| {
                         let img = if img.width().max(img.height()) > 512 { img.thumbnail(512, 512) } else { img };
                         let rgba = img.to_rgba8();
                         let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());

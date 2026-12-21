@@ -60,6 +60,40 @@ pub struct MatPic {
     pub file: String,
     pub w: f64,
     pub h: f64,
+    /// a picture the project keeps itself (one a SketchUp model brought), as the bytes of a
+    /// picture file written out as letters (base 64); then `file` is only its name
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub inline: String,
+}
+
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// Bytes written out as letters, six bits to a letter (base 64).
+pub fn to_letters(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            out.push(if i <= c.len() { LETTERS[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
+}
+/// The bytes such letters stand for (none when they are not such letters).
+pub fn from_letters(t: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| LETTERS.iter().position(|x| *x == c).map(|v| v as u32);
+    let t = t.trim_end_matches('=').as_bytes();
+    let mut out = Vec::with_capacity(t.len() * 3 / 4);
+    for c in t.chunks(4) {
+        if c.len() == 1 {
+            return None;
+        }
+        let mut n = 0;
+        for (i, x) in c.iter().enumerate() {
+            n |= val(*x)? << (18 - 6 * i);
+        }
+        out.extend_from_slice(&n.to_be_bytes()[1..c.len()]);
+    }
+    Some(out)
 }
 
 /// The number a material picture goes by among the pictures a window keeps ready.
@@ -99,6 +133,14 @@ impl Doc {
     /// The file of the material picture that goes by this number.
     pub fn mat_pic_file(&self, key: Id) -> Option<std::path::PathBuf> {
         self.mat_pics.values().find(|p| pic_key(&p.file) == key).and_then(|p| picture_file(&p.file))
+    }
+    /// The material picture that goes by this number: the one the project keeps, else its file.
+    pub fn mat_pic_image(&self, key: Id) -> Option<image::DynamicImage> {
+        let p = self.mat_pics.values().find(|p| pic_key(&p.file) == key)?;
+        if !p.inline.is_empty() {
+            return from_letters(&p.inline).and_then(|b| image::load_from_memory(&b).ok());
+        }
+        picture_file(&p.file).and_then(|f| image::open(f).ok())
     }
 }
 
@@ -366,7 +408,7 @@ mod tests {
         let mut d = Doc::sample();
         let ty = d.elems.iter().find(|e| e.kind == Kind::Wall).unwrap().ty.clone();
         let mat = d.layers.iter().find(|l| l.0 == Kind::Wall && l.1 == ty).and_then(|l| l.2.first().map(|x| x.0.clone())).unwrap_or_else(|| d.find_type(Kind::Wall, &ty).unwrap().material.clone());
-        d.mat_pics.insert(mat.clone(), MatPic { file: "Mats/Brick_Non_Uniform_Running_Red.png".into(), w: 2.0, h: 1.0 });
+        d.mat_pics.insert(mat.clone(), MatPic { file: "Mats/Brick_Non_Uniform_Running_Red.png".into(), w: 2.0, h: 1.0, ..Default::default() });
         let mut v = d.views.iter().find(|v| v.kind == ViewKind::ThreeD).unwrap().clone();
         let pictures = |d: &Doc, v: &View| -> Vec<(Id, Vec<P2>, Vec<[f32; 2]>, Id, [u8; 3])> {
             crate::render::view_prims(d, v, &Default::default()).into_iter().filter_map(|p| if let Shape::Tex { pts, uv, pic } = p.shape { Some((p.id, pts, uv, pic, p.color)) } else { None }).collect()
@@ -390,7 +432,7 @@ mod tests {
         if let Ok(folder) = std::env::var("BIMCRAFT_LOOK") {
             if let Some(f) = d.elems.iter().find(|e| e.kind == Kind::Floor) {
                 let floor = d.layers.iter().find(|l| l.0 == Kind::Floor && l.1 == f.ty).and_then(|l| l.2.first().map(|x| x.0.clone())).unwrap_or_else(|| d.find_type(Kind::Floor, &f.ty).unwrap().material.clone());
-                d.mat_pics.insert(floor, MatPic { file: "Mats/Finishes.Flooring.Wood.Parquet.jpg".into(), w: 3.0, h: 3.0 });
+                d.mat_pics.insert(floor, MatPic { file: "Mats/Finishes.Flooring.Wood.Parquet.jpg".into(), w: 3.0, h: 3.0, ..Default::default() });
             }
             d.views.iter_mut().filter(|v| v.kind == ViewKind::ThreeD).for_each(|v| v.style = 4);
             std::fs::write(std::path::Path::new(&folder).join("pictures.bimcraft"), serde_json::to_string(&d).unwrap()).unwrap();

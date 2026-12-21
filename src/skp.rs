@@ -4,8 +4,10 @@
 //! each material has a small text file with its colour. Lengths are inches.
 //!
 //! Read: faces with their holes, their edges (hidden ones not drawn, softened ones drawn only
-//! at the rim), groups and components where they are placed, colours of materials. Not read:
-//! pictures on faces, words, dimensions, guides, section planes and edges that bound no face.
+//! at the rim), groups and components where they are placed, colours of materials and their
+//! pictures (a picture file in the material's folder, with the size one picture covers). Not
+//! read: where a picture was moved or turned to on each face, words, dimensions, guides,
+//! section planes and edges that bound no face.
 //! The form SketchUp used before 2021 is told apart and refused.
 
 use crate::model::ShapeFace;
@@ -144,7 +146,8 @@ fn unpack(b: &[u8]) -> HashMap<String, Vec<u8>> {
         }
         let Some(end) = start.checked_add(small as usize).filter(|e| *e <= b.len()) else { break };
         let name = String::from_utf8_lossy(name).to_string();
-        if name == "model.dat" || (name.starts_with("materials/") && name.ends_with("/material.xml")) {
+        let picture = |n: &str| [".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"].iter().any(|x| n.to_ascii_lowercase().ends_with(x));
+        if name == "model.dat" || (name.starts_with("materials/") && (name.ends_with("/material.xml") || picture(&name))) {
             let mut data = vec![];
             let ok = match how {
                 0 => {
@@ -176,7 +179,12 @@ fn setting(text: &str, name: &str) -> Option<String> {
 struct Paint {
     rgb: [u8; 3],
     glass: bool,
+    /// the short number of its name (`crate::pattern::key`), which its picture goes by
+    mat: u32,
 }
+
+/// The most pixels across a material's picture is kept at (as large as the window draws it).
+const PICTURE_MOST: u32 = 512;
 
 /// One face in the lengths of its own part.
 struct Face {
@@ -450,7 +458,7 @@ impl File {
                     soft.push(([g(s.0), g(s.1)], [n[0] as f32, n[1] as f32, n[2] as f32]));
                 }
             }
-            out.push(ShapeFace { pts, lines, glass: paint.is_some_and(|p| p.glass), paint: paint.map(|p| p.rgb), mat: 0, soft });
+            out.push(ShapeFace { pts, lines, glass: paint.is_some_and(|p| p.glass), paint: paint.map(|p| p.rgb), mat: paint.map_or(0, |p| p.mat), soft });
         }
         for p in &t.placed {
             let Some((_, inner)) = self.parts.get(&p.what) else { continue };
@@ -466,6 +474,13 @@ impl File {
 /// Reads a SketchUp model: its shapes (the loose faces as one, then each group and component
 /// placed in the model) with lengths in feet, and what was passed over.
 pub fn read(b: &[u8]) -> Result<(Vec<Body>, Left), String> {
+    read_all(b).map(|(bodies, left, _)| (bodies, left))
+}
+
+/// The same, with the pictures of its materials: each material's name and its picture, made
+/// at most `PICTURE_MOST` pixels across and kept in the project, at the real size one picture
+/// covers (the faces made of it name it).
+pub fn read_all(b: &[u8]) -> Result<(Vec<Body>, Left, Vec<(String, crate::pattern::MatPic)>), String> {
     if !is_one(b) {
         return Err("This is not a SketchUp file.".into());
     }
@@ -474,17 +489,37 @@ pub fn read(b: &[u8]) -> Result<(Vec<Body>, Left), String> {
     }
     let files = unpack(b);
     let model = files.get("model.dat").and_then(|m| part(m, MODEL)).ok_or("This SketchUp file could not be opened: its model part is missing or damaged.")?;
-    // colours by the materials' names
+    // colours by the materials' names, and their pictures
     let mut by_name: HashMap<String, Paint> = HashMap::new();
-    for (name, data) in files.iter().filter(|f| f.0 != "model.dat") {
+    let mut pictures: Vec<(String, crate::pattern::MatPic)> = vec![];
+    for (name, data) in files.iter().filter(|f| f.0 != "model.dat" && f.0.ends_with("/material.xml")) {
         let text = String::from_utf8_lossy(data);
         let n = |k: &str| setting(&text, k).and_then(|v| v.trim().parse::<f64>().ok());
         if let (Some(r), Some(g), Some(bl)) = (n("colorRed"), n("colorGreen"), n("colorBlue")) {
             let glass = n("useTrans").unwrap_or(0.0) != 0.0 && n("trans").unwrap_or(1.0) < 0.75;
             let folder = name.trim_start_matches("materials/").trim_end_matches("/material.xml").to_string();
-            let paint = Paint { rgb: [r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, bl.clamp(0.0, 255.0) as u8], glass };
-            by_name.insert(setting(&text, "name").unwrap_or(folder.clone()), paint);
-            by_name.entry(folder).or_insert(paint);
+            let own = setting(&text, "name").unwrap_or(folder.clone());
+            let paint = Paint { rgb: [r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, bl.clamp(0.0, 255.0) as u8], glass, mat: crate::pattern::key(&own) };
+            by_name.insert(own.clone(), paint);
+            by_name.entry(folder.clone()).or_insert(paint);
+            // its picture: a file in the material's own folder, and the size one picture covers
+            // (inches; set as the picture's width and height in SketchUp)
+            if n("hasTexture").unwrap_or(0.0) != 0.0 {
+                let file = setting(&text, "path").map(|p| format!("materials/{folder}/{}", p.trim_start_matches("./")));
+                if let Some(img) = file.and_then(|f| files.get(&f)).and_then(|b| image::load_from_memory(b).ok()) {
+                    let img = if img.width().max(img.height()) > PICTURE_MOST { img.thumbnail(PICTURE_MOST, PICTURE_MOST) } else { img };
+                    let mut out = std::io::Cursor::new(vec![]);
+                    let (made, ext) = if img.color().has_alpha() { (img.write_to(&mut out, image::ImageFormat::Png), "png") } else { (img.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg), "jpg") };
+                    let (w, h) = (n("xScale").filter(|v| *v > 1e-6).unwrap_or(12.0) / 12.0, n("yScale").filter(|v| *v > 1e-6).unwrap_or(12.0) / 12.0);
+                    if made.is_ok() {
+                        let bytes = out.into_inner();
+                        // (named after the model's material and what it shows, so that two
+                        // models' pictures of one name stay apart)
+                        let tag = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
+                        pictures.push((own, crate::pattern::MatPic { file: format!("SketchUp/{tag:016x}.{ext}"), w, h, inline: crate::pattern::to_letters(&bytes) }));
+                    }
+                }
+            }
         }
     }
     let mut left = Left::default();
@@ -543,7 +578,10 @@ pub fn read(b: &[u8]) -> Result<(Vec<Body>, Left), String> {
         let faces = out.into_iter().flat_map(|b| b.faces).collect();
         out = vec![Body { class: "Mesh".into(), name: "Model".into(), faces }];
     }
-    Ok((out, left))
+    // (only the pictures some face shows)
+    let used: std::collections::HashSet<u32> = out.iter().flat_map(|b| &b.faces).map(|f| f.mat).collect();
+    pictures.retain(|(n, _)| used.contains(&crate::pattern::key(n)));
+    Ok((out, left, pictures))
 }
 fn loose_count(b: &[Body]) -> usize {
     b.iter().map(|b| b.faces.len()).sum()
@@ -681,6 +719,50 @@ pub(crate) mod tests {
         }
     }
 
+    /// Only for study: BIMCRAFT_STUDY_SKP_TREE names a SketchUp file; prints the parts of its
+    /// model, each kind and size, with words and numbers where a part holds no parts.
+    #[test]
+    fn study_skp_tree() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_SKP_TREE") else { return };
+        let b = std::fs::read(&file).unwrap();
+        let files = unpack(&b);
+        let m = &files["model.dat"];
+        fn whole(b: &[u8]) -> bool {
+            let mut rest = b;
+            let mut n = 0;
+            while rest.len() >= 6 {
+                let len = u32::from_le_bytes([rest[2], rest[3], rest[4], rest[5]]) as usize;
+                if len > rest.len() - 6 {
+                    return false;
+                }
+                rest = &rest[6 + len..];
+                n += 1;
+            }
+            rest.is_empty() && n > 0
+        }
+        fn show(b: &[u8], depth: usize) {
+            for (k, d) in Parts(b) {
+                let pad = "  ".repeat(depth);
+                if d.len() >= 6 && whole(d) {
+                    println!("{pad}{k:04x} [{}]", d.len());
+                    show(d, depth + 1);
+                } else {
+                    let text: String = if d.len() >= 2 && d.iter().skip(1).step_by(2).all(|c| *c == 0) && d.iter().step_by(2).all(|c| c.is_ascii_graphic() || *c == b' ') {
+                        format!(" w\"{}\"", d.iter().step_by(2).map(|c| *c as char).collect::<String>())
+                    } else if !d.is_empty() && d.iter().all(|c| c.is_ascii_graphic() || *c == b' ') {
+                        format!(" \"{}\"", String::from_utf8_lossy(d))
+                    } else if d.len() % 8 == 0 && d.len() <= 96 && d.len() >= 16 {
+                        format!(" {:.3?}", reals(d))
+                    } else {
+                        format!(" {}", d.iter().take(24).map(|c| format!("{c:02x}")).collect::<String>())
+                    };
+                    println!("{pad}{k:04x} [{}]{text}", d.len());
+                }
+            }
+        }
+        show(m, 0);
+    }
+
     /// Only for study: BIMCRAFT_STUDY_SKP names a SketchUp file; prints what was read.
     #[test]
     fn study_skp() {
@@ -695,6 +777,10 @@ pub(crate) mod tests {
                 println!("SKP {file}: {} shapes, {faces} faces ({painted} with a colour), from {lo:?} to {hi:?} ft, left {left:?}", bodies.len());
                 for b in bodies.iter().take(12) {
                     println!("   {} ({} faces)", b.name, b.faces.len());
+                }
+                for (n, p) in read_all(&b).unwrap().2 {
+                    let faces = bodies.iter().flat_map(|b| &b.faces).filter(|f| f.mat == crate::pattern::key(&n)).count();
+                    println!("   picture of {n}: {} at {:.2} x {:.2} ft, {} letters, on {faces} faces", p.file, p.w, p.h, p.inline.len());
                 }
             }
         }

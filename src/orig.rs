@@ -412,7 +412,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
     }
     for (id, (file, w, h)) in &x.parts.pics {
         if let Some(name) = x.parts.materials.get(id) {
-            d.mat_pics.insert(name.clone(), crate::pattern::MatPic { file: file.clone(), w: *w, h: *h });
+            d.mat_pics.insert(name.clone(), crate::pattern::MatPic { file: file.clone(), w: *w, h: *h, ..Default::default() });
         }
     }
     for (id, l) in &x.parts.looks {
