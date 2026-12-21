@@ -5,9 +5,9 @@
 //!
 //! Read: faces with their holes, their edges (hidden ones not drawn, softened ones drawn only
 //! at the rim), groups and components where they are placed, colours of materials and their
-//! pictures (a picture file in the material's folder, with the size one picture covers). Not
-//! read: where a picture was moved or turned to on each face, words, dimensions, guides,
-//! section planes and edges that bound no face.
+//! pictures (a picture file in the material's folder, with the size one picture covers, and
+//! where it was placed on each face). Not read: words, dimensions, guides, section planes and
+//! edges that bound no face.
 //! The form SketchUp used before 2021 is told apart and refused.
 
 use crate::model::ShapeFace;
@@ -181,6 +181,37 @@ struct Paint {
     glass: bool,
     /// the short number of its name (`crate::pattern::key`), which its picture goes by
     mat: u32,
+    /// how wide and high one picture is, in inches
+    size: [f64; 2],
+}
+
+// Where a picture lies on a face: a face keeps, for its front, whether its picture was placed
+// by hand, and a matrix that takes a point of the picture (in inches) to the face's plane.
+const PICTURE_PLACES: [u16; 5] = [0x05dd, 0x36b1, 0x36b2, 0x2710, 0x2711];
+const PLACING: u16 = 0x2713;
+const PLACING_SET: u16 = 0x2714;
+const PLACING_MATRIX: u16 = 0x2715;
+
+/// The axes SketchUp lays a face's plane out on (those of the "arbitrary axis" rule): the
+/// first runs level, unless the face is close to level.
+fn plane_axes(n: V3) -> (V3, V3) {
+    let x = if n[0].abs() < 1.0 / 64.0 && n[1].abs() < 1.0 / 64.0 { unit(cross([0.0, 1.0, 0.0], n)) } else { unit(cross([0.0, 0.0, 1.0], n)) };
+    (x, unit(cross(n, x)))
+}
+/// A matrix that takes the face's plane to the picture: the turned round one of the face's own
+/// (three columns of three), when it can be turned round.
+fn picture_of_plane(m: &[f64]) -> Option<[[f64; 3]; 3]> {
+    let a = |r: usize, c: usize| m[c * 3 + r];
+    let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1)) - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0)) + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+    if m.len() != 9 || !m.iter().all(|x| x.is_finite()) || det.abs() < 1e-12 {
+        return None;
+    }
+    let co = |r: usize, c: usize| {
+        let (r1, r2) = ((r + 1) % 3, (r + 2) % 3);
+        let (c1, c2) = ((c + 1) % 3, (c + 2) % 3);
+        a(r1, c1) * a(r2, c2) - a(r1, c2) * a(r2, c1)
+    };
+    Some(std::array::from_fn(|r| std::array::from_fn(|c| co(c, r) / det)))
 }
 
 /// The most pixels across a material's picture is kept at (as large as the window draws it).
@@ -197,6 +228,9 @@ struct Face {
     soft: Vec<(V3, V3, u64)>,
     /// are all its sides drawn and has it no hole?
     plain: bool,
+    /// the axes of its plane, and where its picture was placed by hand
+    axes: (V3, V3),
+    placed: Option<[[f64; 3]; 3]>,
 }
 /// A group, component or picture placed in a part.
 struct Placed {
@@ -346,7 +380,10 @@ fn things(b: &[u8], left: &mut Left) -> Things {
         for s in &soft {
             out.between.entry(s.2).or_default().push(out.faces.len());
         }
-        out.faces.push(Face { plain: loops.is_empty() && lines.len() == edges_all, outer, holes: loops, normal, material, lines, soft });
+        let axes = plane_axes(if plane.len() >= 3 && plane.iter().all(|x| x.is_finite()) { unit([plane[0], plane[1], plane[2]]) } else { normal });
+        let placing = part(f, DRAWN).and_then(|d| part(d, ENTITY)).and_then(|e| along(e, &PICTURE_PLACES)).and_then(|p| part(p, PLACING));
+        let placed = placing.filter(|p| part(p, PLACING_SET).map(number).unwrap_or(0) != 0).and_then(|p| picture_of_plane(&reals(part(p, PLACING_MATRIX).unwrap_or(&[]))));
+        out.faces.push(Face { plain: loops.is_empty() && lines.len() == edges_all, outer, holes: loops, normal, material, lines, soft, axes, placed });
     }
     left.edges += edges.values().filter(|e| !e.3 && e.2 & HIDDEN == 0).count();
     // what is placed: components stand in a list, groups and pictures each in a cover of their own
@@ -441,12 +478,33 @@ impl File {
                 left.cut = true;
                 return;
             }
-            let mut pts: Vec<[f32; 3]> = joined(f.outer.clone(), &f.holes, f.normal).into_iter().map(g).collect();
-            if mirror {
-                pts.reverse();
-            }
+            let local = joined(f.outer.clone(), &f.holes, f.normal);
             let shown = if f.material != 0 { f.material } else { material };
             let paint = self.paints.get(&shown);
+            // where each corner lies on the picture: as placed on the face by hand (only for
+            // its own material), else its plane's own place, picture by picture
+            let mut uv: Vec<[f32; 2]> = match paint.filter(|p| p.mat != 0) {
+                Some(p) => local
+                    .iter()
+                    .map(|q| {
+                        let (x, y) = (dot(*q, f.axes.0), dot(*q, f.axes.1));
+                        let (u, v) = match f.placed.filter(|_| f.material != 0) {
+                            Some(m) => {
+                                let h: [f64; 3] = std::array::from_fn(|r| m[r][0] * x + m[r][1] * y + m[r][2]);
+                                if h[2].abs() > 1e-12 { (h[0] / h[2], h[1] / h[2]) } else { (x, y) }
+                            }
+                            None => (x, y),
+                        };
+                        [(u / p.size[0]) as f32, (v / p.size[1]) as f32]
+                    })
+                    .collect(),
+                None => vec![],
+            };
+            let mut pts: Vec<[f32; 3]> = local.into_iter().map(g).collect();
+            if mirror {
+                pts.reverse();
+                uv.reverse();
+            }
             let lines = if f.plain { None } else { Some(f.lines.iter().map(|l| [g(l.0), g(l.1)]).collect()) };
             // a softened side shows only where the face beside it looks away
             let mut soft = vec![];
@@ -458,7 +516,7 @@ impl File {
                     soft.push(([g(s.0), g(s.1)], [n[0] as f32, n[1] as f32, n[2] as f32]));
                 }
             }
-            out.push(ShapeFace { pts, lines, glass: paint.is_some_and(|p| p.glass), paint: paint.map(|p| p.rgb), mat: paint.map_or(0, |p| p.mat), soft });
+            out.push(ShapeFace { pts, lines, glass: paint.is_some_and(|p| p.glass), paint: paint.map(|p| p.rgb), mat: paint.map_or(0, |p| p.mat), soft, uv });
         }
         for p in &t.placed {
             let Some((_, inner)) = self.parts.get(&p.what) else { continue };
@@ -499,9 +557,7 @@ pub fn read_all(b: &[u8]) -> Result<(Vec<Body>, Left, Vec<(String, crate::patter
             let glass = n("useTrans").unwrap_or(0.0) != 0.0 && n("trans").unwrap_or(1.0) < 0.75;
             let folder = name.trim_start_matches("materials/").trim_end_matches("/material.xml").to_string();
             let own = setting(&text, "name").unwrap_or(folder.clone());
-            let paint = Paint { rgb: [r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, bl.clamp(0.0, 255.0) as u8], glass, mat: crate::pattern::key(&own) };
-            by_name.insert(own.clone(), paint);
-            by_name.entry(folder.clone()).or_insert(paint);
+            let mut paint = Paint { rgb: [r.clamp(0.0, 255.0) as u8, g.clamp(0.0, 255.0) as u8, bl.clamp(0.0, 255.0) as u8], glass, mat: 0, size: [12.0, 12.0] };
             // its picture: a file in the material's own folder, and the size one picture covers
             // (inches; set as the picture's width and height in SketchUp)
             if n("hasTexture").unwrap_or(0.0) != 0.0 {
@@ -516,10 +572,17 @@ pub fn read_all(b: &[u8]) -> Result<(Vec<Body>, Left, Vec<(String, crate::patter
                         // (named after the model's material and what it shows, so that two
                         // models' pictures of one name stay apart)
                         let tag = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3));
-                        pictures.push((own, crate::pattern::MatPic { file: format!("SketchUp/{tag:016x}.{ext}"), w, h, inline: crate::pattern::to_letters(&bytes) }));
+                        // (a name no material of the project has, so that none of its patterns
+                        // or pictures shows here instead; one picture, one name)
+                        let named = format!("{own} (SketchUp {:06x})", tag >> 40);
+                        paint.mat = crate::pattern::key(&named);
+                        paint.size = [w * 12.0, h * 12.0];
+                        pictures.push((named, crate::pattern::MatPic { file: format!("SketchUp/{tag:016x}.{ext}"), w, h, inline: crate::pattern::to_letters(&bytes) }));
                     }
                 }
             }
+            by_name.insert(own, paint);
+            by_name.entry(folder).or_insert(paint);
         }
     }
     let mut left = Left::default();
@@ -719,6 +782,79 @@ pub(crate) mod tests {
         }
     }
 
+    /// A picture placed by hand on a face (a study file of SketchUp's own, where the private
+    /// samples are): its one face of 30 by 60 inches shows 3 by 3 pictures, as in SketchUp.
+    #[test]
+    fn a_picture_placed_on_a_face_keeps_its_place() {
+        let Ok(b) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/skp/uv.skp")) else { return };
+        let (bodies, _, pictures) = read_all(&b).unwrap();
+        let f = &bodies[0].faces[0];
+        assert_eq!(pictures.len(), 1);
+        assert_eq!(f.mat, crate::pattern::key(&pictures[0].0));
+        assert_eq!(f.uv.len(), f.pts.len());
+        let span = |k: usize| f.uv.iter().map(|t| t[k]).fold(f32::MIN, f32::max) - f.uv.iter().map(|t| t[k]).fold(f32::MAX, f32::min);
+        assert!((span(0) - 3.0).abs() < 1e-4 && (span(1) - 3.0).abs() < 1e-4, "{:?}", f.uv);
+        // the corner at (10, 20) inches is where a picture starts
+        let at = f.pts.iter().position(|p| (p[0] - 10.0 / 12.0).abs() < 1e-4 && (p[1] - 20.0 / 12.0).abs() < 1e-4).unwrap();
+        assert!(f.uv[at].iter().all(|x| (x - x.round()).abs() < 1e-4), "{:?}", f.uv[at]);
+        // placed, the map gives the same places
+        let pts: Vec<[f64; 3]> = f.pts.iter().map(|p| p.map(|x| x as f64)).collect();
+        let m = crate::model::picture_map(&pts, &f.uv).unwrap();
+        for (p, t) in pts.iter().zip(&f.uv) {
+            for k in 0..2 {
+                assert!((m[k][0] * p[0] + m[k][1] * p[1] + m[k][2] * p[2] + m[k][3] - t[k] as f64).abs() < 1e-4);
+            }
+        }
+    }
+
+    /// Only for study: BIMCRAFT_STUDY_SKP_UV names a SketchUp file; for each loose face with a
+    /// picture placed on it: its plane, its corners in the plane's own axes (the rule of an
+    /// arbitrary axis), and the pins and matrix of its picture.
+    #[test]
+    fn study_skp_uv() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_SKP_UV") else { return };
+        let b = std::fs::read(&file).unwrap();
+        let files = unpack(&b);
+        let model = part(&files["model.dat"], MODEL).unwrap();
+        let t = along(model, &[MODEL_THINGS, THINGS]).unwrap();
+        let mut points: HashMap<u64, V3> = HashMap::new();
+        for (_, v) in Parts(part(t, THINGS_VERTICES).unwrap_or(&[])).filter(|p| p.0 == VERTEX) {
+            let p = reals(part(v, VERTEX_PLACE).unwrap());
+            points.insert(along(v, &[ENTITY, ENTITY_NUMBER]).map(number).unwrap_or(0), [p[0], p[1], p[2]]);
+        }
+        let mut edges: HashMap<u64, (V3, V3)> = HashMap::new();
+        for (_, e) in Parts(part(t, THINGS_EDGES).unwrap_or(&[])).filter(|p| p.0 == EDGE) {
+            let end = |k: u16| part(e, k).map(number).and_then(|n| points.get(&n)).copied();
+            if let (Some(a), Some(z)) = (end(EDGE_START), end(EDGE_END)) {
+                edges.insert(drawn(e).0, (a, z));
+            }
+        }
+        for (_, f) in Parts(part(t, THINGS_FACES).unwrap_or(&[])).filter(|p| p.0 == FACE) {
+            let plane = reals(part(f, FACE_PLANE).unwrap());
+            let n = [plane[0], plane[1], plane[2]];
+            let ax = if n[0].abs() < 1.0 / 64.0 && n[1].abs() < 1.0 / 64.0 { unit(cross([0.0, 1.0, 0.0], n)) } else { unit(cross([0.0, 0.0, 1.0], n)) };
+            let ay = unit(cross(n, ax));
+            let mut corners = vec![];
+            for (_, l) in Parts(part(f, FACE_LOOPS).unwrap()).filter(|p| p.0 == LOOP).take(1) {
+                for (_, u) in Parts(part(l, LOOP_USES).unwrap()).filter(|p| p.0 == EDGE_USE) {
+                    let e = edges[&part(u, EDGE_USE_EDGE).map(number).unwrap()];
+                    let q = if part(u, EDGE_USE_BACKWARDS).map(number).unwrap_or(0) != 0 { e.1 } else { e.0 };
+                    corners.push(([dot(q, ax), dot(q, ay)].map(|x| (x * 100.0).round() / 100.0), q.map(|x| (x * 100.0).round() / 100.0)));
+                }
+            }
+            println!("FACE n {:.3?} corners (plane; model) {:?}", n, corners);
+            let Some(d) = part(f, DRAWN) else { continue };
+            let Some(e) = part(d, ENTITY) else { continue };
+            let Some(m) = along(e, &[0x05dd, 0x36b1, 0x36b2, 0x2710]) else { continue };
+            for side in [0x2711u16, 0x2712] {
+                let Some(s) = along(m, &[side, 0x2713]) else { continue };
+                let mat = reals(part(s, 0x2715).unwrap_or(&[]));
+                let pins: Vec<_> = Parts(part(s, 0x2717).unwrap_or(&[])).map(|(_, p)| (reals(part(p, 0x2719).unwrap_or(&[])), reals(part(p, 0x271a).unwrap_or(&[])))).collect();
+                println!("   side {side:04x} on {} matrix {:.3?} pins (picture, plane) {:.2?}", part(s, 0x2714).map(number).unwrap_or(9), mat, pins);
+            }
+        }
+    }
+
     /// Only for study: BIMCRAFT_STUDY_SKP_TREE names a SketchUp file; prints the parts of its
     /// model, each kind and size, with words and numbers where a part holds no parts.
     #[test]
@@ -778,6 +914,8 @@ pub(crate) mod tests {
                 for b in bodies.iter().take(12) {
                     println!("   {} ({} faces)", b.name, b.faces.len());
                 }
+                let marked = bodies.iter().flat_map(|b| &b.faces).filter(|f| f.mat != 0 || !f.uv.is_empty()).count();
+                println!("   faces with a picture's material or places: {marked}");
                 for (n, p) in read_all(&b).unwrap().2 {
                     let faces = bodies.iter().flat_map(|b| &b.faces).filter(|f| f.mat == crate::pattern::key(&n)).count();
                     println!("   picture of {n}: {} at {:.2} x {:.2} ft, {} letters, on {faces} faces", p.file, p.w, p.h, p.inline.len());

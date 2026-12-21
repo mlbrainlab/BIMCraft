@@ -183,7 +183,7 @@ pub fn on_floors(changes: &mut [Change], file: &Doc, parts: &crate::rvt_parts::P
         let at = crate::geom::p2(to[0], to[1]);
         let level = |e: &Element| {
             // (a floor with a true shape: every face that looks up is level)
-            let tops_level = file.shape_faces(e).is_none_or(|faces| faces.iter().map(|f| crate::render::Face { mat: 0, id: 0, pts: f.0.clone(), color: [0; 3], alpha: 255, edges: None }.normal()).all(|n| n[2] < 0.5 || n[2] > 0.999_999));
+            let tops_level = file.shape_faces(e).is_none_or(|faces| faces.iter().map(|f| crate::render::Face { mat: 0, uv: None, id: 0, pts: f.0.clone(), color: [0; 3], alpha: 255, edges: None }.normal()).all(|n| n[2] < 0.5 || n[2] > 0.999_999));
             e.slope.abs() < 1e-9 && e.p3.is_empty() && tops_level
         };
         let stays = file.elems.iter().any(|e| e.file_id == host && e.kind == Kind::Floor && !e.linked && e.pts.len() >= 3 && level(e) && crate::geom::pt_in_poly(at, &e.pts) && !file.cuts_of(e).iter().any(|cut| crate::geom::pt_in_poly(at, &cut.0)));

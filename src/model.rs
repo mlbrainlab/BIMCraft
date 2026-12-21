@@ -1075,6 +1075,10 @@ pub struct ShapeFace {
     /// where the surface turns away from the eye
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub soft: Vec<([[f32; 3]; 2], [f32; 3])>,
+    /// where each corner lies on its material's picture, in picture widths and heights (none:
+    /// the picture is laid on as BIMCraft lays it)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uv: Vec<[f32; 2]>,
 }
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct ShapeDef {
@@ -1181,7 +1185,40 @@ impl<'de> Deserialize<'de> for ShapeStore {
 
 /// A face of a true shape placed in the model: corners, outline segments, see-through, and the
 /// colour of its own material.
-pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>, u32);
+pub type PlacedFace = (Vec<[f64; 3]>, Option<Vec<([f64; 3], [f64; 3])>>, bool, Option<[u8; 3]>, u32, Option<PictureMap>);
+/// Where a point of a flat face lies on its picture: for across and up, the numbers that
+/// multiply x, y and z, and the one added.
+pub type PictureMap = [[f64; 4]; 2];
+/// The picture map of a flat face from its corners and where they lie on the picture: taken
+/// from three corners far apart (none when the corners lie on one line).
+pub fn picture_map(pts: &[[f64; 3]], uv: &[[f32; 2]]) -> Option<PictureMap> {
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let p0 = *pts.first()?;
+    let i1 = (0..pts.len()).max_by(|a, b| dot(sub(pts[*a], p0), sub(pts[*a], p0)).total_cmp(&dot(sub(pts[*b], p0), sub(pts[*b], p0))))?;
+    let e1 = sub(pts[i1], p0);
+    let area = |i: usize| {
+        let e = sub(pts[i], p0);
+        let c = [e1[1] * e[2] - e1[2] * e[1], e1[2] * e[0] - e1[0] * e[2], e1[0] * e[1] - e1[1] * e[0]];
+        dot(c, c)
+    };
+    let i2 = (0..pts.len()).max_by(|a, b| area(*a).total_cmp(&area(*b)))?;
+    let e2 = sub(pts[i2], p0);
+    let (g11, g12, g22) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
+    let det = g11 * g22 - g12 * g12;
+    if !(det > 1e-12 * g11 * g22) {
+        return None;
+    }
+    let (h11, h12, h22) = (g22 / det, -g12 / det, g11 / det);
+    let mut out = [[0.0; 4]; 2];
+    for (k, row) in out.iter_mut().enumerate() {
+        let (u0, d1, d2) = (uv[0][k] as f64, uv[i1][k] as f64 - uv[0][k] as f64, uv[i2][k] as f64 - uv[0][k] as f64);
+        let (c1, c2) = (d1 * h11 + d2 * h12, d1 * h12 + d2 * h22);
+        let a = [c1 * e1[0] + c2 * e2[0], c1 * e1[1] + c2 * e2[1], c1 * e1[2] + c2 * e2[2]];
+        *row = [a[0], a[1], a[2], u0 - dot(a, p0)];
+    }
+    out.iter().flatten().all(|x| x.is_finite()).then_some(out)
+}
 
 /// Across a door or window's wall: its trim moves to the faces of the wall it stands in, and
 /// the rest keeps its depth, in the middle of the wall (`Doc::opening_fit`). `around`: the face
@@ -1350,11 +1387,13 @@ impl Doc {
                     let mid = |k: usize| f.pts.iter().map(|p| p[k] as f64).sum::<f64>() / n;
                     let around = around_opening(u.hole, mid(0), mid(2));
                     let at = |p: &[f32; 3]| at(p, around);
-                    let mut pts: Vec<[f64; 3]> = f.pts.iter().map(at).collect();
+                    let pts: Vec<[f64; 3]> = f.pts.iter().map(at).collect();
+                    let uv = if f.uv.len() == pts.len() { picture_map(&pts, &f.uv) } else { None };
+                    let mut pts = pts;
                     if det < 0.0 {
                         pts.reverse();
                     }
-                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass, f.paint, f.mat)
+                    (pts, f.lines.as_ref().map(|l| l.iter().map(|s| (at(&s[0]), at(&s[1]))).collect()), f.glass, f.paint, f.mat, uv)
                 })
                 .collect(),
         )

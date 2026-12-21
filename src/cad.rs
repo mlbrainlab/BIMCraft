@@ -580,7 +580,7 @@ fn triangles_only(f: &mut Vec<Vec<V3>>) {
         *f = std::mem::take(f)
             .into_iter()
             .flat_map(|pts| {
-                let one = Face { mat: 0, id: 0, pts, color: [0; 3], alpha: 255, edges: None };
+                let one = Face { mat: 0, uv: None, id: 0, pts, color: [0; 3], alpha: 255, edges: None };
                 corners(&one).into_iter().map(|t| t.map(|i| one.pts[i]).to_vec()).collect::<Vec<_>>()
             })
             .collect();

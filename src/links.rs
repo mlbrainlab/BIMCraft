@@ -1180,6 +1180,27 @@ mod tests {
     fn ask(id: &str) -> &'static Ask {
         ASKS.iter().find(|a| a.id == id).unwrap()
     }
+    /// Only for study: BIMCRAFT_STUDY_SKP_IN names a SketchUp file and BIMCRAFT_STUDY_SKP_OUT a
+    /// project to save: the sample house's views with only that model in them, the 3D view in
+    /// the realistic style.
+    #[test]
+    fn study_skp_project() {
+        let (Ok(file), Ok(out)) = (std::env::var("BIMCRAFT_STUDY_SKP_IN"), std::env::var("BIMCRAFT_STUDY_SKP_OUT")) else { return };
+        let d = Doc::sample();
+        let plan = d.views.iter().find(|v| v.kind == ViewKind::Plan).unwrap().clone();
+        let mut app = App::with(d.clone(), None);
+        app.open_view(plan.id);
+        app.links_cmd("import_cad");
+        app.take_file(ask("import_cad"), PathBuf::from(file));
+        println!("{}", app.status);
+        let mut doc = app.doc.clone();
+        let old: std::collections::HashSet<Id> = d.elems.iter().map(|e| e.id).collect();
+        doc.elems.retain(|e| !old.contains(&e.id));
+        for v in doc.views.iter_mut().filter(|v| v.kind == ViewKind::ThreeD) {
+            v.style = 4;
+        }
+        std::fs::write(out, serde_json::to_vec(&doc).unwrap()).unwrap();
+    }
     #[test]
     fn sketchup_pictures_come_in_and_are_drawn() {
         // (a SketchUp study file; only where the private samples are)
@@ -1195,7 +1216,11 @@ mod tests {
         app.take_file(ask("import_cad"), path);
         assert!(app.status.starts_with("Brought"), "{}", app.status);
         // the picture is kept in the project, and comes back from its saved file
-        let pic = app.doc.mat_pics.get("UVTile").expect("the picture of UVTile").clone();
+        let (name, pic) = app.doc.mat_pics.iter().find(|p| p.0.starts_with("UVTile (SketchUp ")).expect("the picture of UVTile");
+        let (name, pic) = (name.clone(), pic.clone());
+        // its faces name it; faces of a plain colour name no material
+        let faces: Vec<u32> = app.doc.elems.iter().filter(|e| !d.elems.iter().any(|o| o.id == e.id)).filter_map(|e| e.shape.as_ref()).filter_map(|s| app.doc.shapes.0.get(&s.def)).flat_map(|s| s.faces.iter().map(|f| f.mat)).collect();
+        assert!(faces.iter().filter(|m| **m == crate::pattern::key(&name)).count() >= 10 && faces.iter().all(|m| *m == 0 || *m == crate::pattern::key(&name)));
         assert!((pic.w - 20.0 / 12.0).abs() < 1e-6 && pic.inline.len() > 1000);
         let again: Doc = serde_json::from_str(&serde_json::to_string(&app.doc).unwrap()).unwrap();
         let img = again.mat_pic_image(crate::pattern::pic_key(&pic.file)).expect("the kept picture reads");

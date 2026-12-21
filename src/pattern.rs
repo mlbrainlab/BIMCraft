@@ -270,6 +270,12 @@ impl<'a> Looks<'a> {
         if !(pic.w > 1e-6 && pic.h > 1e-6) || pic.file.is_empty() {
             return None;
         }
+        // (laid on as its file says)
+        if let Some(m) = &f.uv {
+            let at = |q: &V3| [m[0][0] * q[0] + m[0][1] * q[1] + m[0][2] * q[2] + m[0][3], -(m[1][0] * q[0] + m[1][1] * q[1] + m[1][2] * q[2] + m[1][3])];
+            let first = at(&piece[0]).map(f64::floor);
+            return Some((pic_key(&pic.file), piece.iter().map(|q| at(q)).map(|t| [(t[0] - first[0]) as f32, (t[1] - first[1]) as f32]).collect()));
+        }
         let n = f.normal();
         let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
         if l < 1e-9 {
@@ -421,7 +427,7 @@ mod tests {
         assert!(shown.len() >= 4 && shown.iter().all(|p| walls.contains(&p.0) && p.3 == pic_key("Mats/Brick_Non_Uniform_Running_Red.png") && p.1.len() == p.2.len() && p.1.len() >= 3 && p.4[0] >= 158 && p.4[0] == p.4[1]), "{}", shown.len());
         // on an upright face 4 ft long and 3 ft high the picture of 2 ft by 1 ft lies twice along and three times up
         let e = d.elems.iter().find(|e| walls.contains(&e.id)).unwrap().clone();
-        let face = Face { id: e.id, pts: vec![[1.0, 5.0, 0.0], [5.0, 5.0, 0.0], [5.0, 5.0, 3.0], [1.0, 5.0, 3.0]], color: [200; 3], alpha: 255, mat: key(&mat), edges: None };
+        let face = Face { uv: None, id: e.id, pts: vec![[1.0, 5.0, 0.0], [5.0, 5.0, 0.0], [5.0, 5.0, 3.0], [1.0, 5.0, 3.0]], color: [200; 3], alpha: 255, mat: key(&mat), edges: None };
         let (pic, uv) = Looks::new(&d, 100.0).picture(&e, &face, &face.pts).unwrap();
         let span = |k: usize| uv.iter().map(|t| t[k]).fold(f32::MIN, f32::max) - uv.iter().map(|t| t[k]).fold(f32::MAX, f32::min);
         assert!(pic == pic_key("Mats/Brick_Non_Uniform_Running_Red.png") && (span(0) - 2.0).abs() < 1e-5 && (span(1) - 3.0).abs() < 1e-5 && uv.iter().all(|t| t[0].abs() <= 3.0 && t[1].abs() <= 4.0), "{uv:?}");

@@ -67,6 +67,8 @@ pub struct Face {
     pub mat: u32,
     /// The outline segments to draw; `None` means every side of the face.
     pub edges: Option<Vec<(V3, V3)>>,
+    /// where its points lie on its material's picture, when its file says so
+    pub uv: Option<crate::model::PictureMap>,
 }
 impl Face {
     pub fn normal(&self) -> V3 {
@@ -106,7 +108,7 @@ pub fn solid_faces(s: &Solid, out: &mut Vec<Face>) {
     if m < 3 || s.z1 - s.z0 < 1e-9 {
         return;
     }
-    let f = |pts: Vec<V3>| Face { mat: 0, id: s.id, pts, color: s.color, alpha: s.alpha, edges: None };
+    let f = |pts: Vec<V3>| Face { mat: 0, uv: None, id: s.id, pts, color: s.color, alpha: s.alpha, edges: None };
     out.push(f(p.iter().map(|q| [q.x, q.y, s.z1]).collect()));
     out.push(f(p.iter().rev().map(|q| [q.x, q.y, s.z0]).collect()));
     for i in 0..m {
@@ -135,7 +137,7 @@ fn wall_box_faces(id: Id, color: [u8; 3], a: P2, d: P2, n: P2, hw: f64, b: &Wall
     let clip = |r: Option<(f64, f64)>| r.map(|(lo, hi)| (lo.max(b.za), hi.min(b.zb))).filter(|(lo, hi)| hi - lo > 1e-6);
     let (lv, rv) = (clip(b.left), clip(b.right));
     let mut push = |pts: Vec<V3>, edges: Vec<(V3, V3)>| {
-        let mut f = Face { mat: 0, id, pts, color, alpha: 255, edges: Some(edges) };
+        let mut f = Face { mat: 0, uv: None, id, pts, color, alpha: 255, edges: Some(edges) };
         if dot3(f.normal(), sub3(f.centroid(), centre)) < 0.0 {
             f.pts.reverse();
         }
@@ -187,7 +189,7 @@ pub fn hexa(id: Id, color: [u8; 3], top: [V3; 4], bot: [V3; 4], out: &mut Vec<Fa
         quads.push(vec![bot[i], bot[j], top[j], top[i]]);
     }
     for q in quads {
-        let mut f = Face { mat: 0, id, pts: q, color, alpha: 255, edges: None };
+        let mut f = Face { mat: 0, uv: None, id, pts: q, color, alpha: 255, edges: None };
         if dot3(f.normal(), sub3(f.centroid(), c)) < 0.0 {
             f.pts.reverse();
         }
@@ -248,7 +250,7 @@ pub fn upright_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
     match placed {
         Some(placed) => {
             let col = if e.kind == Kind::Window { [236, 234, 228] } else { doc.color_of(e) };
-            let shaped = placed.into_iter().map(|(pts, edges, glass, paint, mat)| Face { mat, id: e.id, pts, color: if glass { GLASS } else { paint.unwrap_or(col) }, alpha: if glass { 110 } else { 255 }, edges }).collect();
+            let shaped = placed.into_iter().map(|(pts, edges, glass, paint, mat, uv)| Face { mat, uv, id: e.id, pts, color: if glass { GLASS } else { paint.unwrap_or(col) }, alpha: if glass { 110 } else { 255 }, edges }).collect();
             (solids, shaped)
         }
         _ => (solids, faces),
@@ -286,10 +288,10 @@ fn shape_above(c: &mut Ctx, e: &Element, shaded: bool) -> bool {
     }
     let own = c.doc.color_of(e);
     let mut tops: Vec<(f64, Vec<P2>, Option<Vec<(P2, P2)>>, [u8; 4])> = vec![];
-    for (pts, edges, _, paint, _) in placed {
+    for (pts, edges, _, paint, _, _) in placed {
         let col = paint.unwrap_or(own);
         let fill = if shaded { [col[0], col[1], col[2], 255] } else { [255, 255, 255, 255] };
-        let f = Face { mat: 0, id: e.id, pts, color: col, alpha: 255, edges: None };
+        let f = Face { mat: 0, uv: None, id: e.id, pts, color: col, alpha: 255, edges: None };
         if f.normal()[2] < 0.2 {
             continue;
         }
@@ -432,14 +434,14 @@ fn plain_geometry(doc: &Doc, e: &Element) -> (Vec<Solid>, Vec<Face>) {
                 add(e.pts.clone(), z0, z1, col, 255);
             } else {
                 let base = ccw(e.pts.clone());
-                faces.push(Face { mat: 0, id: e.id, pts: base.iter().rev().map(|q| [q.x, q.y, z0]).collect(), color: col, alpha: 255, edges: None });
+                faces.push(Face { mat: 0, uv: None, id: e.id, pts: base.iter().rev().map(|q| [q.x, q.y, z0]).collect(), color: col, alpha: 255, edges: None });
                 let m = base.len();
                 for i in 0..m {
                     let (a, b) = (base[i], base[(i + 1) % m]);
-                    faces.push(Face { mat: 0, id: e.id, pts: vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], color: col, alpha: 255, edges: None });
+                    faces.push(Face { mat: 0, uv: None, id: e.id, pts: vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]], color: col, alpha: 255, edges: None });
                 }
                 for part in parts {
-                    faces.push(Face { mat: 0, id: e.id, pts: part.pts.iter().map(|(q, h)| [q.x, q.y, z1 + h]).collect(), color: col, alpha: 255, edges: None });
+                    faces.push(Face { mat: 0, uv: None, id: e.id, pts: part.pts.iter().map(|(q, h)| [q.x, q.y, z1 + h]).collect(), color: col, alpha: 255, edges: None });
                 }
             }
         }
@@ -1555,7 +1557,7 @@ fn projected(c: &mut Ctx, hide: &Hide) {
         let (lo, hi) = model_bbox(doc);
         let l = if doc.kit.plane.0 == 0 { doc.levels.first().map(|l| l.id).unwrap_or(0) } else { doc.kit.plane.0 };
         let z = doc.elev(l) + doc.kit.plane.1;
-        faces.push(Face { mat: 0, id: 0, pts: vec![[lo.x - 3.0, lo.y - 3.0, z], [hi.x + 3.0, lo.y - 3.0, z], [hi.x + 3.0, hi.y + 3.0, z], [lo.x - 3.0, hi.y + 3.0, z]], color: [120, 190, 255], alpha: 90, edges: None });
+        faces.push(Face { mat: 0, uv: None, id: 0, pts: vec![[lo.x - 3.0, lo.y - 3.0, z], [hi.x + 3.0, lo.y - 3.0, z], [hi.x + 3.0, hi.y + 3.0, z], [lo.x - 3.0, hi.y + 3.0, z]], color: [120, 190, 255], alpha: 90, edges: None });
     }
     let to_light = norm3([r[0] * -0.45 + u[0] * 0.75 - f[0] * 0.5, r[1] * -0.45 + u[1] * 0.75 - f[1] * 0.5, r[2] * -0.45 + u[2] * 0.75 - f[2] * 0.5]);
     let mut items: Vec<(f64, Vec<Prim>)> = vec![];

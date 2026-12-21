@@ -1334,7 +1334,7 @@ pub fn reshape_opening(s: &crate::rvt_shapes::RvtShape, kind: Kind, w0: f64, h0:
         }
     };
     let at = |p: &[f32; 3]| [mx(p[0] as f64) as f32, p[1], mz(p[2] as f64) as f32];
-    let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.iter().map(at).collect(), lines: f.lines.as_ref().map(|l| l.iter().map(|[a, b]| [at(a), at(b)]).collect()), glass: f.glass, paint: None, soft: vec![] }).collect();
+    let faces = s.faces.iter().map(|f| ShapeFace { uv: vec![], mat: 0, pts: f.pts.iter().map(at).collect(), lines: f.lines.as_ref().map(|l| l.iter().map(|[a, b]| [at(a), at(b)]).collect()), glass: f.glass, paint: None, soft: vec![] }).collect();
     let wall = opening_wall(s);
     // its plan symbol, fitted the same way; what a door shows beyond the faces of its wall (the
     // leaf standing open and the arc it sweeps) grows with its width as one piece, about the
@@ -1429,7 +1429,7 @@ pub fn add_family_with(d: &mut Doc, fam: &RvtFamily, shape: Option<&crate::rvt_s
         (1u64 << 62) | (h.finish() >> 3)
     };
     if let Some(s) = shape {
-        let faces = s.faces.iter().map(|f| ShapeFace { mat: 0, pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass, paint: None, soft: vec![] }).collect();
+        let faces = s.faces.iter().map(|f| ShapeFace { uv: vec![], mat: 0, pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass, paint: None, soft: vec![] }).collect();
         std::sync::Arc::make_mut(&mut d.shapes.0).insert(def, ShapeDef { plan: vec![], both: false, faces, cuts: vec![] });
     }
     let stretch = shape.map(|s| family_stretch(fam, s, d.units)).unwrap_or_default();
@@ -2592,7 +2592,7 @@ fn put_shape(d: &Doc, e: &mut Element, shapes: &std::collections::HashMap<i64, c
             .map(|f| {
                 let made_of = if parts.paints.contains_key(&f.mat) { Some(f.mat) } else { own };
                 let paint = made_of.and_then(|m| if m == CLEAR { Some(([185, 215, 235], 1.0)) } else { parts.paints.get(&m).copied() });
-                ShapeFace { mat: made_of.and_then(|m| parts.materials.get(&m)).map(|n| crate::pattern::key(n)).unwrap_or(0), pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || paint.map(|p| p.1 >= SEE_THROUGH).unwrap_or(false), paint: paint.map(|p| p.0), soft: vec![] }
+                ShapeFace { uv: vec![], mat: made_of.and_then(|m| parts.materials.get(&m)).map(|n| crate::pattern::key(n)).unwrap_or(0), pts: f.pts.clone(), lines: f.lines.clone(), glass: f.glass || paint.map(|p| p.1 >= SEE_THROUGH).unwrap_or(false), paint: paint.map(|p| p.0), soft: vec![] }
             })
             .collect(),
     });
