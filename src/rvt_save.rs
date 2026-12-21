@@ -601,8 +601,9 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
             let mut retyped = false;
             if shape_of(file, x) != shape_of(now, &back) {
                 // another type (and with it another size): written from a thing of that type that
-                // stands in the file by itself, on the same level, with the same words; one at
-                // the same height above its level first
+                // stands in the file by itself, on the same level, with the type's own size (either
+                // way round) and the same words; one standing free of hosts first, then the one
+                // nearest in height above its level
                 let mut other_type = x.clone();
                 other_type.ty = y.ty.clone();
                 let only_type = !note && placed(a) && x.ty != y.ty && {
@@ -610,7 +611,9 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
                     (t.0, t.4, t.5) == (u.0, u.4, u.5)
                 };
                 let u = bare(now, y);
-                let donor = only_type.then(|| like.iter().filter(|l| (&l.0 .0, &l.0 .1, l.0 .4, &l.0 .5) == (&u.0, &u.1, u.4, &u.5) && l.1 != *id && words(l.2, y) == 0).min_by(|a, b| (a.2.off - y.off).abs().total_cmp(&(b.2.off - y.off).abs()))).flatten();
+                let sized = |z: &Element| near(z.h) == near(y.h) && ((near(z.w), near(z.d)) == (near(y.w), near(y.d)) || (near(z.w), near(z.d)) == (near(y.d), near(y.w)));
+                let rank = |l: &&(_, i64, &Element)| (!free(l.1), (l.2.off - y.off).abs());
+                let donor = only_type.then(|| like.iter().filter(|l| (&l.0 .0, &l.0 .1, l.0 .4, &l.0 .5) == (&u.0, &u.1, u.4, &u.5) && l.1 != *id && words(l.2, y) == 0 && sized(l.2)).min_by(|a, b| rank(a).partial_cmp(&rank(b)).unwrap_or(std::cmp::Ordering::Equal))).flatten();
                 match donor {
                     Some((_, from, z)) if words(x, y) == 0 => {
                         let r = z.pts[0];
@@ -619,7 +622,7 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
                         other.push(put(*id, Place::Retyped(*from, [r.x, r.y, z.rot], [q.x, q.y, y.rot], -1), "", "", format!("{}{mark} given the type {}{height}", x.kind.label().to_lowercase(), y.ty)));
                         retyped = true;
                     }
-                    _ if only_type => lose("things given a type that no thing standing by itself in the file has, with the same words and level", 1),
+                    _ if only_type => lose("things given a type that no thing standing by itself on their level has, with the type's size and the same words", 1),
                     _ => lose(if note { "text notes with another size or direction" } else { "elements resized, set to another height or of another type" }, 1),
                 }
             }
@@ -3134,9 +3137,10 @@ mod tests {
         let e = again.elems.iter().find(|e| e.file_id == thing).unwrap();
         assert_eq!((e.ty.as_str(), e.pts[0].dist(at) < 1e-6), (z.ty.as_str(), true), "{was}");
         // (its size and height above the level are those of the thing it was written from)
-        // (the one nearest its own height, 710 against the others' 675)
-        let used = same.elems.iter().find(|e| e.file_id == 55798360).unwrap();
-        assert!((e.w - used.w).abs() < 1e-6 && (e.h - used.h).abs() < 1e-6 && (e.off - used.off).abs() < 1e-6, "{} {} {}", e.w, e.h, e.off);
+        // (one with the type's own size: the one at 710 is narrower than its type, so one at
+        // 675 is used; the size is the type's, as BIMCraft shows it)
+        let t = d.find_type(z.kind, &z.ty).unwrap();
+        assert!((e.w - t.w).abs() < 1e-6 && (e.h - t.h).abs() < 1e-6 && (e.d - t.d).abs() < 1e-6 && (e.off - z.off).abs() < 1e-6, "{} {} {} {}", e.w, e.h, e.d, e.off);
         assert_eq!(again.elems.iter().filter(|e| e.file_id == thing).count(), same.elems.iter().filter(|e| e.file_id == thing).count());
         assert!(lines.iter().any(|l| l.contains("given the type")) && !lines.iter().any(|l| l.starts_with("Not in the copy")), "{lines:#?}");
     }
