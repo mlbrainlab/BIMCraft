@@ -475,7 +475,7 @@ impl Doc {
                         return Err("No lines or shapes were found in it.".into());
                     }
                     let cut = if lines.len() > LINES_MOST { format!(" (the first {})", LINES_MOST) } else { String::new() };
-                    let left = if curved > 0 { format!(" ({curved} curved ones left out)") } else { String::new() };
+                    let left = if curved > 0 { format!(" ({curved} of kinds not read left out)") } else { String::new() };
                     (ids, format!("{} lines{}, {} words, {} faces{left}", lines.len(), cut, d.words.len(), d.faces.len()))
                 }
             },

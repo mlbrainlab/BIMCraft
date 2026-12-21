@@ -632,7 +632,17 @@ pub fn slice(faces: &[Face], o: V3, n: V3) -> Vec<Face> {
 /// Triangles with only those sides as lines where the surface bends or ends.
 pub fn with_creases(tris: &[Vec<V3>]) -> Vec<(Vec<V3>, Vec<(V3, V3)>)> {
     let key = |p: &V3| p.map(|x| (x * 2000.0).round() as i64);
-    let normal = |t: &[V3]| unit(cross(plus(t[1], t[0], -1.0), plus(t[2], t[0], -1.0)));
+    // (the way a face looks, from all its corners, so that three in a row do no harm)
+    let normal = |t: &[V3]| -> V3 {
+        let mut n = [0.0; 3];
+        for i in 0..t.len() {
+            let (a, b) = (t[i], t[(i + 1) % t.len()]);
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        unit(n)
+    };
     let mut sides: HashMap<([i64; 3], [i64; 3]), Vec<V3>> = HashMap::new();
     let pair = |a: &V3, b: &V3| {
         let (x, y) = (key(a), key(b));
@@ -1088,14 +1098,12 @@ pub fn obj(text: &str, k: f64) -> Vec<Body> {
     }
     out.into_iter().filter(|g| !g.1.is_empty()).map(|(name, f)| mesh(name, f)).collect()
 }
-/// A body from loose faces: triangles lose the lines inside flat parts.
+/// A body from loose faces: they lose the lines between faces that lie flat or bend only
+/// a little to each other (inside flat parts, and across curved ones).
 pub fn mesh(name: String, f: Vec<Vec<V3>>) -> Body {
     let g = |p: &V3| [p[0] as f32, p[1] as f32, p[2] as f32];
-    let faces = if f.iter().all(|t| t.len() == 3) {
-        with_creases(&f).into_iter().map(|(p, e)| ShapeFace { uv: vec![], mat: 0, pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None, soft: vec![] }).collect()
-    } else {
-        f.iter().map(|p| ShapeFace { uv: vec![], mat: 0, pts: p.iter().map(g).collect(), lines: None, glass: false, paint: None, soft: vec![] }).collect()
-    };
+    let f: Vec<Vec<V3>> = f.into_iter().filter(|t| t.len() >= 3).collect();
+    let faces = with_creases(&f).into_iter().map(|(p, e)| ShapeFace { uv: vec![], mat: 0, pts: p.iter().map(g).collect(), lines: Some(e.iter().map(|(a, b)| [g(a), g(b)]).collect()), glass: false, paint: None, soft: vec![] }).collect();
     Body { class: "Mesh".into(), name, faces }
 }
 pub fn stl(b: &[u8], k: f64) -> Vec<Body> {

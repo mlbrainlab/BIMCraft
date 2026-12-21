@@ -3,8 +3,11 @@
 //! file is a container of streams; the model's elements lie in streams squeezed in parts of
 //! a thousand, each element with a head (kind, size, level, number, colours, box) and its own
 //! numbers as reals. Read: lines, line strings, shapes, arcs, ellipses, curves, words, cells
-//! and shared cells (a symbol kept once and placed many times). Other kinds are counted as
-//! left out.
+//! and shared cells (a symbol kept once and placed many times); solids and surfaces made by
+//! moving an outline (two outlines and the lines joining them), meshes (points and the
+//! numbers of each face's points), and curves and surfaces kept as poles, knots and weights.
+//! Other kinds (among them smart solids, whose shape is kept in another program's own form)
+//! are counted as left out.
 use crate::geom::*;
 use crate::read::Drawing;
 type V3 = [f64; 3];
@@ -21,12 +24,74 @@ const NAME: u16 = 0x56d2;
 /// How deep symbols inside symbols are followed, and the most lines one file may give.
 const DEEP_MOST: usize = 6;
 const LINES_MOST: usize = 4_000_000;
+/// The most faces of solids, meshes and curved surfaces one file may give.
+const FACES_MOST: usize = 2_000_000;
+/// Whether the poles of a curve with weights are kept multiplied by them.
+const POLES_WEIGHED: bool = false;
+
+/// Two points that are the same but for the error of keeping them.
+fn near(a: V3, b: V3) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= 1e-6 * (1.0 + a[i].abs().max(b[i].abs())))
+}
+/// A point with its weight back in space.
+fn flat(p: [f64; 4]) -> V3 {
+    let w = if p[3].abs() > 1e-12 { p[3] } else { 1.0 };
+    [p[0] / w, p[1] / w, p[2] / w]
+}
+/// The whole run of knots of a curve of `n` poles and this order, from the ones the file
+/// keeps: those inside, or those inside with the two ends. Even steps where it keeps none or
+/// another number of them.
+fn full_knots(kept: &[f64], n: usize, order: usize) -> Vec<f64> {
+    let inside = n.saturating_sub(order);
+    let (ends, mid): (usize, Vec<f64>) = if kept.len() == inside {
+        (order, kept.to_vec())
+    } else if kept.len() == inside + 2 {
+        (order - 1, kept.to_vec())
+    } else {
+        (order, (1..=inside).map(|j| j as f64 / (inside + 1) as f64).collect())
+    };
+    let (a, z) = (mid.first().copied().unwrap_or(0.0).min(0.0), mid.last().copied().unwrap_or(1.0).max(1.0));
+    let mut k = vec![a; ends];
+    k.extend(mid);
+    k.extend(std::iter::repeat_n(z, ends));
+    k
+}
+/// The point of a curve at `t` (de Boor's way), its poles with their weights.
+fn de_boor(k: &[f64], order: usize, poles: &[[f64; 4]], t: f64) -> [f64; 4] {
+    let n = poles.len();
+    if n == 0 || k.len() != n + order {
+        return poles.first().copied().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    }
+    let p = order - 1;
+    // the span holding t
+    let mut s = p;
+    while s + 1 < n && k[s + 1] <= t {
+        s += 1;
+    }
+    let mut d: Vec<[f64; 4]> = (0..=p).map(|j| poles[(j + s).saturating_sub(p).min(n - 1)]).collect();
+    for r in 1..=p {
+        for j in (r..=p).rev() {
+            let (lo, hi) = (k[j + s - p], k[j + 1 + s - r]);
+            let a = if hi > lo { (t - lo) / (hi - lo) } else { 0.0 };
+            d[j] = std::array::from_fn(|c| (1.0 - a) * d[j - 1][c] + a * d[j][c]);
+        }
+    }
+    d[p]
+}
 
 struct El<'a> {
     kind: u16,
     marks: u16,
     own: &'a [u8],
     links: &'a [u8],
+    /// the whole element, from its kind (parts of curved surfaces keep a shorter head)
+    whole: &'a [u8],
+}
+impl El<'_> {
+    /// A line that only joins the outlines of a solid or surface (its class says so).
+    fn joins(&self) -> bool {
+        matches!(word(self.whole, 40) & 15, 4 | 6)
+    }
 }
 
 fn real(b: &[u8], i: usize) -> f64 {
@@ -49,7 +114,7 @@ fn elements(d: &[u8]) -> Vec<El<'_>> {
             break;
         }
         let attr = attr.clamp(HEAD.min(size), size);
-        out.push(El { kind: (word(e, 0) & 127) as u16, marks: word(e, 2) as u16, own: e.get(HEAD..attr).unwrap_or(&[]), links: &e[attr..] });
+        out.push(El { kind: (word(e, 0) & 127) as u16, marks: word(e, 2) as u16, own: e.get(HEAD..attr).unwrap_or(&[]), links: &e[attr..], whole: e });
         at += 4 + size;
     }
     out
@@ -150,12 +215,160 @@ impl Model<'_> {
             out.lines.extend(p.windows(2).map(|w| (put.at(w[0]).map(|x| x * k), put.at(w[1]).map(|x| x * k))));
         }
     }
-    /// Draws a run of elements; gives how many were of kinds not read.
-    fn draw(&self, list: &[El], put: &Put, depth: usize, faces: &mut Vec<Vec<V3>>, out: &mut Drawing) -> usize {
+    /// The points along an arc or ellipse.
+    fn arc(&self, e: &El) -> Vec<V3> {
+        let b = e.own;
+        // an arc starts with where it begins and how far it goes round
+        let s = if e.kind == 16 { 16 } else { 0 };
+        let (from, way) = if e.kind == 16 { (real(b, 0), real(b, 8)) } else { (0.0, TAU) };
+        let way = if way == 0.0 { TAU } else { way.clamp(-TAU, TAU) };
+        let (r, q) = (real(b, s), real(b, s + 8));
+        let (turn, o) = self.turned(b, s + 16);
+        let mid = self.point(b, o);
+        let m = ((way.abs() / PI * 18.0).ceil() as usize).clamp(2, 72);
+        (0..=m).map(|j| from + way * j as f64 / m as f64).map(|t| (r * t.cos(), q * t.sin())).map(|(x, y)| std::array::from_fn(|a| mid[a] + turn[0][a] * x + turn[1][a] * y)).collect()
+    }
+    /// The points along a plain outline: a line, a line string, a shape, an arc or ellipse.
+    fn outline(&self, e: &El) -> Option<Vec<V3>> {
+        let w = if self.deep { 24 } else { 16 };
+        match e.kind {
+            3 => Some(vec![self.point(e.own, 0), self.point(e.own, w)]),
+            4 | 6 => Some(self.points(e.own)).filter(|p| p.len() >= 2),
+            15 | 16 => Some(self.arc(e)),
+            _ => None,
+        }
+    }
+    /// A solid or surface made by moving an outline from one place to another (`parts`: what
+    /// follows its head): the faces it sweeps, and the ends closed for a solid. None where its
+    /// outlines are not plain or are joined by arcs (a turned solid), which are then drawn as
+    /// lines as before.
+    fn swept(&self, parts: &[El], closed: bool) -> Option<Vec<Vec<V3>>> {
+        if parts.iter().any(|e| e.joins() && !matches!(e.kind, 3 | 4)) {
+            return None;
+        }
+        let ends: Vec<Vec<V3>> = parts.iter().filter(|e| !e.joins()).map(|e| self.outline(e)).collect::<Option<_>>()?;
+        let h = ends.len() / 2;
+        if h == 0 || ends.len() % 2 != 0 {
+            return None;
+        }
+        let mut faces = vec![];
+        for (a, b) in ends[..h].iter().zip(&ends[h..]) {
+            if a.len() != b.len() {
+                return None;
+            }
+            for j in 0..a.len() - 1 {
+                if a[j] != a[j + 1] || b[j] != b[j + 1] {
+                    faces.push(vec![a[j], a[j + 1], b[j + 1], b[j]]);
+                }
+            }
+        }
+        if closed {
+            for half in [&ends[..h], &ends[h..]] {
+                // the outlines one after another, each joint once
+                let mut ring: Vec<V3> = vec![];
+                for o in half {
+                    let skip = usize::from(ring.last().is_some_and(|l| near(*l, o[0])));
+                    ring.extend(&o[skip..]);
+                }
+                if ring.len() > 3 && near(ring[0], ring[ring.len() - 1]) {
+                    ring.pop();
+                    faces.push(ring);
+                }
+            }
+        }
+        Some(faces)
+    }
+    /// A mesh (`parts`: the tables that follow its head): its faces, from points and the
+    /// numbers of the points of each face. None where it is kept in a way not read here.
+    fn mesh(&self, head: &El, parts: &[El]) -> Option<Vec<Vec<V3>>> {
+        // faces given by the numbers of their points, from one, each ended by a nought
+        if long(head.own, 4) != 1 {
+            return None;
+        }
+        let table = |kind: u16| parts.iter().find(|e| e.kind == kind).map(|e| (e.own, long(e.own, 0).min(e.own.len().saturating_sub(16) / if kind == 103 { 8 } else { 4 })));
+        let ((p, np), (q, nq)) = (table(103)?, table(102)?);
+        let pts: Vec<V3> = (0..np / 3).map(|j| [real(p, 16 + j * 24), real(p, 24 + j * 24), real(p, 32 + j * 24)]).collect();
+        let mut faces = vec![];
+        let mut now = vec![];
+        for j in 0..nq {
+            // (a number below nought hides the edge that starts there)
+            let i = (long(q, 16 + j * 4) as i32).unsigned_abs() as usize;
+            if i == 0 {
+                if now.len() > 2 {
+                    faces.push(std::mem::take(&mut now));
+                }
+                now.clear();
+            } else if let Some(p) = pts.get(i - 1) {
+                now.push(*p);
+            }
+        }
+        if now.len() > 2 {
+            faces.push(now);
+        }
+        Some(faces)
+    }
+    /// A curve or curved surface kept as poles (`parts`: its knots, rows of poles and their
+    /// weights): its points, row by row (one row for a curve).
+    fn poles(&self, head: &El, parts: &[El]) -> Option<Vec<Vec<V3>>> {
+        let h = head.own;
+        let surface = head.kind == 24;
+        let order = |props: u8| (props & 15) as usize + 2;
+        let (ou, nu, ku) = (order(*h.get(4)?), long(h, 8), long(h, 12));
+        let (ov, nv, kv) = if surface { (order(*h.get(20)?), long(h, 24), long(h, 28)) } else { (2, 1, 0) };
+        let rational = |props: u8| props & 0x40 != 0;
+        let weighed = rational(h[4]) || (surface && rational(h[20]));
+        if nu < 2 || nu > 4096 || nv < 1 || nv > 4096 || ou > nu || (surface && (nv < 2 || ov > nv)) {
+            return None;
+        }
+        let stored: Vec<f64> = parts.iter().find(|e| e.kind == 26).map(|e| (0..(e.whole.len().saturating_sub(32)) / 8).map(|j| real(e.whole, 32 + j * 8)).collect()).unwrap_or_default();
+        let (su, sv) = (stored.get(..ku).unwrap_or(&[]), stored.get(ku..ku + kv).unwrap_or(&[]));
+        let rows: Vec<&El> = parts.iter().filter(|e| e.kind == 21).collect();
+        let weights: Vec<&El> = parts.iter().filter(|e| e.kind == 28).collect();
+        if rows.len() < nv {
+            return None;
+        }
+        // each pole with its weight; the poles are kept multiplied by it
+        let net: Vec<Vec<[f64; 4]>> = rows[..nv]
+            .iter()
+            .enumerate()
+            .map(|(r, e)| {
+                let p = self.points(e.own);
+                (0..nu)
+                    .map(|j| {
+                        let q = p.get(j).copied().unwrap_or([0.0; 3]);
+                        let w = if weighed { weights.get(r).map(|e| real(e.whole, 32 + j * 8)).filter(|w| *w > 1e-9).unwrap_or(1.0) } else { 1.0 };
+                        if POLES_WEIGHED { [q[0], q[1], q[2], w] } else { [q[0] * w, q[1] * w, q[2] * w, w] }
+                    })
+                    .collect()
+            })
+            .collect();
+        let (tu, tv) = (full_knots(su, nu, ou), full_knots(sv, nv, ov));
+        let steps = |n: usize, o: usize| if o == 2 { n - 1 } else { (n * 3).clamp(8, 96) };
+        let (mu, mv) = (steps(nu, ou), if surface { steps(nv, ov) } else { 0 });
+        let at = |k: &[f64], o: usize, i: usize, m: usize| {
+            let (a, z) = (k[o - 1], k[k.len() - o]);
+            a + (z - a) * i as f64 / m.max(1) as f64
+        };
+        // along each row first, then across the rows
+        let along: Vec<Vec<[f64; 4]>> = net.iter().map(|row| (0..=mu).map(|i| de_boor(&tu, ou, row, at(&tu, ou, i, mu))).collect()).collect();
+        let grid: Vec<Vec<V3>> = if surface {
+            (0..=mv).map(|j| (0..=mu).map(|i| de_boor(&tv, ov, &along.iter().map(|r| r[i]).collect::<Vec<_>>(), at(&tv, ov, j, mv))).map(flat).collect()).collect()
+        } else {
+            vec![along[0].iter().map(|p| flat(*p)).collect()]
+        };
+        Some(grid)
+    }
+    /// Draws a run of elements; gives how many were of kinds not read. `faces`: shapes,
+    /// which are surfaces only in a drawing with heights; `bodies`: faces of solids, meshes
+    /// and curved surfaces.
+    fn draw(&self, list: &[El], put: &Put, depth: usize, faces: &mut Vec<Vec<V3>>, bodies: &mut Vec<Vec<V3>>, out: &mut Drawing) -> usize {
         let mut left = 0;
         // (the insides of a symbol kept in the model itself are drawn only where it is placed)
         let mut inside_symbol = false;
-        for e in list {
+        let mut i = 0;
+        while i < list.len() {
+            let e = &list[i];
+            i += 1;
             let b = e.own;
             if e.kind == 34 {
                 inside_symbol = true;
@@ -166,6 +379,50 @@ impl Model<'_> {
             }
             if inside_symbol && depth == 0 {
                 continue;
+            }
+            let room = bodies.len() < FACES_MOST;
+            let placed = |f: Vec<V3>| -> Vec<V3> { f.into_iter().map(|q| put.at(q).map(|x| x * self.k)).collect() };
+            // the parts that follow a head, as far as they go
+            let parts = |most: usize, kinds: &[u16]| -> usize { list[i..].iter().take(most).take_while(|p| p.marks & IS_PART != 0 && (kinds.is_empty() || kinds.contains(&p.kind))).count() };
+            match e.kind {
+                18 | 19 => {
+                    let n = parts(word(b, 0), &[]);
+                    if let Some(f) = self.swept(&list[i..i + n], e.kind == 19) {
+                        if room {
+                            bodies.extend(f.into_iter().map(placed));
+                        }
+                        i += n;
+                    }
+                    continue;
+                }
+                105 => {
+                    let n = parts(long(b, 0), &[101, 102, 103]);
+                    match self.mesh(e, &list[i..i + n]) {
+                        Some(f) if room => bodies.extend(f.into_iter().map(placed)),
+                        Some(_) => {}
+                        None => left += 1,
+                    }
+                    i += n;
+                    continue;
+                }
+                24 | 27 => {
+                    let n = parts(usize::MAX, &[21, 25, 26, 28]);
+                    match self.poles(e, &list[i..i + n]) {
+                        Some(g) if e.kind == 27 => self.chain(&g[0], put, out),
+                        Some(g) if room => {
+                            for (r, s) in g.iter().zip(g.iter().skip(1)) {
+                                for j in 0..r.len().saturating_sub(1) {
+                                    bodies.push(placed(vec![r[j], r[j + 1], s[j + 1], s[j]]));
+                                }
+                            }
+                        }
+                        Some(_) => {}
+                        None => left += 1,
+                    }
+                    i += n;
+                    continue;
+                }
+                _ => {}
             }
             match e.kind {
                 3 => {
@@ -201,18 +458,7 @@ impl Model<'_> {
                         self.chain(&l, put, out);
                     }
                 }
-                15 | 16 => {
-                    // an arc starts with where it begins and how far it goes round
-                    let s = if e.kind == 16 { 16 } else { 0 };
-                    let (from, way) = if e.kind == 16 { (real(b, 0), real(b, 8)) } else { (0.0, TAU) };
-                    let way = if way == 0.0 { TAU } else { way.clamp(-TAU, TAU) };
-                    let (r, q) = (real(b, s), real(b, s + 8));
-                    let (turn, o) = self.turned(b, s + 16);
-                    let mid = self.point(b, o);
-                    let m = ((way.abs() / PI * 18.0).ceil() as usize).clamp(2, 72);
-                    let l: Vec<V3> = (0..=m).map(|j| from + way * j as f64 / m as f64).map(|t| (r * t.cos(), q * t.sin())).map(|(x, y)| std::array::from_fn(|a| mid[a] + turn[0][a] * x + turn[1][a] * y)).collect();
-                    self.chain(&l, put, out);
-                }
+                15 | 16 => self.chain(&self.arc(e), put, out),
                 17 => {
                     let n = word(b, 6);
                     let (turn, o) = self.turned(b, 40);
@@ -243,7 +489,7 @@ impl Model<'_> {
                         }
                     }
                     let inner = Put { m, o: [real(b, 128), real(b, 136), real(b, 144)] };
-                    left += self.draw(parts, &put.then(&inner), depth + 1, faces, out);
+                    left += self.draw(parts, &put.then(&inner), depth + 1, faces, bodies, out);
                 }
                 // heads of things whose parts follow, and what is not drawn at all
                 0 | 1 | 2 | 5 | 7 | 8 | 9 | 10 | 12 | 14 | 18 | 19 | 66 | 95 | 96 | 97 | 98 | 100 => {}
@@ -326,18 +572,23 @@ fn from_streams(streams: &[(&str, &[u8])]) -> Result<(Drawing, usize), String> {
             } else if e.marks & IS_PART == 0 {
                 name = None;
             } else if let Some(n) = &name {
-                symbols.entry(n.clone()).or_default().push(El { kind: e.kind, marks: e.marks, own: e.own, links: e.links });
+                symbols.entry(n.clone()).or_default().push(El { kind: e.kind, marks: e.marks, own: e.own, links: e.links, whole: e.whole });
             }
         }
     }
     let m = Model { deep, k, symbols };
-    let (mut out, mut left, mut faces) = (Drawing::default(), 0, vec![]);
+    let (mut out, mut left, mut faces, mut bodies) = (Drawing::default(), 0, vec![], vec![]);
     for list in &lists {
-        left += m.draw(list, &Put::SAME, 0, &mut faces, &mut out);
+        left += m.draw(list, &Put::SAME, 0, &mut faces, &mut bodies, &mut out);
     }
-    // in a drawing with heights, shapes are surfaces
+    // in a drawing with heights, shapes are surfaces; solids, meshes and curved surfaces
+    // always are
     let high = |p: &V3| p[2].abs() > 1e-6;
-    if deep && faces.iter().flatten().any(high) {
+    if !(deep && faces.iter().flatten().any(high)) {
+        faces.clear();
+    }
+    faces.extend(bodies);
+    if !faces.is_empty() {
         let mut sides = std::collections::HashSet::new();
         let key = |p: &V3| p.map(|x| (x * 1e6).round() as i64);
         for f in &faces {
@@ -417,6 +668,137 @@ mod tests {
             own.push(0);
         }
         own
+    }
+
+    /// A line that joins the outlines of a solid (its class says so).
+    fn joining(mut e: Vec<u8>) -> Vec<u8> {
+        e[44] = 4;
+        e
+    }
+    /// A part with the short head: its numbers start at the 32nd byte from its kind.
+    fn short(kind: u16, marks: u16, v: &[f64]) -> Vec<u8> {
+        let size = 32 + v.len() * 8;
+        let mut e = vec![0u8; 4];
+        e.extend(kind.to_le_bytes());
+        e.extend(marks.to_le_bytes());
+        e.extend(((size / 2) as u32).to_le_bytes());
+        e.extend(((size / 2) as u32).to_le_bytes());
+        e.resize(4 + 32, 0);
+        e.extend(reals(v));
+        e
+    }
+    fn longs(v: &[i32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+    /// Points as a line string or shape keeps them: their number, then the points.
+    fn pts(p: &[[f64; 3]]) -> Vec<u8> {
+        let mut own = longs(&[p.len() as i32, 0]);
+        own.extend(reals(&p.concat()));
+        own
+    }
+    fn drawn_alone(drawn: &[Vec<u8>]) -> (Drawing, usize) {
+        let g = folded(drawn, 16);
+        from_streams(&[("Dgn-Md/#000000/Dgn^G/$1", g.as_slice())]).unwrap()
+    }
+
+    #[test]
+    fn version_8_solids_meshes_and_curved_surfaces_are_read() {
+        // (a step of the file is a foot here: the file says no unit)
+        let f = 304_800.0;
+        let sq = |z: f64| -> Vec<[f64; 3]> { [[0.0, 0.0], [f, 0.0], [f, 2.0 * f], [0.0, 2.0 * f], [0.0, 0.0]].iter().map(|p| [p[0], p[1], z]).collect() };
+        let line = |a: [f64; 3], b: [f64; 3]| reals(&[a, b].concat());
+        // a box made by moving a shape up 3 ft: its two outlines, then the lines joining them
+        let solid = |kind: u16| -> Vec<Vec<u8>> {
+            let mut v = vec![el(kind, 0x3080, &[6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &[]), el(6, 0x5080, &pts(&sq(0.0)), &[]), el(6, 0x5080, &pts(&sq(3.0 * f)), &[])];
+            for c in &sq(0.0)[..4] {
+                v.push(joining(el(3, 0x5080, &line(*c, [c[0], c[1], 3.0 * f]), &[])));
+            }
+            v
+        };
+        let (d, left) = drawn_alone(&solid(19));
+        // four sides and the two ends; no loose lines
+        assert_eq!((d.faces.len(), left, d.lines.len()), (6, 0, 0), "{:?}", d.faces);
+        assert!(d.faces.iter().any(|p| p.len() == 4 && p.iter().all(|q| (q[2] - 3.0).abs() < 1e-9)));
+        let span = |i: usize| d.faces.iter().flatten().map(|p| p[i]).fold(0.0_f64, f64::max);
+        assert!((span(0) - 1.0).abs() < 1e-9 && (span(1) - 2.0).abs() < 1e-9 && (span(2) - 3.0).abs() < 1e-9);
+        // a surface made the same way has no ends
+        let (d, _) = drawn_alone(&solid(18));
+        assert_eq!(d.faces.len(), 4);
+        assert!(!d.faces.iter().any(|p| p.iter().all(|q| q[2].abs() < 1e-9)));
+        // a solid made by turning (joined by arcs) is drawn as its lines, as before
+        let mut turned = solid(19);
+        turned[3] = joining(el(15, 0x5080, &reals(&[f, f, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), &[]));
+        let (d, _) = drawn_alone(&turned);
+        assert!(!d.lines.is_empty());
+
+        // a mesh: four points, a square and a triangle by their numbers from one, each ended
+        // by a nought (a number below nought only hides an edge)
+        let corners = [[0.0, 0.0, 0.0], [f, 0.0, 0.0], [f, f, 0.0], [0.0, f, f]];
+        let mut p_tab = longs(&[12, 12, 0, 0]);
+        p_tab.extend(reals(&corners.concat()));
+        let mut i_tab = longs(&[9, 9, 0, 0]);
+        i_tab.extend(longs(&[1, 2, -3, 4, 0, 1, 2, 4, 0]));
+        let mesh = vec![
+            el(105, 0x3080, &longs(&[4, 1]), &[]),
+            el(101, 0x6080, &longs(&[0, 3, 1, 2, 0, 1]), &[]),
+            el(103, 0x4080, &p_tab, &[]),
+            el(101, 0x6080, &longs(&[0, 1, 1, 1, -1, 0]), &[]),
+            el(102, 0x4080, &i_tab, &[]),
+        ];
+        let (d, left) = drawn_alone(&mesh);
+        assert_eq!(left, 0);
+        assert_eq!(d.faces.iter().map(|p| p.len()).collect::<Vec<_>>(), vec![4, 3]);
+        assert!((d.faces[0][3][2] - 1.0).abs() < 1e-9);
+        // a mesh kept another way is counted as left out
+        let mut other = mesh.clone();
+        other[0] = el(105, 0x3080, &longs(&[4, 2]), &[]);
+        assert_eq!(drawn_alone(&other).1, 1);
+
+        // a curve with weights: a quarter of a circle of 1 ft from three poles; its points lie
+        // on the circle only if the poles are kept as they are, not multiplied by the weights
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let mut head = longs(&[1]);
+        head.extend([0x41, 0, 0, 0]);
+        head.extend(longs(&[3, 0]));
+        let curve = vec![el(27, 0x3080, &head, &[]), el(21, 0x5080, &pts(&[[f, 0.0, 0.0], [f, f, 0.0], [0.0, f, 0.0]]), &[]), short(28, 0x4080, &[1.0, h, 1.0])];
+        let (d, left) = drawn_alone(&curve);
+        assert_eq!(left, 0);
+        assert!(d.lines.len() > 4 && d.lines.iter().all(|l| ((l.0[0].powi(2) + l.0[1].powi(2)).sqrt() - 1.0).abs() < 1e-9), "{:?}", d.lines);
+        assert!(d.lines.first().unwrap().0[1].abs() < 1e-9 && d.lines.last().unwrap().1[0].abs() < 1e-9);
+        // a curved surface: two rows of three poles, straight across and bent along; the
+        // knots kept with both ends
+        let mut head = longs(&[15]);
+        head.extend([0x41, 0, 0, 0]);
+        head.extend(longs(&[3, 2, 0]));
+        head.extend([0x00, 0, 0, 0]);
+        head.extend(longs(&[2, 0, 0, 0]));
+        let row = |z: f64| pts(&[[f, 0.0, z], [f, f, z], [0.0, f, z]]);
+        let surface = vec![
+            el(24, 0x3080, &head, &[]),
+            short(26, 0x4080, &[0.0, 1.0]),
+            el(21, 0x5080, &row(0.0), &[]),
+            short(28, 0x4080, &[1.0, h, 1.0]),
+            el(21, 0x5080, &row(2.0 * f), &[]),
+            short(28, 0x4080, &[1.0, h, 1.0]),
+        ];
+        let (d, left) = drawn_alone(&surface);
+        assert_eq!(left, 0);
+        assert!(d.faces.len() >= 8 && d.faces.iter().flatten().all(|p| ((p[0].powi(2) + p[1].powi(2)).sqrt() - 1.0).abs() < 1e-9 && p[2] > -1e-9 && p[2] < 2.0 + 1e-9));
+        // smart solids (kept in another program's own form) are counted as left out
+        assert_eq!(drawn_alone(&[el(106, 0x1080, &[0; 8], &[])]).1, 1);
+        // broken files: no crash
+        for cut_drawn in [solid(19), mesh, curve, surface] {
+            let raw = folded(&cut_drawn, 16);
+            for cut in 0..raw.len() {
+                let _ = from_streams(&[("Dgn-Md/#000000/Dgn^G/$1", &raw[..cut])]);
+            }
+            let all = cut_drawn.concat();
+            for cut in 0..all.len() {
+                let mut part = all[..cut].to_vec();
+                part.resize(all.len(), 0xff);
+                let _ = from_streams(&[("Dgn-Md/#000000/Dgn^G/$1", &folded(&[part], 16))]);
+            }
+        }
     }
 
     #[test]
@@ -511,6 +893,103 @@ mod tests {
         }
     }
 
+    /// Prints the model's elements one by one (BIMCRAFT_STUDY_DGN8_DUMP = a file; the first
+    /// BIMCRAFT_STUDY_DGN8_MOST, 200 unless set): kind, marks, the size of its own numbers,
+    /// its first words as numbers, and its numbers as reals.
+    #[test]
+    fn study_dgn8_dump() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8_DUMP") else { return };
+        let most: usize = std::env::var("BIMCRAFT_STUDY_DGN8_MOST").ok().and_then(|s| s.parse().ok()).unwrap_or(200);
+        let b = std::fs::read(&file).unwrap();
+        let streams = crate::rvt::read_container(&b).unwrap();
+        let mut n = 0;
+        for st in &streams {
+            println!("HAS {} [{}]", st.name, st.data.len());
+            if st.name.ends_with("A/$1") {
+                let d = unfold(&st.data, 16);
+                let text: String = d.iter().map(|c| if c.is_ascii_graphic() { *c as char } else { '.' }).collect();
+                println!("   unfolded {}: {}", d.len(), text.chars().take(3000).collect::<String>());
+            }
+        }
+        for st in &streams {
+            if !st.name.contains("/Dgn^G/") {
+                continue;
+            }
+            println!("STREAM {}", st.name);
+            let d = unfold(&st.data, 16);
+            let mut at = 0;
+            while at + 16 <= d.len() && n < most {
+                let (size, attr) = (long(&d, at + 8) * 2, long(&d, at + 12) * 2);
+                let Some(e) = d.get(at + 4..at + 4 + size) else { break };
+                if size < 32 {
+                    break;
+                }
+                let kind = word(e, 0) & 127;
+                let attr = attr.clamp(HEAD.min(size), size);
+                let own = &e[HEAD.min(size)..attr];
+                let head: Vec<usize> = (4..HEAD.min(size)).step_by(2).map(|i| word(e, i)).collect();
+                println!("#{n} kind {kind} marks {:04x} own {} links {} head {:?}", word(e, 2), own.len(), size - attr, head);
+                println!("   words {:?}", (0..own.len().min(32)).step_by(2).map(|i| word(own, i)).collect::<Vec<_>>());
+                let r: Vec<String> = (0..own.len() / 8).take(80).map(|i| format!("{:.4}", real(own, i * 8))).collect();
+                println!("   reals {}", r.join(" "));
+                if matches!(kind, 101 | 102 | 105 | 106 | 24 | 21 | 26 | 28 | 27 | 19 | 18) {
+                    println!("   ints {:?}", (0..own.len() / 4).take(120).map(|i| long(own, i * 4) as i32).collect::<Vec<_>>());
+                }
+                if matches!(kind, 21 | 24 | 26 | 27 | 28) {
+                    for start in [0, 4] {
+                        let r: Vec<String> = (0..(size - start) / 8).take(70).map(|i| format!("{:.4}", real(e, start + i * 8))).collect();
+                        println!("   whole+{start} {}", r.join(" "));
+                    }
+                    println!("   whole ints {:?}", (0..size / 4).take(40).map(|i| long(e, i * 4) as i32).collect::<Vec<_>>());
+                }
+                if size > attr {
+                    println!("   links {}", e[attr..].iter().take(64).map(|c| format!("{c:02x}")).collect::<String>());
+                }
+                n += 1;
+                at += 4 + size;
+            }
+        }
+    }
+
+    /// The curved surfaces of a real file (BIMCRAFT_STUDY_DGN8_POLES = a file): for each, how
+    /// smooth its rows of points are (the sharpest turn between steps, in degrees) and a few
+    /// of its points.
+    #[test]
+    fn study_dgn8_poles() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_DGN8_POLES") else { return };
+        let b = std::fs::read(&file).unwrap();
+        let streams = crate::rvt::read_container(&b).unwrap();
+        let m = Model { deep: true, k: 1.0, symbols: HashMap::new() };
+        for st in streams.iter().filter(|s| s.name.contains("/Dgn^G/")) {
+            let d = unfold(&st.data, 16);
+            let list = elements(&d);
+            for (i, e) in list.iter().enumerate() {
+                if e.kind != 24 && e.kind != 27 {
+                    continue;
+                }
+                let n = list[i + 1..].iter().take_while(|p| p.marks & IS_PART != 0 && matches!(p.kind, 21 | 25 | 26 | 28)).count();
+                let Some(g) = m.poles(e, &list[i + 1..i + 1 + n]) else {
+                    println!("kind {} not read", e.kind);
+                    continue;
+                };
+                let turn = |r: &[V3]| -> f64 {
+                    r.windows(3)
+                        .map(|w| {
+                            let (a, b): (V3, V3) = (std::array::from_fn(|c| w[1][c] - w[0][c]), std::array::from_fn(|c| w[2][c] - w[1][c]));
+                            let (la, lb) = ((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt(), (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt());
+                            if la < 1e-9 || lb < 1e-9 { 0.0 } else { ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / la / lb).clamp(-1.0, 1.0).acos().to_degrees() }
+                        })
+                        .fold(0.0, f64::max)
+                };
+                let across: Vec<Vec<V3>> = (0..g[0].len()).map(|j| g.iter().map(|r| r[j]).collect()).collect();
+                println!("kind {} grid {}x{}; sharpest turn along {:.1}, across {:.1}", e.kind, g.len(), g[0].len(), g.iter().map(|r| turn(r)).fold(0.0, f64::max), across.iter().map(|r| turn(r)).fold(0.0, f64::max));
+                for r in g.iter().step_by((g.len() / 3).max(1)) {
+                    println!("   row {:?}", r.iter().step_by((r.len() / 6).max(1)).map(|p| p.map(|x| (x / 1000.0).round())).collect::<Vec<_>>());
+                }
+            }
+        }
+    }
+
     /// Says what a real file gives (BIMCRAFT_STUDY_DGN8 = a file).
     #[test]
     fn study_dgn8_read() {
@@ -525,6 +1004,13 @@ mod tests {
             }
         }
         println!("READ {} lines, {} words, {} faces, {} points, {} left out; from {:.2?} to {:.2?} ft", d.lines.len(), d.words.len(), d.faces.len(), d.points.len(), left, lo, hi);
+        // where the faces lie, by tens of feet
+        let mut at: std::collections::BTreeMap<[i64; 3], usize> = Default::default();
+        for f in &d.faces {
+            let c: Vec<i64> = (0..3).map(|i| (f.iter().map(|p| p[i]).sum::<f64>() / f.len() as f64 / 100.0).floor() as i64).collect();
+            *at.entry([c[0], c[1], c[2]]).or_default() += 1;
+        }
+        println!("faces by hundreds of feet: {at:?}");
         println!("words such as {:?}", d.words.iter().take(12).map(|w| (&w.3, (w.1 * 1000.0).round() / 1000.0, (w.2.to_degrees() * 10.0).round() / 10.0)).collect::<Vec<_>>());
         let turned: Vec<_> = d.words.iter().filter(|w| w.2.abs() > 0.01).take(6).map(|w| (&w.3, (w.2.to_degrees() * 10.0).round() / 10.0)).collect();
         println!("turned words {turned:?}");
