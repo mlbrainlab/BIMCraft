@@ -451,7 +451,11 @@ impl Model<'_> {
                 let on = |c: &(V3, f64)| (len(along(p[0], c.0, -1.0)) - c.1).abs() <= 1e-6 * c.1.max(1.0);
                 if let Some((_, r)) = self.circles.iter().filter(|c| on(c)).min_by(|a, b| a.1.total_cmp(&b.1)) {
                     let s = if matches!(kind, 12 | 13 | 14 | 18) { format!("\u{2300}{}", self.number(2.0 * r)) } else { format!("R{}", self.number(*r)) };
-                    self.label(s, along(p[n - 1], y, text * 0.25), x, y, text, put, out);
+                    // beside the far end of the leader, on the side away from the circle
+                    let tip = *p.iter().max_by(|a, b| len(along(**a, p[0], -1.0)).total_cmp(&len(along(**b, p[0], -1.0)))).unwrap_or(&p[0]);
+                    let side = if dot(along(tip, p[0], -1.0), x) >= 0.0 { 1.0 } else { -1.0 };
+                    let wide = text * 0.8 * s.chars().count() as f64;
+                    self.label(s, along(along(tip, x, side * (wide / 2.0 + text * 0.3)), y, -text / 2.0), x, y, text, put, out);
                 }
             }
             // other kinds (angles, notes): the line through their points
@@ -958,7 +962,8 @@ mod tests {
         for (kind, want) in [(53, "R2"), (11, "R2"), (12, "\u{2300}4")] {
             let (d, _) = drawn_alone(&[circle.clone(), far.clone(), dim(kind, &[[2.0 * f, 0.0, 0.0], [4.0 * f, -f, 0.0]], 0.0, 0.1 * f)]);
             assert_eq!(d.words.iter().map(|w| w.3.as_str()).collect::<Vec<_>>(), vec![want]);
-            assert!(d.words[0].0.x > 3.0 && d.words[0].0.y > -1.0, "{:?}", d.words);
+            // (beside the far end, to its right, its middle about level with it)
+            assert!(d.words[0].0.x > 4.0 && (d.words[0].0.y + 1.0 - 0.05).abs() < 1e-6, "{:?}", d.words);
         }
         // no circle there: the leader only
         let (d, _) = drawn_alone(&[far.clone(), dim(53, &[[2.0 * f, 0.0, 0.0], [4.0 * f, -f, 0.0]], 0.0, 0.1 * f)]);
