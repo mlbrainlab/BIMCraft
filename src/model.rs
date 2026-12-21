@@ -540,6 +540,12 @@ pub struct View {
     /// How high above its level a plan is cut (feet); the usual `PLAN_CUT` when not set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cut: Option<f64>,
+    /// The rest of a floor plan's view range, as heights above its level (feet): the top of
+    /// what it shows, its bottom, and how far below that it still looks (its view depth); a
+    /// limit of `UNLIMITED` is none. When not set, it shows everything of its own level and
+    /// what else reaches up to `PLAN_TOP`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 3]>,
     /// 0 wireframe, 1 hidden line, 2 shaded, 3 consistent colours, 4 realistic (shaded, with
     /// the pictures of materials on their surfaces).
     pub style: u8,
@@ -868,7 +874,7 @@ pub fn cell_number(text: &str) -> Option<f64> {
 impl Default for View {
     fn default() -> Self {
         View {
-            id: 0, kind: ViewKind::Plan, file_id: 0, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, cut: None, phase: 0,
+            id: 0, kind: ViewKind::Plan, file_id: 0, name: String::new(), level: 0, dir: 0.0, src: None, scale: 100.0, detail: 0, cut: None, range: None, phase: 0,
             style: 1, hidden_kinds: BTreeSet::new(), hidden_elems: BTreeSet::new(), sched_kind: None, takeoff: false,
             kit: Default::default(),
             placed: vec![], sheet_no: String::new(), yaw: 0.9, paper: None, crop: None, bare: false, sheet_list: false, pitch: 0.6,
@@ -1105,6 +1111,11 @@ pub struct ShapeCut {
 /// How high above its level a plan is cut when it does not say (feet): the original's usual
 /// 4'-0".
 pub const PLAN_CUT: f64 = 4.0;
+/// The top of a plan's view range above its level when it does not say (feet): 7'-6"
+/// (estimated: the usual default).
+pub const PLAN_TOP: f64 = 7.5;
+/// A plane of a view range with no limit stands this far (feet) from its level.
+pub const UNLIMITED: f64 = 1.0e4;
 
 /// One line or area of a plan symbol, in feet from the component's own point.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]

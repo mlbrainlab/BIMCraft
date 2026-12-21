@@ -812,8 +812,6 @@ fn wall_rect(a: P2, b: P2, hw: f64, ea: f64, eb: f64) -> Vec<P2> {
     vec![a - n, b - n, b + n, a + n]
 }
 
-/// Top of a plan's view range above its level: 7 ft 6 in (estimated: the usual default).
-const PLAN_TOP: f64 = 7.5;
 
 fn plan(c: &mut Ctx, hide: &Hide) {
     use Kind::*;
@@ -825,10 +823,21 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     let pm = c.pm;
     // a plan shows what belongs to its level, and what stands on another level but reaches
     // into the slice between this level and the top of its view range (split levels, tall walls)
-    let (lo, hi) = (doc.elev(v.level) + 0.05, doc.elev(v.level) + PLAN_TOP);
+    // (a plan of an opened project shows what its view range takes in, from its view depth
+    // up to its top, its own level's things too)
+    let range = v.range.filter(|_| v.kind == ViewKind::Plan);
+    let (lo, hi) = match range {
+        Some([top, bottom, depth]) => (doc.elev(v.level) + depth.min(bottom) + 0.05, doc.elev(v.level) + top),
+        None => (doc.elev(v.level) + 0.05, doc.elev(v.level) + crate::model::PLAN_TOP),
+    };
     let in_slice = |e: &Element| -> bool {
         if e.level == v.level {
-            return true;
+            if range.is_none() || e.kind.is_anno() || e.pts.is_empty() {
+                return true;
+            }
+            // (its own level's floors end at the level: touching the range is in it)
+            let (z0, z1) = doc.z_range(e);
+            return z0 < hi && z1 > lo - 0.1;
         }
         if e.kind.is_anno() || e.pts.is_empty() {
             return false;

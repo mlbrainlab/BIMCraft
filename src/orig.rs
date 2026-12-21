@@ -770,9 +770,24 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 let Some(level) = level_of(&d, v.level_id) else { continue };
                 let straight = matches!((v.right, v.up), (Some(r), Some(u)) if (r[0] - 1.0).abs() < 1e-6 && (u[1] - 1.0).abs() < 1e-6);
                 let kind = if v.kind == "floor plan" { ViewKind::Plan } else { ViewKind::Ceiling };
-                // (its cut, measured from the level its view range names: kept above its own)
-                let cut = v.cut.and_then(|(l, h)| level_of(&d, l).map(|from| from.elev + h - level.elev));
-                fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, cut, ..Default::default() });
+                // (its view range, each plane measured from the level it names: kept as heights
+                // above its own level; one with no limit, far above or below it)
+                let above = d.levels.iter().filter(|l| l.elev > level.elev + 1e-6).map(|l| l.elev).fold(f64::NAN, f64::min);
+                let plane = |k: usize, up: bool| -> Option<f64> {
+                    let (l, h) = v.range[k]?;
+                    match l {
+                        -3 => Some(h),
+                        -2 if above.is_finite() => Some(above + h - level.elev),
+                        -2 | -4 | -1 => Some(if up { crate::model::UNLIMITED } else { -crate::model::UNLIMITED }),
+                        _ => level_of(&d, l).map(|from| from.elev + h - level.elev),
+                    }
+                };
+                let cut = plane(0, true).filter(|c| c.abs() < crate::model::UNLIMITED);
+                let range = match (plane(1, true), plane(2, false), plane(3, false)) {
+                    (Some(t), Some(b), Some(dp)) if kind == ViewKind::Plan => Some([t, b, dp]),
+                    _ => None,
+                };
+                fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, cut, range, ..Default::default() });
                 any_plan = true;
                 (kind, Proj::Plan, straight)
             }

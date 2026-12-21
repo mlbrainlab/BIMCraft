@@ -2544,6 +2544,25 @@ impl App {
                                     v.cut = Some(cut);
                                 }
                             }
+                            // the rest of its view range: the top and bottom of what it shows,
+                            // and how far below it still looks
+                            if v.kind == ViewKind::Plan {
+                                let now = v.range.unwrap_or([crate::model::PLAN_TOP, 0.0, 0.0]);
+                                let mut r = now;
+                                for (k, name) in ["Top", "Bottom", "View Depth"].iter().enumerate() {
+                                    if !want(name) {
+                                        continue;
+                                    }
+                                    if r[k].abs() >= crate::model::UNLIMITED * 0.5 {
+                                        ro(ui, name, "Unlimited".to_string());
+                                    } else {
+                                        len_row(ui, name, &mut r[k], self.doc.units);
+                                    }
+                                }
+                                if r != now {
+                                    v.range = Some(r);
+                                }
+                            }
                         }
                         ViewKind::ThreeD => {
                             sect(ui, "Camera");

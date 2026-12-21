@@ -1410,6 +1410,12 @@ fn project_doors_and_windows_show_their_kept_plan_lines() {
     assert_eq!(cut_of("Level 01  (El Cabrillo)"), Some(4.0));
     assert_eq!(cut_of("WV_Level 01"), Some(5.0));
     assert_eq!(cut_of("Level 01  (All) - Foundation"), Some(1.0));
+    // and the rest of its view range: top, bottom and view depth above its level, some with
+    // no limit
+    let range_of = |name: &str| d.views.iter().find(|v| v.name == name).and_then(|v| v.range);
+    assert_eq!(range_of("Level 01  (El Cabrillo)"), Some([7.5, 0.0, 0.0]));
+    assert_eq!(range_of("Level 01  (All) - Foundation"), Some([2.0, -1.0, -6.0]));
+    assert_eq!(range_of("Site (El Cabrillo)"), Some([200.0, -crate::model::UNLIMITED, -crate::model::UNLIMITED]));
     // a door's frame is cut at the plan's height; a plan cut above the whole door still shows it
     let door = d.elems.iter().find(|e| e.kind == Kind::Door && !e.family.contains("Sliding") && d.plan_marks(e).is_some()).unwrap();
     let base = d.elev(door.level);
@@ -1523,6 +1529,6 @@ fn study_plan_cuts() {
     for v in d.views.iter().filter(|v| matches!(v.kind, crate::model::ViewKind::Plan | crate::model::ViewKind::Ceiling)) {
         let cut = d.elev(v.level) + v.cut.unwrap_or(crate::model::PLAN_CUT);
         let lines: usize = d.elems.iter().filter(|e| e.level == v.level && matches!(e.kind, Kind::Door | Kind::Window)).filter_map(|e| d.plan_marks_at(e, Some(cut))).map(|m| m.0.len()).sum();
-        println!("PLAN {:?} {:40} level {:.2} cut {:?} marks {}", v.kind, v.name, d.elev(v.level), v.cut, lines);
+        println!("PLAN {:?} {:40} level {:.2} cut {:?} range {:?} marks {}", v.kind, v.name, d.elev(v.level), v.cut, v.range, lines);
     }
 }

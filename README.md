@@ -290,9 +290,12 @@ Known gaps when opening Revit files:
   BIMCraft's own symbol.
 - Each plan has a cut height (Cut Plane in its properties, 4'-0" above its level unless set);
   a plan from an opened project of the original takes the cut of its view range. It sets
-  where door frames, trim and sills are cut and where a leaning wall is shown. Only the cut
-  is read: a plan's top, bottom and view depth are not, and plans keep showing what lies
-  between their level and 7'-6" above it. A cut above or below a whole door or window cuts its
+  where door frames, trim and sills are cut and where a leaning wall is shown. Such a plan
+  also takes the rest of its view range (Top, Bottom and View Depth in its properties) and
+  shows what lies between its view depth and its top; what lies below its bottom is drawn
+  as the rest is, not in the lighter style the original uses for it. A plan made in BIMCraft
+  shows everything of its level and what else reaches up to 7'-6" above it, until its range
+  is set. A cut above or below a whole door or window cuts its
   shape halfway up instead, a stand-in for how the original shows it from above. Lines a
   project's door and window types keep for every view are drawn when they lie below 4'-0",
   whatever the plan's cut, and a view template's view range is not followed.
