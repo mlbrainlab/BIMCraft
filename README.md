@@ -215,18 +215,23 @@ opened from. The opened file is never changed.
 - New things of that kind, written as copies of one in the file: a copy made in BIMCraft,
   or a thing placed anew that has the same type, size and level as one that stands by
   itself in the file. The copy carries the mark and other words of the one it was made from.
+- Such things given another type of their family, when a thing of that type stands by itself
+  on the same level in the file: the thing keeps its own number, middle, direction, mark,
+  comments and tags, and is written from that one, taking its height above the level.
 
 Everything else that was moved, resized, added or deleted is not written; BIMCraft lists it
-after saving. That includes walls, floors, roofs and everything attached to them, things of
-a type the file has none of, another type or size for a thing, and levels set to another
-height: the file keeps the finished shapes of everything on a level, and BIMCraft does not
+after saving. That includes walls, floors, roofs and everything attached to them, things
+given a type that no thing standing by itself on their level has, another size for a thing,
+and levels set to another height: the file keeps the finished shapes of everything on a level, and BIMCraft does not
 work those out anew the way Revit does. New settings of a schedule (its columns, filters and
 sorting) are not written either. Tags and dimensions beside moved things stay where they
 were.
 
 The copies read back correctly in BIMCraft. Copies of one sample project with a thing moved,
 one taken away, two added and a level renamed were opened in Revit 2027: it opened them
-without a notice about the file, and its own check on loading found nothing missing. What
+without a notice about the file, and its own check on loading found nothing missing. A copy
+of another sample with a thing given another type opened the same way, and Revit's own IFC
+export of it gives that thing the new type and the new type's shape, at its old place. What
 Revit shows of the changed things in each view was not compared, so look the copy over
 there before you rely on it.
 

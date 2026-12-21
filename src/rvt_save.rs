@@ -170,6 +170,10 @@ pub enum Place {
     /// a new thing that is a copy of the placed thing with this number: x, y and direction of
     /// the one in the file and of the copy, and the floor as for a moved thing
     Copied([f64; 3], [f64; 3], i64),
+    /// a placed thing given another type: written as a copy of the thing with this number,
+    /// which has that type, standing in its stead under its own number; x, y and direction of
+    /// that thing and of this one, and the floor as for a moved thing
+    Retyped(i64, [f64; 3], [f64; 3], i64),
 }
 
 /// Things that stand on a floor can move in the copy as long as they stay on that floor: a
@@ -255,7 +259,7 @@ fn change_record(layout: &Layout, class: u16, data: &[u8], c: &Change) -> Result
         Some(Place::Style(n)) => return rvt_place::view_style(layout, &record, *n),
         Some(Place::Moved(from, to, on)) => return rvt_place::thing_moved(layout, &record, *from, *to, *on),
         // (these change which records there are: the partition's own pass makes them)
-        Some(Place::Gone | Place::Copied(..)) => return Err("the element was not found in the file"),
+        Some(Place::Gone | Place::Copied(..) | Place::Retyped(..)) => return Err("the element was not found in the file"),
         _ => {}
     }
     if !writable(&c.to) {
@@ -550,6 +554,15 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
     // (one placed thing, not a note: its records can be taken out of the copy or copied in it)
     let placed = |a: &[Element]| a.len() == 1 && a[0].pts.len() == 1 && a[0].kind != Kind::Text;
     let words = |x: &Element, y: &Element| (x.mark != y.mark || x.comments != y.comments || x.text != y.text) as usize;
+    // things that stand in the file by themselves, by their type, size and level, to write new
+    // things and things given another type from
+    let bare = |d: &Doc, e: &Element| {
+        let mut b = e.clone();
+        b.pts.clear();
+        b.rot = 0.0;
+        shape_of(d, &b)
+    };
+    let like: Vec<_> = was.iter().filter(|(_, a)| placed(a)).map(|(id, a)| (bare(file, &a[0]), *id, &a[0])).collect();
     for (id, a) in &was {
         let Some(b) = is.get(id) else {
             if placed(a) {
@@ -584,11 +597,33 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
             if !note {
                 back.rot = x.rot;
             }
-            if shape_of(file, x) != shape_of(now, &back) {
-                lose(if note { "text notes with another size or direction" } else { "elements resized, set to another height or of another type" }, 1);
-            }
             let (p, q) = (x.pts[0], y.pts[0]);
-            if spot(p) != spot(q) || (!note && near(x.rot) != near(y.rot)) {
+            let mut retyped = false;
+            if shape_of(file, x) != shape_of(now, &back) {
+                // another type (and with it another size): written from a thing of that type that
+                // stands in the file by itself, on the same level, with the same words; one at
+                // the same height above its level first
+                let mut other_type = x.clone();
+                other_type.ty = y.ty.clone();
+                let only_type = !note && placed(a) && x.ty != y.ty && {
+                    let (t, u) = (bare(file, &other_type), bare(now, y));
+                    (t.0, t.4, t.5) == (u.0, u.4, u.5)
+                };
+                let u = bare(now, y);
+                let donor = only_type.then(|| like.iter().filter(|l| (&l.0 .0, &l.0 .1, l.0 .4, &l.0 .5) == (&u.0, &u.1, u.4, &u.5) && l.1 != *id && words(l.2, y) == 0).min_by(|a, b| (a.2.off - y.off).abs().total_cmp(&(b.2.off - y.off).abs()))).flatten();
+                match donor {
+                    Some((_, from, z)) if words(x, y) == 0 => {
+                        let r = z.pts[0];
+                        let mark = if y.mark.is_empty() { String::new() } else { format!(" {}", y.mark) };
+                        let height = if near(z.off) == near(y.off) { String::new() } else { format!(", at the height of the one it was written from ({})", crate::units::fmt_len(z.off, now.units)) };
+                        other.push(put(*id, Place::Retyped(*from, [r.x, r.y, z.rot], [q.x, q.y, y.rot], -1), "", "", format!("{}{mark} given the type {}{height}", x.kind.label().to_lowercase(), y.ty)));
+                        retyped = true;
+                    }
+                    _ if only_type => lose("things given a type that no thing standing by itself in the file has, with the same words and level", 1),
+                    _ => lose(if note { "text notes with another size or direction" } else { "elements resized, set to another height or of another type" }, 1),
+                }
+            }
+            if !retyped && (spot(p) != spot(q) || (!note && near(x.rot) != near(y.rot))) {
                 if note {
                     let words: String = y.text.split_whitespace().take(6).collect::<Vec<_>>().join(" ");
                     other.push(put(*id, Place::NoteBy(q.x - p.x, q.y - p.y), "", "", format!("note \"{words}\" moved")));
@@ -644,14 +679,7 @@ pub fn find_changes_with(file: &Doc, now: &Doc, details: &[(i64, String)], free:
         m
     };
     // a thing placed here anew is written as a copy of one in the file that has the same type,
-    // size and level
-    let bare = |d: &Doc, e: &Element| {
-        let mut b = e.clone();
-        b.pts.clear();
-        b.rot = 0.0;
-        shape_of(d, &b)
-    };
-    let like: Vec<_> = was.iter().filter(|(_, a)| placed(a)).map(|(id, a)| (bare(file, &a[0]), *id, &a[0])).collect();
+    // size and level (`like`, above)
     let (was, is) = (loose(file), loose(now));
     let mut anew = 0;
     for y in now.elems.iter().filter(|e| number(now, e) == 0 && !e.linked && !e.pinned && e.pts.len() == 1 && e.kind != Kind::Text) {
@@ -758,6 +786,9 @@ pub fn save_copy(source: &std::path::Path, now: &Doc, to: &std::path::Path) -> R
             lines.push(format!("   and {more} more like these"));
         }
         lines.extend(lost.iter().map(|l| format!("   {l}")));
+    }
+    if changes.iter().zip(&done).any(|(c, d)| d.is_ok() && matches!(c.places.first(), Some(Place::Retyped(..)))) {
+        lines.push("Things given another type were written from a thing of that type in the file: they keep their middle, direction, mark, comments and tags, and take its height above the level and its other values.".to_string());
     }
     if changes.iter().zip(&done).any(|(c, d)| d.is_ok() && matches!(c.places.first(), Some(Place::Copied(..)))) {
         lines.push("New things carry the mark and other words of the thing they were copied from, and no tags.".to_string());
@@ -872,6 +903,10 @@ struct Plan {
     named: std::collections::HashSet<i64>,
     /// true when some of the file could not be looked through
     unread: bool,
+    /// for things given another type: the records of the thing of that type, by the change
+    /// and the record (1, 2 or 4 as in `seen`), and which of them were found
+    donors: HashMap<(usize, u8), Vec<u8>>,
+    donor_seen: HashMap<usize, u8>,
 }
 
 /// Numbers of elements to look for anywhere in the data.
@@ -913,6 +948,8 @@ fn structural(c: &Change) -> Option<([[f64; 3]; 2], i64, u8)> {
         Some(Place::Moved(f, t, on)) => Some(([*f, *t], *on, 0)),
         Some(Place::Copied(f, t, on)) => Some(([*f, *t], *on, 1)),
         Some(Place::Gone) => Some(([[0.0; 3]; 2], -1, 2)),
+        // (the thing itself only has to stand by itself: it keeps its place in this pass)
+        Some(Place::Retyped(_, _, t, on)) => Some(([*t, *t], *on, 3)),
         _ => None,
     }
 }
@@ -963,6 +1000,45 @@ fn look_ahead(layout: &Layout, header: u16, content: &[u8], changes: &[Change], 
                     plan.named.insert(w);
                 }
             });
+            for (i, c) in changes.iter().enumerate().filter(|(_, c)| end - start >= 2 && matches!(c.places.first(), Some(Place::Retyped(d, ..)) if *d == id)) {
+                // the records of the thing whose type this one takes, moved to its place
+                let Some(Place::Retyped(_, from, to, on)) = c.places.first() else { continue };
+                let class = u16le(data, 0).unwrap_or(0);
+                let bit = if head { 4 } else if rvt_place::is_drawn(layout, class) { 2 } else { 1 };
+                let seen = plan.donor_seen.entry(i).or_insert(0);
+                if *seen & bit != 0 {
+                    plan.refused.insert(i, "the thing of that type stands in the file more than once");
+                }
+                *seen |= bit;
+                plan.donors.insert((i, bit), data.to_vec());
+                if head {
+                    if own != 1 {
+                        plan.refused.insert(i, ODD_NUMBER);
+                    }
+                    plan.headers.insert(i, data.to_vec());
+                    continue;
+                }
+                let r = Record { id, class, data, header: false };
+                match rvt_place::thing_moved(layout, &r, *from, *to, *on) {
+                    Err(why) => drop(plan.refused.insert(i, why)),
+                    Ok(new) => {
+                        let wanted = match bit {
+                            2 if data.len() <= 2 => 0,
+                            2 => 2,
+                            _ => 1,
+                        };
+                        if own != wanted {
+                            plan.refused.insert(i, ODD_NUMBER);
+                        }
+                        if bit == 2 {
+                            let moved = Record { id, class, data: &new, header: false };
+                            if let (Some(was), Some(now)) = (rvt_place::drawn_box(layout, &r), rvt_place::drawn_box(layout, &moved)) {
+                                plan.boxes.insert(i, (was, now));
+                            }
+                        }
+                    }
+                }
+            }
             for (i, c) in changes.iter().enumerate().filter(|(_, c)| c.id == id && end - start >= 2) {
                 let Some((by, on, kind)) = structural(c) else { continue };
                 let class = u16le(data, 0).unwrap_or(0);
@@ -977,7 +1053,7 @@ fn look_ahead(layout: &Layout, header: u16, content: &[u8], changes: &[Change], 
                     if kind == 1 && own != 1 {
                         plan.refused.insert(i, ODD_NUMBER);
                     }
-                    if kind != 2 {
+                    if kind < 2 {
                         plan.headers.insert(i, data.to_vec());
                     }
                     continue;
@@ -985,6 +1061,7 @@ fn look_ahead(layout: &Layout, header: u16, content: &[u8], changes: &[Change], 
                 let r = Record { id, class, data, header: false };
                 match rvt_place::thing_moved(layout, &r, by[0], by[1], on) {
                     Err(why) => drop(plan.refused.insert(i, why)),
+                    Ok(_) if kind == 3 => {}
                     Ok(new) => {
                         let wanted = match bit {
                             2 if data.len() <= 2 => 0,
@@ -1030,7 +1107,11 @@ fn settle(plan: &mut Plan, changes: &[Change], streams: &[Stream], shared: Optio
             continue;
         }
         let no_box = matches!((plan.boxes.get(&i), plan.headers.get(&i)), (Some((was, now)), Some(h)) if rvt_place::header_box(h, was, now).is_none());
-        let why = if kind == 0 && seen & 3 != 3 {
+        let why = if kind == 3 && (seen != 7 || plan.donor_seen.get(&i) != Some(&7)) {
+            Some("it is kept in a way BIMCraft cannot give another type yet")
+        } else if kind == 3 {
+            no_box.then_some("the box around it is kept in a way BIMCraft does not know")
+        } else if kind == 0 && seen & 3 != 3 {
             Some("only a part of it could be moved")
         } else if kind != 0 && seen != 7 {
             Some("it is kept in a way BIMCraft cannot copy or take away yet")
@@ -1342,6 +1423,20 @@ fn change_partition(layout: &Layout, header: u16, content: &[u8], changes: &[Cha
                                     Err(why) => done[i] = Some(Err(why)),
                                 }
                             }
+                            Some(Place::Retyped(donor, from, to, on)) => {
+                                // the records of the thing of that type, under this one's number, at its place
+                                let made = plan.donors.get(&(i, bit)).ok_or("it is kept in a way BIMCraft cannot give another type yet").and_then(|d| copy_of(layout, (*donor, id), d, bit, [*from, *to], *on, plan.boxes.get(&i)));
+                                match made {
+                                    Ok(new) => {
+                                        data = new;
+                                        touched = true;
+                                        halves[i] |= bit;
+                                        done[i].get_or_insert(Ok(()));
+                                        here.push(i);
+                                    }
+                                    Err(why) => done[i] = Some(Err(why)),
+                                }
+                            }
                             Some(Place::Moved(..)) if head => {
                                 // the box around it, which its header keeps too
                                 if let Some(new) = plan.boxes.get(&i).and_then(|(was, now)| rvt_place::header_box(&data, was, now)) {
@@ -1640,7 +1735,7 @@ pub fn changed_copy(bytes: &[u8], changes: &[Change]) -> Result<(Vec<u8>, Vec<Re
             // (a thing taken away or copied stands in three records, its header being the third)
             let part = match changes[*i].places.first() {
                 Some(Place::Moved(..)) => halves[k] & 3 != 0 && (halves[k] & 3 != 3 || done[k].is_err()),
-                Some(Place::Gone | Place::Copied(..)) => halves[k] != 0 && (halves[k] != 7 || done[k].is_err()),
+                Some(Place::Gone | Place::Copied(..) | Place::Retyped(..)) => halves[k] != 0 && (halves[k] != 7 || done[k].is_err()),
                 _ => false,
             };
             if part {
@@ -1678,7 +1773,12 @@ fn changed_once(bytes: &[u8], changes: &[Change]) -> Result<Outcome, String> {
     let lists = changes.iter().any(|c| matches!(structural(c), Some((_, _, 1 | 2))));
     let shared = if lists { Shared::read(&streams) } else { None };
     if changes.iter().any(|c| structural(c).is_some()) {
-        let watch = Watch::new(changes.iter().filter(|c| matches!(structural(c), Some((_, _, 1 | 2)))).map(|c| c.id));
+        // (and the things whose records others of their type are written from)
+        let donors = changes.iter().filter_map(|c| match c.places.first() {
+            Some(Place::Retyped(d, ..)) => Some(*d),
+            _ => None,
+        });
+        let watch = Watch::new(changes.iter().filter(|c| matches!(structural(c), Some((_, _, 1 | 2)))).map(|c| c.id).chain(donors));
         for s in &parts {
             let read = from_pages(&s.data).and_then(|content| look_ahead(&layout, header, &content, changes, &watch, &mut plan));
             plan.unread |= read.is_none();
@@ -1853,6 +1953,12 @@ mod tests {
     use super::*;
     use crate::rvt::{read_streams, without_page_extras};
     const SAMPLES: &str = "C:/ProgramData/Autodesk/Revit 2027/Samples";
+    /// Where the sample projects are: Revit's own folder on Windows, else the copies kept
+    /// beside the project for testing.
+    fn samples() -> std::path::PathBuf {
+        let own = std::path::Path::new(SAMPLES);
+        if own.is_dir() { own.to_path_buf() } else { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("handoff/samples") }
+    }
 
     /// For study: where given words stand in a file (`BIMCRAFT_STUDY_WORDS=file|word|word`).
     #[test]
@@ -2038,6 +2144,80 @@ mod tests {
         }
         for s in &seen {
             println!("{s:?}");
+        }
+    }
+
+    /// For study: the placed families that stand by themselves, with their type's name and the
+    /// fields that might say which type they are (BIMCRAFT_STUDY_TYPES = a file).
+    #[test]
+    fn study_types() {
+        let Ok(what) = std::env::var("BIMCRAFT_STUDY_TYPES") else { return };
+        let st = read_streams(std::path::Path::new(&what)).unwrap();
+        let blocks = stream_blocks(&st.iter().find(|s| s.name == "Formats/Latest").unwrap().data, 1 << 30);
+        let (classes, _) = read_classes(&blocks[0].data);
+        let layout = Layout::new(&classes);
+        let header = layout.number("ElementHeader");
+        let fam = layout.number("FamilyInstance");
+        let name = |c: u16| layout.by_index(c).map(|c| c.name.clone()).unwrap_or_default();
+        let mut by_type: BTreeMap<String, Vec<i64>> = BTreeMap::new();
+        for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
+            for_each_record(&stream_blocks(&s.data, 1 << 30), header, layout.limit, |r| {
+                if r.header || r.class != fam {
+                    return;
+                }
+                let (objs, whole, _) = layout.graph_with_places(r);
+                let e = &objs[0];
+                if !whole || e.int("m_hostId") != Some(-1) || e.int("m_superInstanceId") != Some(-1) || e.int("m_ownerDBViewId") != Some(-1) || objs.iter().any(|o| name(o.class) == "ElementGroupMembership") {
+                    return;
+                }
+                let ty = format!("{}", e.int("m_masterSymbolId").unwrap_or(-1));
+                let fields: Vec<String> = e.vals.iter().filter(|(k, _)| k.to_lowercase().contains("sym") || k.to_lowercase().contains("type") || k.to_lowercase().contains("fam")).map(|(k, v)| format!("{k}={v:?}")).collect();
+                if by_type.values().map(|v| v.len()).sum::<usize>() < 3 {
+                    println!("{} {ty}: {}", r.id, fields.join(" ").chars().take(600).collect::<String>());
+                    for o in objs.iter().skip(1) {
+                        println!("    {} {}", name(o.class), o.vals.iter().map(|(k, v)| format!("{k}={v:?}")).collect::<Vec<_>>().join(" ").chars().take(300).collect::<String>());
+                    }
+                }
+                by_type.entry(ty).or_default().push(r.id);
+            });
+        }
+        for (t, ids) in &by_type {
+            println!("TYPE {t}: {} {:?}", ids.len(), &ids[..ids.len().min(6)]);
+        }
+    }
+
+    /// For study: placed things that can move in a copy, by family, with their types
+    /// (BIMCRAFT_STUDY_SWAP = a sample's file name).
+    #[test]
+    fn study_swap() {
+        let Ok(file) = std::env::var("BIMCRAFT_STUDY_SWAP") else { return };
+        let source = samples().join(&file);
+        let (f, extras) = crate::orig::read_all(&source).unwrap();
+        let (mut d, _) = crate::orig::to_doc_with(&f, "Project", &extras);
+        d.from_file = FromFile { file: file.clone().into(), size: 0, name: "Project".into() };
+        let same = d.clone();
+        let mut fams: BTreeMap<(String, String), BTreeMap<String, Vec<i64>>> = BTreeMap::new();
+        for e in d.elems.iter_mut().filter(|e| e.pts.len() == 1 && e.file_id != 0 && !e.linked && !matches!(e.kind, Kind::Text | Kind::Door | Kind::Window | Kind::Room)) {
+            e.pts[0].x += 1.0;
+            fams.entry((format!("{:?}", e.kind), e.family.clone())).or_default().entry(e.ty.clone()).or_default().push(e.file_id);
+        }
+        let (changes, _) = find_changes(&same, &d, &extras.sheets.project);
+        let to = std::env::temp_dir().join(format!("bimcraft-swap-{}.rvt", std::process::id()));
+        let lines = save_copy(&source, &d, &to).unwrap();
+        let _ = std::fs::remove_file(&to);
+        let moved: std::collections::HashSet<String> = lines.iter().filter(|l| l.contains(" moved (")).map(|l| l.trim().to_string()).collect();
+        println!("{} changes, {} moved", changes.len(), moved.len());
+        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+        for l in moved.iter() {
+            *kinds.entry(l.split(" moved (").nth(1).unwrap_or("").to_string()).or_default() += 1;
+        }
+        println!("{kinds:#?}");
+        for l in lines.iter().filter(|l| l.starts_with("   ") && !l.contains(" moved (")).take(30) {
+            println!("  {l}");
+        }
+        for ((kind, fam), types) in fams.iter().filter(|(_, t)| t.len() > 1) {
+            let t: Vec<String> = types.iter().map(|(t, ids)| format!("{t} x{} {:?}", ids.len(), &ids[..ids.len().min(3)])).collect();
+            println!("{kind} {fam}: {}", t.join(" | "));
         }
     }
 
@@ -2529,7 +2709,7 @@ mod tests {
     #[test]
     fn changed_words_come_back() {
         for (file, kinds) in [("Snowdon Towers Sample Structural.rvt", 5), ("Snowdon Towers Sample HVAC.rvt", 5)] {
-            let source = std::path::Path::new(SAMPLES).join(file);
+            let source = samples().join(file);
             if !source.is_file() {
                 continue;
             }
@@ -2663,7 +2843,7 @@ mod tests {
     #[test]
     fn changed_notes_drawings_and_places_come_back() {
         for (file, things) in [("Snowdon Towers Sample Structural.rvt", false), ("Snowdon Towers Sample Architectural.rvt", true)] {
-            let source = std::path::Path::new(SAMPLES).join(file);
+            let source = samples().join(file);
             if !source.is_file() {
                 continue;
             }
@@ -2772,7 +2952,7 @@ mod tests {
     }
 
     fn taken_away_and_added(file: &str) -> (usize, usize) {
-        let source = std::path::Path::new(SAMPLES).join(file);
+        let source = samples().join(file);
         if !source.is_file() {
             return (1, 1);
         }
@@ -2879,7 +3059,7 @@ mod tests {
     #[test]
     fn room_words_come_back() {
         let file = "Snowdon Towers Sample Architectural.rvt";
-        let source = std::path::Path::new(SAMPLES).join(file);
+        let source = samples().join(file);
         if !source.is_file() {
             return;
         }
@@ -2921,12 +3101,52 @@ mod tests {
         assert!(!lines.iter().any(|l| l.starts_with("Not in the copy")), "{lines:#?}");
     }
 
+    /// A placed thing given another type of its family comes back with that type, at its place,
+    /// under its own number.
+    #[test]
+    fn type_change_comes_back() {
+        let file = "jpn1.rvt";
+        let source = samples().join(file);
+        if !source.is_file() {
+            return;
+        }
+        let (f, extras) = crate::orig::read_all(&source).unwrap();
+        let (mut d, _) = crate::orig::to_doc_with(&f, "Project", &extras);
+        d.from_file = FromFile { file: file.into(), size: 0, name: "Project".into() };
+        let same = d.clone();
+        let (thing, other) = (53621385, 53615342);
+        let z = d.elems.iter().find(|e| e.file_id == other).unwrap().clone();
+        let e = d.elems.iter_mut().find(|e| e.file_id == thing).unwrap();
+        let (at, was) = (e.pts[0], e.ty.clone());
+        assert_ne!(e.ty, z.ty);
+        let id = e.id;
+        d.set_type(id, &z.ty);
+        let to = std::env::temp_dir().join(format!("bimcraft-test-{}-type-{}", std::process::id(), file));
+        let lines = save_copy(&source, &d, &to).unwrap();
+        println!("{}", lines.join("\n"));
+        let keep = std::env::var("BIMCRAFT_KEEP_COPY").ok();
+        let (f, extras) = crate::orig::read_all(&to).unwrap();
+        if let Some(k) = &keep {
+            std::fs::copy(&to, k).unwrap();
+        }
+        std::fs::remove_file(&to).unwrap();
+        let (again, _) = crate::orig::to_doc_with(&f, "Project", &extras);
+        let e = again.elems.iter().find(|e| e.file_id == thing).unwrap();
+        assert_eq!((e.ty.as_str(), e.pts[0].dist(at) < 1e-6), (z.ty.as_str(), true), "{was}");
+        // (its size and height above the level are those of the thing it was written from)
+        // (the one nearest its own height, 710 against the others' 675)
+        let used = same.elems.iter().find(|e| e.file_id == 55798360).unwrap();
+        assert!((e.w - used.w).abs() < 1e-6 && (e.h - used.h).abs() < 1e-6 && (e.off - used.off).abs() < 1e-6, "{} {} {}", e.w, e.h, e.off);
+        assert_eq!(again.elems.iter().filter(|e| e.file_id == thing).count(), same.elems.iter().filter(|e| e.file_id == thing).count());
+        assert!(lines.iter().any(|l| l.contains("given the type")) && !lines.iter().any(|l| l.starts_with("Not in the copy")), "{lines:#?}");
+    }
+
     /// Every partition's first run of elements is found down to its mark.
     #[test]
     fn runs_are_found() {
         let mut n = 0;
         for f in ["rac_basic_sample_family.rfa", "rst_basic_sample_family.rfa", "Snowdon Towers Sample HVAC.rvt", "Snowdon Towers Sample Structural.rvt"] {
-            let Ok(st) = read_streams(&std::path::Path::new(SAMPLES).join(f)) else { continue };
+            let Ok(st) = read_streams(&samples().join(f)) else { continue };
             for s in st.iter().filter(|s| s.name.starts_with("Partitions/")) {
                 let c = from_pages(&s.data).unwrap();
                 if first_run(&c).is_none() {
@@ -2951,7 +3171,7 @@ mod tests {
     #[test]
     fn unchanged_files_write_back_the_same() {
         let mut files: Vec<std::path::PathBuf> = vec![];
-        for dir in [SAMPLES, "C:/ProgramData/Autodesk/RVT 2027/Templates/English"] {
+        for dir in [samples().to_string_lossy().into_owned().as_str(), "C:/ProgramData/Autodesk/RVT 2027/Templates/English"] {
             files.extend(std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| ["rvt", "rte", "rfa", "rft"].iter().any(|x| e == *x))));
         }
         let (mut same, mut odd) = (0, vec![]);
