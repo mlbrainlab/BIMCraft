@@ -212,13 +212,11 @@ jobs:
 
           New in this version:
 
-          - Doors and windows loaded from family files show the family's own 3D shape, fitted to each of their sizes: frame and trim keep their width while the leaf or glass grows or shrinks, and the trim sits on the faces of the wall they stand in, however thick. Flipping one mirrors it.
-          - In plans they show the family's own lines: frame, swing and window lines, fitted the same way, with a door's swing kept round. Each line shows at the detail levels (coarse, medium, fine) the family gives it, and the faces of the wall below a window run across its opening.
-          - Window sizes written in feet and inches (2' - 2") are read in metric projects too, so each window type gets its own size.
-          - Door and window types from an opened project keep their shape for new doors and windows placed with them.
-          - `setup.sh` (was `install.sh`) installs or updates BIMCraft on macOS and Linux with one line in the Terminal; see the README.
-          - Each release has `SHA256SUMS.txt`, the fingerprint of each file, to check a download against.
-          - The README shows BIMCraft on Windows, macOS and Linux.
+          - Doors and windows of an opened project show, in plans, the lines the project keeps for each of their types: a door's swing and leaf, a window's frame and sashes. A door's frame and trim are cut from its 3D shape. Types that keep no lines, like the sample sliding doors, keep BIMCraft's own symbol.
+          - Each plan has its own cut height (Cut Plane in its properties). Door frames, trim and sills are cut at that height, measured from where the door or window stands.
+          - Plans of an opened project take their whole view range: cut, top, bottom and view depth. Top, Bottom and View Depth can be changed in a plan's properties.
+          - Ceiling plans look up from their cut: walls run on over doors and windows, walls lower than the cut are left out, and the ceilings and lights above show.
+          - The lower panel of the 2-panel interior door no longer shows as a hole in 3D.
 
           The README lists what is still missing.
           EOF
