@@ -489,12 +489,15 @@ pub struct Snap {
     pub view: Id,
     pub sel: Vec<Id>,
     pub scripts: bool,
+    /// the project's own scripts that run after each change may run (not while they wait for
+    /// the person to let them, in a project from elsewhere)
+    pub listen: bool,
 }
 impl Snap {
     pub fn of(doc: Doc) -> Snap {
         let level = doc.levels.first().map(|l| l.id).unwrap_or(0);
         let view = doc.views.iter().find(|v| v.kind == ViewKind::Plan).or(doc.views.first()).map(|v| v.id).unwrap_or(0);
-        Snap { doc, level, view, sel: vec![], scripts: true }
+        Snap { doc, level, view, sel: vec![], scripts: true, listen: true }
     }
 }
 
@@ -1401,7 +1404,7 @@ fn answer(h: &mut dyn Host, name: &str, args: &Value, kept: &mut bool) -> Result
         let base = s.doc.clone();
         let mut out = act(&mut s, name, args)?;
         settle(&mut s.doc);
-        let heard = if s.scripts { s.doc.on_change(&base.elems) } else { vec![] };
+        let heard = if s.scripts && s.listen { s.doc.on_change(&base.elems) } else { vec![] };
         let d = Diff::of(&base, &s.doc);
         let w = fresh(&base, &s.doc);
         out.value["changes"] = d.json();
@@ -1462,7 +1465,10 @@ pub struct Alone {
 }
 impl Host for Alone {
     fn snap(&mut self) -> Result<Snap, String> {
-        Ok(Snap::of(self.doc.clone()))
+        // (the project's own scripts react to changes only when the same ones ran on this
+        // computer before, as in the window)
+        let known = crate::app::App::scripts_mark(&self.doc).is_none_or(|m| crate::panels::Opts::load().known.contains(&m));
+        Ok(Snap { listen: known, ..Snap::of(self.doc.clone()) })
     }
     fn desk(&self) -> Arc<Mutex<Desk>> {
         self.desk.clone()

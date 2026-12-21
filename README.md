@@ -99,6 +99,9 @@ Put the choice after `sh -s --`, as in `... | sh -s -- --check`. With a copy of 
   team there, and drawings and the 3D model are published there. See below.
 - **Scripts:** a small language, JavaScript, TypeScript or Python, boxes joined by wires, and studies that try many
   inputs. A script can also run by itself whenever something is added, changed or deleted.
+  Scripts work only on the project: they cannot read or write files, start programs or use
+  the network. The scripts of a project that did not come from this computer do not run by
+  themselves until you let them (Manage, Macro Security).
 - **AI assistants:** an assistant can look at the open project, measure it, make pictures of
   it and change it, also with the program's own buttons. You choose how far it may go and when
   you are asked; every change can be undone and is written down. There are two ways: the
@@ -137,6 +140,9 @@ Good to know with cloud drives:
   ("conflicted copy", or the name with a computer's name or a number added). BIMCraft finds
   such copies and tells you; Restore Backup has the earlier states.
 - Sharing the folder with other people is done in the drive's own program or website.
+- A project that names a shared project or watched files this computer has not worked with,
+  or a copy of a shared project that was not made here with Share or Join, may have come
+  from someone else: BIMCraft asks before it looks at those places or synchronizes.
 
 Tried with folders on this computer standing in for a cloud drive; not yet tried with two real
 computers and a real drive between them.

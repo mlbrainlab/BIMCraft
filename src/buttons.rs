@@ -518,6 +518,8 @@ pub fn press(s: &mut Snap, a: &Value) -> Result<Answer, String> {
     // (the name of a picture keeps windows of the system, saved options and other programs away)
     let mut app = App::with(s.doc.clone(), Some("none.png".into()));
     app.kit.opts.scripts_ok = s.scripts;
+    // (the copy knows no scripts the person let run: it follows the window)
+    app.kit.assist.held = !s.listen;
     // outlines are given corner by corner
     app.rect_mode = false;
     let view = match a["view"].as_str() {

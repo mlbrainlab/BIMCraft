@@ -797,16 +797,34 @@ impl App {
             }
         }
     }
-    /// For a shared project this computer has not worked with: the place it names, and a
-    /// button to let it be used. True once it may be.
+    /// What marks this copy of a shared project as made on this computer (by Share or Join).
+    fn copy_mark(&self) -> String {
+        format!("copy {} {}", self.doc.kit.slot, self.doc.kit.central)
+    }
+    /// The shared project is known here, and so is this copy of it.
+    pub fn own_copy(&self) -> bool {
+        self.known_place(&self.doc.kit.central) && self.known_place(&self.copy_mark())
+    }
+    /// Remembers the shared project and this copy of it as the person's own.
+    pub fn learn_copy(&mut self) {
+        self.learn_place(&self.doc.kit.central.clone());
+        self.learn_place(&self.copy_mark());
+    }
+    /// For a shared project this computer has not worked with, or a copy of one not made here:
+    /// what it is, and a button to let it be used. True once it may be.
     pub fn ask_place(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.doc.kit.central.clone();
-        if p.is_empty() || self.known_place(&p) {
+        if p.is_empty() || self.own_copy() {
             return true;
         }
-        ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), format!("This project says it belongs to a shared project at {p}, which this computer has not worked with. It may have come from someone else. BIMCraft does not look there until you say so."));
-        if ui.button("I Work in This Shared Project").clicked() {
-            self.learn_place(&p);
+        let red = crate::ui::pick(0xB43C28, 0xF58A78);
+        if !self.known_place(&p) {
+            ui.colored_label(red, format!("This project says it belongs to a shared project at {p}, which this computer has not worked with. It may have come from someone else. BIMCraft does not look there until you say so."));
+        } else {
+            ui.colored_label(red, "This copy of the shared project was not made on this computer (with Share or Join). It may have come from someone else: synchronizing would bring what it holds into the shared project.");
+        }
+        if ui.button("This Is My Copy of This Shared Project").clicked() {
+            self.learn_copy();
             return true;
         }
         false
@@ -818,8 +836,8 @@ impl App {
         self.ws_mark = None;
         let user = self.kit.opts.user.clone();
         let before = self.doc.kit.rev;
-        if !self.known_place(&self.doc.kit.central) {
-            self.status = "This project names a shared project this computer has not worked with: confirm it under Collaborate first.".into();
+        if !self.own_copy() {
+            self.status = "This copy of a shared project was not made on this computer: confirm it under Collaborate first.".into();
             return;
         }
         match self.doc.sync_with(&user, note, write) {
@@ -919,8 +937,8 @@ impl App {
     pub(crate) fn join_team(&mut self, p: &Path) {
         match Doc::join(p, &self.kit.opts.user.clone()) {
             Ok(d) => {
-                self.learn_place(&d.kit.central.clone());
                 self.load_doc(d, None);
+                self.learn_copy();
                 self.dirty = true;
                 self.status = "You work in a copy of your own. Save it on this computer, and use Synchronize to share changes.".into();
             }
@@ -969,7 +987,7 @@ impl App {
                     let l = self.doc.mend();
                     self.mended(l);
                 }
-                if !self.doc.kit.central.is_empty() && self.known_place(&self.doc.kit.central) && ui.button("Repair the Central Project").clicked() {
+                if !self.doc.kit.central.is_empty() && self.own_copy() && ui.button("Repair the Central Project").clicked() {
                     match repair_central(Path::new(&self.doc.kit.central), &self.kit.opts.user) {
                         Ok(l) => self.mended(l),
                         Err(e) => self.status = e,
@@ -1017,7 +1035,7 @@ impl App {
                     self.push_undo();
                     self.status = match self.doc.share(&p, &user) {
                         Ok(_) => {
-                            self.learn_place(&self.doc.kit.central.clone());
+                            self.learn_copy();
                             "Shared. This is now your copy: save it on this computer, and use Synchronize to share changes.".into()
                         }
                         Err(e) => {
@@ -1339,6 +1357,21 @@ pub fn keep_copy(p: &Path, d: &Doc) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_copy_not_made_here_is_not_synchronized() {
+        let mut d = Doc::sample();
+        (d.kit.central, d.kit.slot) = ("/far/central.bimcraft".into(), 3);
+        let mut app = crate::app::App::with(Doc::sample(), Some("none.png".into()));
+        app.load_doc(d, None);
+        assert!(!app.own_copy());
+        // a shared project worked in here, but this copy came from elsewhere
+        app.learn_place("/far/central.bimcraft");
+        assert!(!app.own_copy());
+        app.team_sync("", true);
+        assert!(app.status.contains("not made on this computer"), "{}", app.status);
+        app.learn_copy();
+        assert!(app.own_copy());
+    }
     #[test]
     fn nothing_put_in_the_page_makes_a_mark() {
         let mut d = Doc::sample();

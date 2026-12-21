@@ -667,7 +667,7 @@ impl App {
             let r = std::fs::create_dir_all(&dir).map_err(|e| format!("The folder cannot be written to: {e}")).and_then(|_| self.doc.share(&p, &user));
             match r {
                 Ok(_) => {
-                    self.learn_place(&self.doc.kit.central.clone());
+                    self.learn_copy();
                     self.status = format!("Shared as {}. This is now your copy: save it on this computer, and use Synchronize to share changes.", p.display());
                     if self.path.as_deref() == Some(p.as_path()) {
                         self.path = None;

@@ -154,7 +154,7 @@ impl App {
                 if self.doc.level(v.level).is_some() && v.kind.is_plan() {
                     s.level = v.level;
                 }
-                (s.view, s.sel, s.scripts) = (v.id, self.sel.clone(), self.kit.opts.scripts_ok);
+                (s.view, s.sel, s.scripts, s.listen) = (v.id, self.sel.clone(), self.kit.opts.scripts_ok, !self.kit.assist.held);
                 let _ = to.send(s);
             }
             Want::Keep(c) if c.ask => self.kit.assist.asks.push_back(*c),
@@ -449,5 +449,42 @@ mod tests {
         app.assist_tick(&ctx);
         app.assist_tick(&ctx);
         assert!(app.doc.get(id).is_none());
+    }
+
+    #[test]
+    fn scripts_of_a_project_from_elsewhere_wait() {
+        let mut d = Doc::sample();
+        d.kit.scripts.push(("Mark new walls".into(), "when added Walls\neach\n  set Comments = \"new\"\nend".into()));
+        // (as for pictures: nothing of the person's own settings is written)
+        let mut app = App::with(Doc::sample(), Some("none.png".into()));
+        assert!(!app.kit.assist.held);
+        // (opened as a project is)
+        app.load_doc(d, None);
+        let ctx = egui::Context::default();
+        assert!(app.kit.assist.held);
+        let wall = |at: f64| json!({"elements": [{"category": "Walls", "points": [[at, 0], [at, 3000]]}]});
+        let comments = |app: &App| app.doc.elems.iter().filter(|e| e.kind == Kind::Wall && e.comments == "new").count();
+        // made in the window
+        let l = app.doc.levels[0].id;
+        app.assist_tick(&ctx);
+        app.push_undo();
+        let mut w = app.doc.make(Kind::Wall, l, None);
+        w.pts = vec![crate::geom::p2(100.0, 0.0), crate::geom::p2(100.0, 10.0)];
+        app.doc.elems.push(w);
+        app.last_edit = 0.0;
+        app.assist_tick(&ctx);
+        app.assist_tick(&ctx);
+        assert_eq!(comments(&app), 0);
+        assert!(app.status.contains("wait"), "{}", app.status);
+        // made by an assistant
+        app.let_in(&ctx, false);
+        (app.kit.assist.desk.lock().unwrap().allow, app.kit.assist.desk.lock().unwrap().ask) = (Allow::All, Ask::Never);
+        during(&mut app, &ctx, "create_elements", wall(20000.0), None).unwrap();
+        assert_eq!(comments(&app), 0);
+        // once the person lets them, they run (and would on this computer from now on)
+        app.free_scripts();
+        assert!(!app.kit.assist.held && app.known_place(&App::scripts_mark(&app.doc).unwrap()));
+        during(&mut app, &ctx, "create_elements", wall(30000.0), None).unwrap();
+        assert_eq!(comments(&app), 1);
     }
 }
