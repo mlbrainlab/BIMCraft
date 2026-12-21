@@ -1557,3 +1557,33 @@ fn ceiling_plans_look_up_from_their_cut() {
     lower.cut = Some(door.h * 0.5);
     assert!(has(&d, &lower, door.id));
 }
+
+#[test]
+fn close_project_shows_the_home_screen() {
+    use crate::app::{App, Dlg, CLOSE};
+    use crate::model::Doc;
+    let ctx = egui::Context::default();
+    let mut app = App::with(Doc::sample(), Some("none.png".into()));
+    // with changes, it asks first; Cancel keeps the project
+    app.dirty = true;
+    app.cmd("close_project", &ctx);
+    assert!(app.dlg == Dlg::Discard(CLOSE) && !app.home);
+    // "Don't Save": the home screen, with an empty project behind it
+    app.run_file_action(CLOSE);
+    assert!(app.home && !app.dirty && app.dlg == Dlg::None);
+    // only what starts or opens a project works there
+    let walls = app.doc.elems.len();
+    app.cmd("wall", &ctx);
+    app.cmd("save", &ctx);
+    assert!(app.home && app.doc.elems.len() == walls && app.tool == crate::app::Tool::Select);
+    app.cmd("open_sample", &ctx);
+    assert!(!app.home && !app.doc.elems.is_empty());
+    // the home screen draws, with and without projects in its list
+    app.run_file_action(CLOSE);
+    app.kit.opts.recent = vec!["/no/such/folder/Gone.bimcraft".into()];
+    for _ in 0..2 {
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| app.home_screen(ui));
+        app.kit.opts.recent.clear();
+    }
+    assert!(app.home);
+}

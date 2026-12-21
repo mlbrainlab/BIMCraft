@@ -87,6 +87,8 @@ pub enum Xf {
 }
 
 pub struct App {
+    /// the home screen shows instead of a project (after Close Project)
+    pub home: bool,
     pub doc: Doc,
     pub undo: Vec<Doc>,
     pub redo: Vec<Doc>,
@@ -246,6 +248,10 @@ pub fn detail_for_scale(u: UnitSys, scale: f64) -> u8 {
 
 /// What to do once the changes are seen to: close the window.
 pub const LEAVE: u8 = 9;
+/// How many projects the home screen lists.
+pub const RECENT_MOST: usize = 16;
+/// (a file action: close the project and show the home screen)
+pub const CLOSE: u8 = 8;
 
 fn clean_file_name(s: &str) -> String {
     s.chars().map(|c| if "\\/:*?\"<>|".contains(c) { '_' } else { c }).collect()
@@ -270,6 +276,7 @@ impl App {
     /// The program's state around a project, before any window is drawn.
     pub fn with(doc: Doc, shot: Option<PathBuf>) -> App {
         let mut app = App {
+            home: false,
             doc,
             undo: vec![],
             redo: vec![],
@@ -927,6 +934,10 @@ impl App {
 
     // ---------- commands ----------
     pub fn cmd(&mut self, id: &str, ctx: &egui::Context) {
+        // (with no project open, only what starts or opens one, or is about the program)
+        if self.home && !crate::home::allowed(id) {
+            return;
+        }
         use Kind::*;
         let place: Option<(Kind, Option<&str>)> = match id {
             "wall" => Some((Wall, None)),
@@ -1029,6 +1040,7 @@ impl App {
             "new_imperial" => self.ask_discard(1),
             "open" => self.ask_discard(2),
             "open_sample" => self.ask_discard(3),
+            "close_project" => self.ask_discard(CLOSE),
             "save" => self.save(false),
             "save_as" => self.save(true),
             "save_original" => self.save_original(),
@@ -1414,6 +1426,12 @@ impl App {
             1 => self.load_doc(Doc::new(UnitSys::Imperial), None),
             2 => self.open_file(),
             LEAVE => self.kit.leave = true,
+            CLOSE => {
+                self.load_doc(Doc::new(UnitSys::Metric), None);
+                self.home = true;
+                self.dlg = Dlg::None;
+                self.status = "Ready".into();
+            }
             _ => self.load_doc(Doc::sample(), None),
         }
     }
@@ -1426,7 +1444,23 @@ impl App {
             self.dlg = Dlg::Discard(LEAVE);
         }
     }
+    /// Puts a project at the top of the recently used ones on the home screen.
+    pub fn remember(&mut self, p: &std::path::Path) {
+        if self.shot.is_some() {
+            return;
+        }
+        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf()).display().to_string();
+        let r = &mut self.kit.opts.recent;
+        r.retain(|x| *x != p);
+        r.insert(0, p);
+        r.truncate(RECENT_MOST);
+        self.kit.opts.save();
+    }
     pub fn load_doc(&mut self, doc: Doc, path: Option<PathBuf>) {
+        self.home = false;
+        if let Some(p) = &path {
+            self.remember(p);
+        }
         self.doc = doc;
         // (nothing of another project is "made here": it keeps the worksets it has)
         self.ws_mark = None;
@@ -1514,6 +1548,7 @@ impl App {
                         None => lines.push("The file keeps no solid shape of its own (a family made only of lines, hollows or other families' rules): its types are drawn with BIMCraft's own symbol for that kind.".into()),
                     }
                     self.status = format!("Added {} types from {}", n, file_name);
+                    self.home = false;
                 }
                 (_, true) => lines.push("This family file does not list its types, so nothing was added.".into()),
                 _ => {
@@ -1522,6 +1557,7 @@ impl App {
                     doc.from_file = FromFile { file: file_name.clone(), size: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0), name };
                     lines.extend(extras.notes.iter().cloned());
                     self.load_doc(doc, None);
+                    self.remember(&path);
                     self.orig_path = Some(path.clone());
                     self.dirty = true;
                     lines.extend(more);
@@ -1632,6 +1668,7 @@ impl App {
             Ok(s) => match std::fs::write(&path, s) {
                 Ok(_) => {
                     self.status = format!("Saved {}", path.display());
+                    self.remember(&path);
                     self.path = Some(path);
                     self.dirty = false;
                     // (scripts saved here are the person's own: they run when it is opened again)
@@ -1977,13 +2014,17 @@ impl eframe::App for App {
         self.shots(ctx);
         self.keys(ctx);
         self.sys_run(ctx);
-        self.top_bars(root);
-        self.status_bar(root);
-        self.left_dock(root);
-        self.chat_dock(root);
-        self.view_tabs(root);
-        self.view_bar(root);
-        self.canvas(root);
+        if self.home {
+            self.home_screen(root);
+        } else {
+            self.top_bars(root);
+            self.status_bar(root);
+            self.left_dock(root);
+            self.chat_dock(root);
+            self.view_tabs(root);
+            self.view_bar(root);
+            self.canvas(root);
+        }
         self.dialogs(ctx);
         if self.kit.leave {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -1998,7 +2039,7 @@ impl eframe::App for App {
         self.sys_end();
         let v = self.av();
         // (a Mac names the program in its menu bar, and the project in the window's title)
-        let title = format!("{}{}{} - {}: {}", if cfg!(target_os = "macos") { "" } else { "BIMCraft - " }, self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
+        let title = if self.home { "BIMCraft - Home".to_string() } else { format!("{}{}{} - {}: {}", if cfg!(target_os = "macos") { "" } else { "BIMCraft - " }, self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name) };
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;

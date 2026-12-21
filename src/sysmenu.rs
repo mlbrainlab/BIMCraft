@@ -167,6 +167,7 @@ pub fn bar() -> Vec<Top> {
             c("New in Feet and Inches", "new_imperial"),
             k("Open...", "open", "Cmd+O"),
             c("Open the Sample House", "open_sample"),
+            c("Close Project", "close_project"),
             Line,
             O(Own::CloseWindow),
             k("Save", "save", "Cmd+S"),

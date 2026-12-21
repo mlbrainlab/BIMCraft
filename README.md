@@ -63,6 +63,8 @@ Put the choice after `sh -s --`, as in `... | sh -s -- --check`. With a copy of 
 
 ## What it does
 
+- **Home screen:** File > Close Project shows large buttons for a new project, opening one
+  or the sample house, and the projects opened or saved last.
 - **Architecture:** walls (also leaning ones), curtain walls, doors, windows, columns, floors,
   ceilings, roofs over any outline with hips, valleys, gable ends and a slope of its own for
   each side, straight, turning, curved and spiral stairs, ramps, railings with rules for

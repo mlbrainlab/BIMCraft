@@ -187,10 +187,12 @@ pub struct Opts {
     /// project scripts it has run: a project from someone else that names other places is
     /// not let reach them, and its scripts do not run by themselves, until the person says so
     pub known: Vec<String>,
+    /// projects opened or saved last, the newest first
+    pub recent: Vec<String>,
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { user: "User".into(), theme: Default::default(), paper: Default::default(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true, assist: false, assist_may: crate::agent::Allow::All, assist_ask: crate::agent::Ask::Always, places: vec![], place: String::new(), chat: Default::default(), known: vec![] }
+        Opts { user: "User".into(), theme: Default::default(), paper: Default::default(), dark: false, wheel_speed: 1.0, backup_minutes: 0.0, tools: vec![], scripts_ok: true, assist: false, assist_may: crate::agent::Allow::All, assist_ask: crate::agent::Ask::Always, places: vec![], place: String::new(), chat: Default::default(), known: vec![], recent: vec![] }
     }
 }
 /// The folder the program keeps its own files in.

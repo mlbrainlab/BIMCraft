@@ -155,7 +155,8 @@ impl App {
             ui.add(egui::Image::new(&t).fit_to_exact_size(egui::vec2(20.0, 20.0)));
             ui.add_space(5.0);
         }
-        for (id, label, tip) in crate::ui::QAT {
+        // (on the home screen only what starts or opens a project)
+        for (id, label, tip) in crate::ui::QAT.iter().filter(|q| !self.home || crate::home::allowed(q.0)) {
             if id.is_empty() {
                 ui.separator();
                 continue;
@@ -178,7 +179,7 @@ impl App {
         let left = ui.min_rect().right() + 14.0;
         let right = bar.right() - if MAC { 0.0 } else { 3.0 * WIDE } - 14.0;
         let v = self.av();
-        let title = format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name);
+        let title = if self.home { "BIMCraft - Home".to_string() } else { format!("{}{} - {}: {}", self.doc.info.name, if self.dirty { "*" } else { "" }, v.kind.one(), v.name) };
         let ink = pick(0x282828, 0xD9D9D9);
         let mut job = egui::text::LayoutJob::simple_singleline(title, egui::FontId::proportional(13.0), ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width((right - left).max(0.0));

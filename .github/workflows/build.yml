@@ -212,6 +212,7 @@ jobs:
 
           New in this version:
 
+          - File > Close Project shows the home screen: large buttons for a new project, opening one or the sample house, and the projects opened or saved last (click one to open it; its small cross takes it off the list).
           - BIMCraft is free software under the GNU General Public License, version 3 or later (see LICENSE and About).
           - Names in Japanese, Chinese, Korean, Arabic, Hebrew, Thai and Hindi show as written, using the computer's own fonts. The magnifying glass, small arrows, ticks and crosses that showed as boxes are back.
           - Saving into a Revit copy: a placed thing given another type of its family is written, when a thing of that type stands by itself on the same level. It keeps its place, direction, height, mark, comments and tags.

@@ -1867,6 +1867,7 @@ impl App {
                         mi(ui, &mut run, "New (feet and inches)", "new_imperial");
                         mi(ui, &mut run, "Open...", "open");
                         mi(ui, &mut run, "Open the sample house", "open_sample");
+                        mi(ui, &mut run, "Close Project", "close_project");
                         ui.separator();
                         mi(ui, &mut run, "Save", "save");
                         mi(ui, &mut run, "Save As...", "save_as");
