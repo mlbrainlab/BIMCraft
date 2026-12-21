@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/BIMCraft | Out-Null
-          Copy-Item target/release/bimcraft.exe, README.md dist/BIMCraft
+          Copy-Item target/release/bimcraft.exe, README.md, LICENSE dist/BIMCraft
           Compress-Archive -Path dist/BIMCraft -DestinationPath BIMCraft-Windows.zip
       - uses: actions/upload-artifact@v7
         with:
@@ -155,7 +155,7 @@ jobs:
       - name: Pack it
         run: |
           mkdir -p dist/BIMCraft
-          cp target/release/bimcraft assets/bimcraft.png README.md dist/BIMCraft/
+          cp target/release/bimcraft assets/bimcraft.png README.md LICENSE dist/BIMCraft/
           tar -czf BIMCraft-Linux-x86_64.tar.gz -C dist BIMCraft
       - uses: actions/upload-artifact@v7
         with:
@@ -212,11 +212,12 @@ jobs:
 
           New in this version:
 
-          - Doors and windows of an opened project show, in plans, the lines the project keeps for each of their types: a door's swing and leaf, a window's frame and sashes. A door's frame and trim are cut from its 3D shape. Types that keep no lines, like the sample sliding doors, keep BIMCraft's own symbol.
-          - Each plan has its own cut height (Cut Plane in its properties). Door frames, trim and sills are cut at that height, measured from where the door or window stands.
-          - Plans of an opened project take their whole view range: cut, top, bottom and view depth. Top, Bottom and View Depth can be changed in a plan's properties.
-          - Ceiling plans look up from their cut: walls run on over doors and windows, walls lower than the cut are left out, and the ceilings and lights above show.
-          - The lower panel of the 2-panel interior door no longer shows as a hole in 3D.
+          - BIMCraft is free software under the GNU General Public License, version 3 or later (see LICENSE and About).
+          - Names in Japanese, Chinese, Korean, Arabic, Hebrew, Thai and Hindi show as written, using the computer's own fonts. The magnifying glass, small arrows, ticks and crosses that showed as boxes are back.
+          - Saving into a Revit copy: a placed thing given another type of its family is written, when a thing of that type stands by itself on the same level. It keeps its place, direction, height, mark, comments and tags.
+          - SketchUp models bring the pictures of their materials, laid on each face where SketchUp put them.
+          - DGN version 8 files: solids, surfaces and meshes come in as faces, and dimensions are drawn with their lines, arrows and sizes (radius and diameter too).
+          - Safer with projects from others: a received project's own scripts wait until you let them run; BIMCraft asks before it looks at a shared project or watched files a received project names, or synchronizes a copy not made on this computer; Transmit a Model sends only files of each link's own kind; scripts cannot start more scripts.
 
           The README lists what is still missing.
           EOF
