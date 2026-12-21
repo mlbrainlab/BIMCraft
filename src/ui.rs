@@ -168,11 +168,84 @@ fn fonts() -> egui::FontDefinitions {
     f.font_data.insert("Instrument Sans SemiBold".into(), font(INSTRUMENT, at(600.0)));
     f.font_data.insert("Inter".into(), font(include_bytes!("../assets/fonts/Inter-Regular.ttf"), egui::FontTweak { scale: 1.08, ..Default::default() }));
     f.font_data.insert("Inter SemiBold".into(), font(include_bytes!("../assets/fonts/Inter-SemiBold.ttf"), egui::FontTweak { scale: 1.08, ..Default::default() }));
-    let usual = f.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut usual = f.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    // then the computer's own letters for writing the built-in ones lack (Japanese, Chinese,
+    // Korean, Arabic, Hebrew, Thai...), so names in projects from anywhere read as written
+    for (name, data) in system_fonts() {
+        f.font_data.insert(name.clone(), std::sync::Arc::new(egui::FontData { tweak: egui::FontTweak { scale: 1.08, ..Default::default() }, ..egui::FontData::from_owned(data) }));
+        usual.push(name);
+    }
     for (family, first, then) in [(egui::FontFamily::Proportional, "Instrument Sans", "Inter"), (heavy(), "Instrument Sans SemiBold", "Inter SemiBold")] {
         f.families.insert(family, [first.to_string(), then.to_string()].into_iter().chain(usual.clone()).collect());
     }
+    if let Some(mono) = f.families.get_mut(&egui::FontFamily::Monospace) {
+        mono.extend(usual.iter().filter(|n| n.starts_with("system ")).cloned());
+    }
     f
+}
+
+/// The computer's own fonts for other writing: for each need, the first of these files that is
+/// there (a font that is not found is left out, and its letters stay boxes).
+fn system_fonts() -> Vec<(String, Vec<u8>)> {
+    #[cfg(target_os = "windows")]
+    let wanted: &[&[&str]] = &[
+        &[r"C:\Windows\Fonts\YuGothM.ttc", r"C:\Windows\Fonts\meiryo.ttc", r"C:\Windows\Fonts\msgothic.ttc"],
+        &[r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\simsun.ttc"],
+        &[r"C:\Windows\Fonts\malgun.ttf", r"C:\Windows\Fonts\gulim.ttc"],
+        &[r"C:\Windows\Fonts\segoeui.ttf"],
+        &[r"C:\Windows\Fonts\LeelawUI.ttf", r"C:\Windows\Fonts\tahoma.ttf"],
+        &[r"C:\Windows\Fonts\Nirmala.ttc", r"C:\Windows\Fonts\Nirmala.ttf"],
+    ];
+    #[cfg(target_os = "macos")]
+    let wanted: &[&[&str]] = &[
+        &["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", "/System/Library/Fonts/Hiragino Sans GB.ttc"],
+        &["/System/Library/Fonts/AppleSDGothicNeo.ttc"],
+        &["/System/Library/Fonts/Supplemental/Arial Unicode.ttf", "/Library/Fonts/Arial Unicode.ttf"],
+    ];
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let wanted: &[&[&str]] = &[
+        &[
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
+            "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            "/usr/share/fonts/droid/DroidSansFallbackFull.ttf",
+            "fc:ja",
+        ],
+        &["fc:ko"],
+        &["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf"],
+        &["fc:ar"],
+        &["fc:he"],
+        &["fc:th"],
+        &["fc:hi"],
+    ];
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for paths in wanted {
+        for p in *paths {
+            let path = match p.strip_prefix("fc:") {
+                // (Linux: the font the desktop itself would use for that language)
+                Some(lang) => match std::process::Command::new("fc-match").args(["-f", "%{file}", &format!(":lang={lang}")]).output() {
+                    Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+                    _ => continue,
+                },
+                None => p.to_string(),
+            };
+            let lower = path.to_lowercase();
+            if !(lower.ends_with(".ttf") || lower.ends_with(".otf") || lower.ends_with(".ttc")) {
+                continue;
+            }
+            if !seen.insert(path.clone()) {
+                break;
+            }
+            if let Ok(data) = std::fs::read(&path) {
+                out.push((format!("system {path}"), data));
+                break;
+            }
+        }
+    }
+    out
 }
 
 pub fn apply_theme(ctx: &egui::Context) {

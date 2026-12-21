@@ -216,8 +216,8 @@ opened from. The opened file is never changed.
   or a thing placed anew that has the same type, size and level as one that stands by
   itself in the file. The copy carries the mark and other words of the one it was made from.
 - Such things given another type of their family, when a thing of that type stands by itself
-  on the same level in the file: the thing keeps its own number, middle, direction, mark,
-  comments and tags, and is written from that one, taking its height above the level.
+  on the same level in the file: the thing keeps its own number, middle, direction, height
+  above the level, mark, comments and tags, and is written from that one.
 
 Everything else that was moved, resized, added or deleted is not written; BIMCraft lists it
 after saving. That includes walls, floors, roofs and everything attached to them, things
@@ -231,7 +231,8 @@ The copies read back correctly in BIMCraft. Copies of one sample project with a 
 one taken away, two added and a level renamed were opened in Revit 2027: it opened them
 without a notice about the file, and its own check on loading found nothing missing. A copy
 of another sample with a thing given another type opened the same way, and Revit's own IFC
-export of it gives that thing the new type and the new type's shape, at its old place. What
+export of it gives that thing the new type and the new type's shape, at its old place and
+height. What
 Revit shows of the changed things in each view was not compared, so look the copy over
 there before you rely on it.
 

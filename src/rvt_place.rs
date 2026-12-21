@@ -437,6 +437,43 @@ pub fn thing_moved(layout: &Layout, r: &Record, from: [f64; 3], to: [f64; 3], on
     if objs[k].part_nums("m_Trf", "m_or", 3) == Some(&new_zero[..]) { Ok(data) } else { Err(UNKNOWN) }
 }
 
+/// A placed thing's record (or the one that says how it is drawn) with the thing raised by
+/// `by` (lowered when less than nought): its height above its level, the place of the family's
+/// own zero point and the box around it. For records `thing_moved` takes.
+pub fn thing_raised(layout: &Layout, r: &Record, by: f64) -> Changed {
+    let kind = name(layout, r.class);
+    if kind == "SerializedDummy" || by == 0.0 {
+        return Ok(r.data.to_vec());
+    }
+    let drawn = kind == "GElement";
+    if (!drawn && kind != "FamilyInstance") || !by.is_finite() {
+        return Err(UNKNOWN);
+    }
+    let (objs, places) = whole(layout, r)?;
+    let e = &objs[0];
+    let mut data = r.data.to_vec();
+    let mut infos = objs.iter().enumerate().filter(|(_, o)| name(layout, o.class) == "InstanceInfo");
+    let (Some((k, info)), None) = (infos.next(), infos.next()) else { return Err(UNKNOWN) };
+    let zero = info.part_nums("m_Trf", "m_or", 3).ok_or(UNKNOWN)?;
+    let new_zero = [zero[0], zero[1], zero[2] + by];
+    put(&mut data, places.field(k, &["m_Trf", "m_or"]), zero, &new_zero)?;
+    if drawn {
+        for f in ["m_bBox", "m_tightbBox"] {
+            let b = e.nums(f, 6).ok_or(UNKNOWN)?;
+            put(&mut data, places.field(0, &[f]), b, &[b[0], b[1], b[2] + by, b[3], b[4], b[5] + by])?;
+        }
+    } else {
+        // (the height above its level stands with its place: the family's zero point less the level's height)
+        let o = e.nums("m_instOrigin", 3).ok_or(UNKNOWN)?;
+        if e.flag("m_useOffsetPos") {
+            return Err("its height is kept in a way BIMCraft cannot change yet");
+        }
+        put(&mut data, places.field(0, &["m_instOrigin"]), o, &[o[0], o[1], o[2] + by])?;
+    }
+    let objs = again(layout, r, &data, &objs)?;
+    if objs[k].part_nums("m_Trf", "m_or", 3) == Some(&new_zero[..]) { Ok(data) } else { Err(UNKNOWN) }
+}
+
 /// The box around a thing, as the record that says how it is drawn keeps it.
 pub fn drawn_box(layout: &Layout, r: &Record) -> Option<[f64; 6]> {
     if name(layout, r.class) != "GElement" {
