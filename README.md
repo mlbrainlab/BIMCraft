@@ -295,7 +295,11 @@ Known gaps when opening Revit files:
   shows what lies between its view depth and its top; what lies below its bottom is drawn
   as the rest is, not in the lighter style the original uses for it. A plan made in BIMCraft
   shows everything of its level and what else reaches up to 7'-6" above it, until its range
-  is set. A cut above or below a whole door or window cuts its
+  is set. A ceiling plan is cut at its own height (7'-6" unless set) and looks up to the
+  level above, or to its view depth from an opened project: it shows its level's ceilings and
+  what reaches up past its cut, so walls lower than the cut are left out and walls run on
+  over doors and windows the cut passes above. In any plan, a door or window opens its wall
+  only where the cut goes through it. A cut above or below a whole door or window cuts its
   shape halfway up instead, a stand-in for how the original shows it from above. Lines a
   project's door and window types keep for every view are drawn when they lie below 4'-0",
   whatever the plan's cut, and a view template's view range is not followed.

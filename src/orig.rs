@@ -784,7 +784,7 @@ pub fn to_doc_with(f: &RvtFile, name: &str, x: &Extras) -> (Doc, Vec<String>) {
                 };
                 let cut = plane(0, true).filter(|c| c.abs() < crate::model::UNLIMITED);
                 let range = match (plane(1, true), plane(2, false), plane(3, false)) {
-                    (Some(t), Some(b), Some(dp)) if kind == ViewKind::Plan => Some([t, b, dp]),
+                    (Some(t), Some(b), Some(dp)) => Some([t, b, dp]),
                     _ => None,
                 };
                 fresh.push(View { id, kind, name: v.name.clone(), level: level.id, scale, detail, cut, range, ..Default::default() });

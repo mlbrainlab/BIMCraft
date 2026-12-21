@@ -823,21 +823,28 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     let pm = c.pm;
     // a plan shows what belongs to its level, and what stands on another level but reaches
     // into the slice between this level and the top of its view range (split levels, tall walls)
+    // where the plan is cut
+    let base = doc.elev(v.level);
+    let cut = base + v.cut.unwrap_or(if ceiling { crate::model::CEILING_CUT } else { crate::model::PLAN_CUT });
     // (a plan of an opened project shows what its view range takes in, from its view depth
-    // up to its top, its own level's things too)
-    let range = v.range.filter(|_| v.kind == ViewKind::Plan);
-    let (lo, hi) = match range {
-        Some([top, bottom, depth]) => (doc.elev(v.level) + depth.min(bottom) + 0.05, doc.elev(v.level) + top),
-        None => (doc.elev(v.level) + 0.05, doc.elev(v.level) + crate::model::PLAN_TOP),
+    // up to its top, its own level's things too; a ceiling plan looks up from its cut to its
+    // view depth, the level above unless it says)
+    let range = v.range;
+    let (lo, hi) = match (ceiling, range) {
+        (false, Some([top, bottom, depth])) => (base + depth.min(bottom) + 0.05, base + top),
+        (false, None) => (base + 0.05, base + crate::model::PLAN_TOP),
+        (true, Some([top, _, depth])) => (cut, base + top.max(depth)),
+        (true, None) => (cut, doc.level_above(v.level).map_or(base + crate::model::UNLIMITED, |l| l.elev)),
     };
     let in_slice = |e: &Element| -> bool {
         if e.level == v.level {
-            if range.is_none() || e.kind.is_anno() || e.pts.is_empty() {
+            if (range.is_none() && !ceiling) || e.kind.is_anno() || e.pts.is_empty() || (ceiling && e.kind == Kind::Ceiling) {
                 return true;
             }
-            // (its own level's floors end at the level: touching the range is in it)
+            // (its own level's floors end at the level: touching the range is in it; a
+            // ceiling plan shows what reaches up past its cut)
             let (z0, z1) = doc.z_range(e);
-            return z0 < hi && z1 > lo - 0.1;
+            return z0 < hi && z1 > lo - if ceiling { 0.0 } else { 0.1 };
         }
         if e.kind.is_anno() || e.pts.is_empty() {
             return false;
@@ -859,7 +866,6 @@ fn plan(c: &mut Ctx, hide: &Hide) {
     }
     let es: Vec<&Element> = doc.elems.iter().filter(|e| !e.kind.is_anno() && !e.faint() && on_level(e) && visible(v, hide, e) && !doc.in_parts(e)).collect();
     // a leaning wall shows where the plan's cut meets it
-    let cut = doc.elev(v.level) + v.cut.unwrap_or(crate::model::PLAN_CUT);
     let tipped: Vec<Element> = es
         .iter()
         .filter(|e| matches!(e.kind, Wall | CurtainWall) && e.shape.is_none())
@@ -979,8 +985,13 @@ fn plan(c: &mut Ctx, hide: &Hide) {
             c.line(e.id, q - d.perp() * mm(90.0), q + d.perp() * mm(90.0), 4);
         }
     }
-    // doors and windows cut the wall
+    // doors and windows cut the wall where the plan's cut goes through their opening (a
+    // ceiling plan, cut above the doors, shows the wall running on over them)
     for e in es.iter().filter(|e| matches!(e.kind, Door | Window)) {
+        let (z0, z1) = doc.z_range(e);
+        if !(z0 < cut && z1 > cut) {
+            continue;
+        }
         let Some((cp, d, n, hw)) = doc.hosted_frame(e) else { continue };
         let cp = cp + doc.lean_at(e, cut);
         let half = e.w * 0.5;

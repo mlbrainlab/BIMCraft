@@ -1532,3 +1532,28 @@ fn study_plan_cuts() {
         println!("PLAN {:?} {:40} level {:.2} cut {:?} range {:?} marks {}", v.kind, v.name, d.elev(v.level), v.cut, v.range, lines);
     }
 }
+
+#[test]
+fn ceiling_plans_look_up_from_their_cut() {
+    // a ceiling plan is cut above the doors: the wall runs on over them, and a wall lower than
+    // its cut is not shown; the floor plan of the same level opens the wall at each door
+    let mut d = Doc::sample();
+    let door = d.elems.iter().find(|e| e.kind == Kind::Door).unwrap().clone();
+    let level = door.level;
+    let plan = d.views.iter().find(|v| v.kind == ViewKind::Plan && v.level == level).unwrap().clone();
+    let ceiling = d.views.iter().find(|v| v.kind == ViewKind::Ceiling && v.level == level).unwrap().clone();
+    let has = |d: &Doc, v: &View, id: Id| view_prims(d, v, &Hide::default()).iter().any(|p| p.id == id);
+    assert!(has(&d, &plan, door.id), "the floor plan shows the door");
+    assert!(!has(&d, &ceiling, door.id), "the ceiling plan does not");
+    let mut low = d.make(Kind::Wall, level, None);
+    low.pts = vec![p2(-40.0, -40.0), p2(-30.0, -40.0)];
+    low.h = 3.0;
+    low.top = None;
+    let id = low.id;
+    d.elems.push(low);
+    assert!(has(&d, &plan, id) && !has(&d, &ceiling, id), "a low wall shows only in the floor plan");
+    // a ceiling plan cut lower than the door's head shows it again
+    let mut lower = ceiling.clone();
+    lower.cut = Some(door.h * 0.5);
+    assert!(has(&d, &lower, door.id));
+}

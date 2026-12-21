@@ -1114,6 +1114,9 @@ pub const PLAN_CUT: f64 = 4.0;
 /// The top of a plan's view range above its level when it does not say (feet): 7'-6"
 /// (estimated: the usual default).
 pub const PLAN_TOP: f64 = 7.5;
+/// How high above its level a ceiling plan is cut when it does not say (feet): 7'-6", as
+/// the sample projects' ceiling plans mostly are.
+pub const CEILING_CUT: f64 = 7.5;
 /// A plane of a view range with no limit stands this far (feet) from its level.
 pub const UNLIMITED: f64 = 1.0e4;
 
