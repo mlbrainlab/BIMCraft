@@ -1422,3 +1422,40 @@ fn project_doors_and_windows_show_their_kept_plan_lines() {
     }
     assert!(doors >= 20 && windows >= 20 && sliding >= 2, "{doors} {windows} {sliding}");
 }
+
+#[test]
+fn study_family_faces() {
+    // study: the faces of a family's shape inside a box (BIMCRAFT_STUDY_BOX = x0,x1,z0,z1)
+    let Ok(f) = std::env::var("BIMCRAFT_STUDY_FACES") else { return };
+    let b: Vec<f32> = std::env::var("BIMCRAFT_STUDY_BOX").unwrap_or("-9,9,-9,99".into()).split(',').map(|v| v.parse().unwrap()).collect();
+    let s = crate::rvt_family::family_shape(std::path::Path::new(&f)).unwrap().shape.unwrap();
+    println!("FACES {} box {:.2?} {:.2?}", s.faces.len(), s.lo, s.hi);
+    for (i, f) in s.faces.iter().enumerate() {
+        let lo = f.pts.iter().fold([f32::MAX; 3], |m, p| [m[0].min(p[0]), m[1].min(p[1]), m[2].min(p[2])]);
+        let hi = f.pts.iter().fold([f32::MIN; 3], |m, p| [m[0].max(p[0]), m[1].max(p[1]), m[2].max(p[2])]);
+        if lo[0] >= b[0] && hi[0] <= b[1] && lo[2] >= b[2] && hi[2] <= b[3] {
+            println!("F {i} glass {} mat {} lo {:.2?} hi {:.2?} pts {}", f.glass, f.mat, lo, hi, f.pts.len());
+        }
+    }
+}
+
+#[test]
+fn door_panels_side_by_side_on_one_face_both_show() {
+    // the 2-panel door keeps the fronts of both its panels as one face of two outlines, one
+    // above the other: each is an area of its own, not the lower a hole in the upper
+    let f = std::path::Path::new("handoff/samples/doors-windows/Door-Interior-Single-2_Panel-Wood.rfa");
+    if !f.exists() {
+        return;
+    }
+    let s = crate::rvt_family::family_shape(f).unwrap().shape.unwrap();
+    let panel = |z0: f32, z1: f32| {
+        s.faces.iter().any(|f| {
+            let y = f.pts[0][1];
+            let flat = f.pts.iter().all(|p| (p[1] - y).abs() < 1e-3) && (0.09..0.15).contains(&y);
+            let zs = f.pts.iter().map(|p| p[2]);
+            flat && f.pts.len() == 4 && (zs.clone().fold(f32::MAX, f32::min) - z0).abs() < 0.02 && (zs.fold(f32::MIN, f32::max) - z1).abs() < 0.02
+        })
+    };
+    assert!(panel(0.76, 2.69), "the lower panel's front");
+    assert!(panel(3.31, 6.61), "the upper panel's front");
+}

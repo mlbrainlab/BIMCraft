@@ -58,6 +58,8 @@ pub struct ShapeStats {
     /// faces whose outlines could be followed edge to edge, and of those the ones whose
     /// outside outline runs anticlockwise exactly when the surface's switch is on
     pub walked_faces: usize,
+    /// flat faces made of areas side by side, not one inside another, each kept as a face
+    pub split_faces: usize,
     pub turn_agrees: usize,
 }
 
@@ -478,6 +480,18 @@ fn walk(objs: &[Obj], numbered: &HashMap<u32, usize>, number_of: &HashMap<usize,
 
 /// Makes one outline of an outer outline (anticlockwise) and the holes in it (clockwise),
 /// by a cut from the outer outline to each hole.
+/// Whether a point lies inside an outline.
+fn inside_uv(p: Uv, l: &[Uv]) -> bool {
+    let mut inside = false;
+    for i in 0..l.len() {
+        let (a, b) = (l[i], l[(i + 1) % l.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 fn with_holes(mut outer: Vec<Uv>, holes: Vec<Vec<Uv>>) -> Vec<Uv> {
     for h in holes {
         let mut best = (f64::MAX, 0, 0);
@@ -913,21 +927,44 @@ impl Shapes {
                     if loops.is_empty() {
                         push(&outer, None, out);
                     } else {
-                        let mut lines: Vec<[Uv; 2]> = vec![];
-                        let mut holes = vec![];
+                        // the other outlines, largest first, are holes in the area they lie in;
+                        // one lying in none is an area of its own beside it (a door's two
+                        // panels can be one face)
+                        let mut areas: Vec<(Vec<Uv>, Vec<Vec<Uv>>)> = vec![(outer, vec![])];
                         for mut h in loops {
-                            if area_uv(&h) > 0.0 {
-                                h.reverse();
+                            let mid = [(h[0][0] + h[1][0]) / 2.0, (h[0][1] + h[1][1]) / 2.0];
+                            match areas.iter_mut().find(|(o, _)| inside_uv(mid, o)) {
+                                Some((_, holes)) => {
+                                    if area_uv(&h) > 0.0 {
+                                        h.reverse();
+                                    }
+                                    holes.push(h);
+                                }
+                                None => {
+                                    if area_uv(&h) < 0.0 {
+                                        h.reverse();
+                                    }
+                                    areas.push((h, vec![]));
+                                }
                             }
-                            holes.push(h);
                         }
-                        for l in std::iter::once(&outer).chain(holes.iter()) {
-                            for i in 0..l.len() {
-                                lines.push([l[i], l[(i + 1) % l.len()]]);
+                        if areas.len() > 1 {
+                            self.stats.split_faces += 1;
+                        }
+                        for (outer, holes) in areas {
+                            if holes.is_empty() {
+                                push(&outer, None, out);
+                                continue;
                             }
+                            let mut lines: Vec<[Uv; 2]> = vec![];
+                            for l in std::iter::once(&outer).chain(holes.iter()) {
+                                for i in 0..l.len() {
+                                    lines.push([l[i], l[(i + 1) % l.len()]]);
+                                }
+                            }
+                            let all = with_holes(outer, holes);
+                            push(&all, Some(lines), out);
                         }
-                        let all = with_holes(outer, holes);
-                        push(&all, Some(lines), out);
                     }
                 }
                 // a curved face is cut into cells along u and v, each drawn flat
