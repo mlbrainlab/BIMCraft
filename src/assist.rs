@@ -41,6 +41,10 @@ pub struct AssistState {
     pub last: Option<Doc>,
     /// the things of the project when scripts last looked
     pub seen: Option<Vec<Element>>,
+    /// the project's own scripts that run after each change wait: it came from elsewhere and
+    /// the person has not let them run yet (and whether the person was told)
+    pub held: bool,
+    pub held_told: bool,
     pub trouble: String,
     /// let in for this one time, whatever the kept choice is
     pub now: bool,
@@ -317,10 +321,45 @@ impl App {
             });
         });
     }
+    /// What tells the project's scripts that run after each change apart from others: the
+    /// person lets them run once, and they run whenever a project holds the same ones.
+    pub fn scripts_mark(doc: &Doc) -> Option<String> {
+        let mut waiting: Vec<&(String, String)> = doc.kit.scripts.iter().filter(|s| !crate::run::waits_for(&s.1).is_empty()).collect();
+        if waiting.is_empty() {
+            return None;
+        }
+        waiting.sort();
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        waiting.hash(&mut h);
+        Some(format!("scripts {:016x}", h.finish()))
+    }
+    /// After a project is opened: its scripts that run after each change wait until the person
+    /// lets them, unless the same ones ran on this computer before.
+    pub fn hold_scripts(&mut self) {
+        self.kit.assist.seen = None;
+        self.kit.assist.held_told = false;
+        self.kit.assist.held = Self::scripts_mark(&self.doc).is_some_and(|m| !self.known_place(&m));
+    }
+    /// The person lets the project's scripts run, now and whenever these come again.
+    pub fn free_scripts(&mut self) {
+        self.kit.assist.held = false;
+        if let Some(m) = Self::scripts_mark(&self.doc) {
+            self.learn_place(&m);
+        }
+    }
     /// Runs the project's scripts that wait for a change, once it is finished.
     fn scripts_listen(&mut self, ctx: &egui::Context) {
         if !self.kit.opts.scripts_ok || !self.doc.kit.scripts.iter().any(|s| !crate::run::waits_for(&s.1).is_empty()) {
             self.kit.assist.seen = None;
+            return;
+        }
+        if self.kit.assist.held {
+            self.kit.assist.seen = None;
+            if !self.kit.assist.held_told && self.last_edit.is_finite() {
+                self.kit.assist.held_told = true;
+                self.status = "This project has scripts of its own that run after each change. They wait, because they have not run on this computer before: Manage > Macro Security lets them run.".into();
+            }
             return;
         }
         let Some(before) = &self.kit.assist.seen else {

@@ -104,7 +104,11 @@ impl Desk {
             }
             use std::io::Write;
             let _ = p.parent().map(std::fs::create_dir_all);
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            let mut o = std::fs::OpenOptions::new();
+            o.create(true).append(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+            if let Ok(mut f) = o.open(p) {
                 let _ = writeln!(f, "{}", serde_json::to_string(&e).unwrap_or_default());
             }
         }
@@ -189,11 +193,22 @@ impl Diff {
         if a.kit.schemas != b.kit.schemas {
             d.other.push(KINDS_OF_DATA.into());
         }
+        // (what reaches past the project, or acts later on its own, is named: the person sees it)
+        for (name, same) in [
+            (SCRIPTS, a.kit.scripts == b.kit.scripts),
+            (LINKS, a.kit.links == b.kit.links),
+            (SHARING, (&a.kit.central, &a.kit.watched) == (&b.kit.central, &b.kit.watched)),
+        ] {
+            if !same {
+                d.other.push(name.into());
+            }
+        }
         let rest = |d: &Doc| {
             // (the shapes of families follow from the types in use)
             let mut k = d.kit.clone();
             k.schemas = Default::default();
             k.family_shapes = Default::default();
+            (k.scripts, k.links, k.central, k.watched) = Default::default();
             (d.info.clone(), d.units, d.snaps.clone(), d.phases.clone(), d.phase_filters.clone(), d.sel_sets.clone(), d.templates.clone(), d.pictures.len(), d.paints.clone(), k)
         };
         if rest(a) != rest(b) {
@@ -216,7 +231,7 @@ impl Diff {
         use Kind::*;
         let holds = |k: Kind| matches!(k, Wall | CurtainWall | Column | StructColumn | Beam | Brace | Floor | Roof | Foundation | WallFooting | Stair);
         let shapes = self.changed.iter().filter(|c| c.3.iter().any(|f| !WORDS.contains(&f.0.as_str()) && !f.0.starts_with("Value ") && !f.0.starts_with("Data ")));
-        !self.removed.is_empty() || shapes.into_iter().any(|c| holds(c.1)) || self.other.iter().any(|o| o.starts_with("Removed") || o.starts_with("Changed level") || o == "Types") || self.count() > MANY
+        !self.removed.is_empty() || shapes.into_iter().any(|c| holds(c.1)) || self.other.iter().any(|o| o.starts_with("Removed") || o.starts_with("Changed level") || o == "Types" || [SCRIPTS, LINKS, SHARING].contains(&o.as_str())) || self.count() > MANY
     }
     /// In a few words, for the person.
     pub fn say(&self) -> String {
@@ -263,6 +278,9 @@ impl Diff {
     }
 }
 const KINDS_OF_DATA: &str = "Kinds of stored data";
+const SCRIPTS: &str = "Scripts that run by themselves after each change";
+const LINKS: &str = "Links to other files";
+const SHARING: &str = "The shared project or watched files it works with";
 /// What differs between two states of one thing.
 fn fields(a: &Doc, o: &Element, b: &Doc, e: &Element) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = vec![];

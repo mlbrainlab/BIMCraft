@@ -300,12 +300,16 @@ fn lock(central: &Path) -> Result<Lock, String> {
 }
 /// Writes beside the file first, so a stop half way never leaves half a file.
 fn put(path: &Path, text: &str) -> Result<(), String> {
-    let t = path.with_extension("part");
-    std::fs::write(&t, text).and_then(|_| std::fs::rename(&t, path)).map_err(|e| format!("Could not write {}: {}", path.display(), e))
+    crate::files_out::write_beside(path, text.as_ref()).and_then(|t| std::fs::rename(&t, path)).map_err(|e| format!("Could not write {}: {}", path.display(), e))
 }
 pub fn team_of(central: &Path) -> Result<Team, String> {
     let s = std::fs::read_to_string(folder(central).join("team.json")).map_err(|e| format!("The team's folder beside the central project cannot be read: {}", e))?;
-    serde_json::from_str(&s).map_err(|e| e.to_string())
+    let t: Team = serde_json::from_str(&s).map_err(|e| e.to_string())?;
+    // (a list damaged or written by hand could ask for endless work or numbers past the end)
+    if t.rev > 1_000_000 || t.slots > 1_000_000 {
+        return Err("The team's list beside the central project holds numbers far too large: it is damaged. Repair the Central Project can mend it.".into());
+    }
+    Ok(t)
 }
 fn put_team(central: &Path, t: &Team) -> Result<(), String> {
     put(&folder(central).join("team.json"), &serde_json::to_string(t).map_err(|e| e.to_string())?)
@@ -381,7 +385,7 @@ impl Doc {
         t.saw(user, d.kit.slot, t.rev);
         put_team(&central, &t)?;
         // old states nobody works from any more
-        for old in 1..t.rev.saturating_sub(KEPT) {
+        for old in t.rev.saturating_sub(KEPT + 100).max(1)..t.rev.saturating_sub(KEPT) {
             if !t.people.iter().any(|p| p.rev == old) {
                 let _ = std::fs::remove_file(version(&central, old));
             }
@@ -623,8 +627,9 @@ pub fn viewer_page(doc: &Doc, title: &str) -> String {
         }
         faces.push(']');
     }
-    let names = serde_json::to_string(&names).unwrap_or("[]".into()).replace("</", "<\\/");
-    PAGE.replace("@TITLE@", &esc(title)).replace("@NAMES@", &names).replace("@FACES@", &faces)
+    // (an @ in what is put in could make a mark of its own: they are written another way)
+    let names = serde_json::to_string(&names).unwrap_or("[]".into()).replace("</", "<\\/").replace('@', "\\u0040");
+    PAGE.replace("@FACES@", &faces).replace("@NAMES@", &names).replace("@TITLE@", &esc(title).replace('@', "&#64;"))
 }
 const PAGE: &str = r##"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -777,6 +782,35 @@ impl App {
         }
         n
     }
+    /// True when this computer has worked with that shared project or watched file: only then
+    /// is it read or written (a project from someone else may name any place, even another
+    /// computer's, which Windows would then reach out to with the person's sign-in).
+    pub fn known_place(&self, p: &str) -> bool {
+        self.kit.opts.known.iter().any(|k| k == p)
+    }
+    /// Remembers that the person works with that place.
+    pub fn learn_place(&mut self, p: &str) {
+        if !p.is_empty() && !self.known_place(p) {
+            self.kit.opts.known.push(p.to_string());
+            if self.shot.is_none() {
+                self.kit.opts.save();
+            }
+        }
+    }
+    /// For a shared project this computer has not worked with: the place it names, and a
+    /// button to let it be used. True once it may be.
+    pub fn ask_place(&mut self, ui: &mut egui::Ui) -> bool {
+        let p = self.doc.kit.central.clone();
+        if p.is_empty() || self.known_place(&p) {
+            return true;
+        }
+        ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), format!("This project says it belongs to a shared project at {p}, which this computer has not worked with. It may have come from someone else. BIMCraft does not look there until you say so."));
+        if ui.button("I Work in This Shared Project").clicked() {
+            self.learn_place(&p);
+            return true;
+        }
+        false
+    }
     /// Synchronizes and says what happened. Earlier steps can no longer be undone afterwards:
     /// they would take other people's work back too.
     pub fn team_sync(&mut self, note: &str, write: bool) {
@@ -784,6 +818,10 @@ impl App {
         self.ws_mark = None;
         let user = self.kit.opts.user.clone();
         let before = self.doc.kit.rev;
+        if !self.known_place(&self.doc.kit.central) {
+            self.status = "This project names a shared project this computer has not worked with: confirm it under Collaborate first.".into();
+            return;
+        }
         match self.doc.sync_with(&user, note, write) {
             Ok(r) => {
                 self.last_edit = f64::INFINITY;
@@ -826,6 +864,9 @@ impl App {
     fn team(&self) -> Result<(PathBuf, Team), String> {
         if self.doc.kit.central.is_empty() {
             return Err("This project is not shared yet. Use Collaborate first.".into());
+        }
+        if !self.known_place(&self.doc.kit.central) {
+            return Err("This computer has not worked with this shared project yet.".into());
         }
         let p = PathBuf::from(&self.doc.kit.central);
         team_of(&p).map(|t| (p, t))
@@ -878,6 +919,7 @@ impl App {
     pub(crate) fn join_team(&mut self, p: &Path) {
         match Doc::join(p, &self.kit.opts.user.clone()) {
             Ok(d) => {
+                self.learn_place(&d.kit.central.clone());
                 self.load_doc(d, None);
                 self.dirty = true;
                 self.status = "You work in a copy of your own. Save it on this computer, and use Synchronize to share changes.".into();
@@ -895,6 +937,9 @@ impl App {
                     return true;
                 }
                 ui.label(format!("Central project: {}", self.doc.kit.central));
+                if !self.ask_place(ui) {
+                    return true;
+                }
                 ui.horizontal(|ui| {
                     ui.label("Comment:");
                     ui.text_edit_singleline(&mut self.kit.team.note);
@@ -924,7 +969,7 @@ impl App {
                     let l = self.doc.mend();
                     self.mended(l);
                 }
-                if !self.doc.kit.central.is_empty() && ui.button("Repair the Central Project").clicked() {
+                if !self.doc.kit.central.is_empty() && self.known_place(&self.doc.kit.central) && ui.button("Repair the Central Project").clicked() {
                     match repair_central(Path::new(&self.doc.kit.central), &self.kit.opts.user) {
                         Ok(l) => self.mended(l),
                         Err(e) => self.status = e,
@@ -971,7 +1016,10 @@ impl App {
                     let user = self.kit.opts.user.clone();
                     self.push_undo();
                     self.status = match self.doc.share(&p, &user) {
-                        Ok(_) => "Shared. This is now your copy: save it on this computer, and use Synchronize to share changes.".into(),
+                        Ok(_) => {
+                            self.learn_place(&self.doc.kit.central.clone());
+                            "Shared. This is now your copy: save it on this computer, and use Synchronize to share changes.".into()
+                        }
                         Err(e) => {
                             self.undo.pop();
                             (self.doc.kit.central, self.doc.kit.rev) = (String::new(), 0);
@@ -985,8 +1033,11 @@ impl App {
                 }
             }
         } else {
-            let t = self.team();
             ui.label(format!("Central project: {}", self.doc.kit.central));
+            if !self.ask_place(ui) {
+                return;
+            }
+            let t = self.team();
             match t {
                 Ok((_, t)) => ui.label(format!("{} person(s); this copy is {} revision(s) behind.", t.people.len(), t.rev - self.doc.kit.rev.min(t.rev))),
                 Err(e) => ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), e),
@@ -1171,6 +1222,7 @@ impl App {
             match read_project(Path::new(&l.path)) {
                 Ok(o) => {
                     self.push_undo();
+                    self.learn_place(&l.path);
                     let n = self.doc.copy_watch(&l.path, &o, l.by, &kinds);
                     if n == 0 {
                         self.undo.pop();
@@ -1184,6 +1236,14 @@ impl App {
         ui.label(format!("Watched now: {}", self.doc.kit.watched.len()));
     }
     fn review_dialog(&mut self, ui: &mut egui::Ui) {
+        let strange: Vec<String> = self.doc.kit.watched.iter().map(|w| w.path.clone()).filter(|p| !p.is_empty() && !self.known_place(p)).collect::<BTreeSet<_>>().into_iter().collect();
+        if !strange.is_empty() {
+            ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), format!("This project watches things in files this computer has not worked with; it may have come from someone else. BIMCraft does not read them until you say so:\n{}", strange.join("\n")));
+            if ui.button("Compare with These Files").clicked() {
+                strange.iter().for_each(|p| self.learn_place(p));
+            }
+            return;
+        }
         if !self.kit.team.looked {
             self.kit.team.looked = true;
             self.kit.team.diffs = self.doc.differences(&mut |p| read_project(Path::new(p)).ok());
@@ -1279,6 +1339,33 @@ pub fn keep_copy(p: &Path, d: &Doc) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nothing_put_in_the_page_makes_a_mark() {
+        let mut d = Doc::sample();
+        let id = d.elems.iter().find(|e| e.kind == Kind::Wall).unwrap().id;
+        d.get_mut(id).unwrap().ty = "<img src=x onerror=alert(1)>".into();
+        let page = viewer_page(&d, "@NAMES@ @FACES@");
+        // (the names stand only as words in the page's code, never as part of the page)
+        let title = &page[page.find("<title>").unwrap()..page.find("</title>").unwrap()];
+        assert_eq!(title, "<title>&#64;NAMES&#64; &#64;FACES&#64;");
+        assert!(!page.split("<script").next().unwrap().contains("<img"));
+    }
+    #[test]
+    fn a_team_list_with_numbers_past_reason_is_refused() {
+        let dir = place("huge");
+        let central = dir.join("c.bimcraft");
+        let mut d = Doc::sample();
+        d.share(&central, "Ana").unwrap();
+        let p = folder(&central).join("team.json");
+        let t = std::fs::read_to_string(&p).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        let mut v = v;
+        v["rev"] = serde_json::json!(u64::MAX);
+        std::fs::write(&p, v.to_string()).unwrap();
+        assert!(team_of(&central).unwrap_err().contains("damaged"));
+        assert!(d.sync_with("Ana", "", true).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     fn place(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bimcraft-team-{}-{}", name, std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

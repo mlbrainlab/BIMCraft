@@ -236,8 +236,7 @@ fn free(dir: &Path, name: &str, ext: &str) -> PathBuf {
 }
 /// Writes beside the file first, so that the drive program never carries half a file away.
 fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let t = path.with_extension("part");
-    std::fs::write(&t, bytes).and_then(|_| std::fs::rename(&t, path)).map_err(|e| format!("Could not write {}: {}", path.display(), e))
+    crate::files_out::write_beside(path, bytes.as_ref()).and_then(|t| std::fs::rename(&t, path)).map_err(|e| format!("Could not write {}: {}", path.display(), e))
 }
 fn on_its_own(doc: &Doc) -> Doc {
     let mut d = doc.clone();
@@ -642,7 +641,7 @@ impl App {
         if !self.doc.kit.central.is_empty() {
             ui.separator();
             ui.label(format!("This project is shared already. Central project: {}", self.doc.kit.central));
-            let odd = conflict_copies(Path::new(&self.doc.kit.central));
+            let odd = if self.known_place(&self.doc.kit.central) { conflict_copies(Path::new(&self.doc.kit.central)) } else { vec![] };
             if !odd.is_empty() {
                 ui.colored_label(crate::ui::pick(0xB43C28, 0xF58A78), format!("The drive program made {} more copy or copies because two computers wrote at the same moment. Restore Backup has the earlier states.", odd.len()));
             }
@@ -668,6 +667,7 @@ impl App {
             let r = std::fs::create_dir_all(&dir).map_err(|e| format!("The folder cannot be written to: {e}")).and_then(|_| self.doc.share(&p, &user));
             match r {
                 Ok(_) => {
+                    self.learn_place(&self.doc.kit.central.clone());
                     self.status = format!("Shared as {}. This is now your copy: save it on this computer, and use Synchronize to share changes.", p.display());
                     if self.path.as_deref() == Some(p.as_path()) {
                         self.path = None;

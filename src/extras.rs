@@ -458,6 +458,13 @@ impl App {
                 if ui.checkbox(&mut self.kit.opts.scripts_ok, "Scripts, node programs and studies may run").changed() && self.shot.is_none() {
                     self.kit.opts.save();
                 }
+                if self.kit.assist.held {
+                    ui.separator();
+                    ui.label("This project has scripts that run by themselves after each change. They wait: they have not run on this computer before, and the project may have come from someone else. Look at them in the Macro Manager first.");
+                    if ui.button("Let This Project's Scripts Run").clicked() {
+                        self.free_scripts();
+                    }
+                }
             }
             "Visual Programming" => self.boxes_window(ui),
             "Create Study" => self.study_window(ui, close),
@@ -470,8 +477,14 @@ impl App {
             "Transmit a Model" => {
                 ui.set_max_width(430.0);
                 ui.label("Puts this project together with every file linked to it into one folder, ready to send. In that copy the links point to the files beside it.");
+                // (each with its whole place, so that what goes out is seen)
                 for l in &self.doc.kit.links {
-                    ui.label(format!("{}  {}", if Path::new(&l.path).exists() { "✔" } else { "not found:" }, l.name));
+                    let line = match may_hand_over(l, false) {
+                        Ok(()) => format!("✔  {}  ({})", l.name, l.path),
+                        Err(why) if crate::links::far(&l.path) => format!("{}  ({}: {why})", l.name, l.path),
+                        Err(why) => format!("left out:  {}  ({}: {why})", l.name, l.path),
+                    };
+                    ui.label(line);
                 }
                 if ui.button("Choose a Folder...").clicked() && self.shot.is_none() {
                     if let Some(d) = crate::buttons::FileDialog::new().pick_folder() {
@@ -1282,6 +1295,27 @@ pub fn save_tables(doc: &Doc, dir: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+/// Whether a link's file may go into a folder made to be sent: a file of the kind the link
+/// reads, not one of the program's own (a project from someone else may name any file, such
+/// as the person's keys, and ask to have the folder sent back).
+/// A file on another computer is looked at only when the folder is made (`look`), not each
+/// time the window is drawn: Windows would reach out to that computer with the person's sign-in.
+pub fn may_hand_over(l: &crate::kit::Link, look: bool) -> Result<(), &'static str> {
+    let from = Path::new(&l.path);
+    if crate::links::far(&l.path) && !look {
+        return Err("on another computer: looked at when the folder is made");
+    }
+    let ext = from.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let fits = crate::links::ASKS.iter().any(|a| a.what == l.what && a.exts.contains(&ext.as_str()));
+    let own = crate::panels::own_folder().zip(from.canonicalize().ok()).is_some_and(|(o, f)| o.canonicalize().is_ok_and(|o| f.starts_with(o)));
+    if !fits {
+        Err("not a file of the kind this link reads")
+    } else if own || !from.is_file() {
+        Err("not a file that can be sent")
+    } else {
+        Ok(())
+    }
+}
 /// A folder with the project and all its linked files.
 pub fn hand_over(doc: &Doc, dir: &Path) -> Result<String, String> {
     let base = file_name(&doc.info.name);
@@ -1299,6 +1333,10 @@ pub fn hand_over(doc: &Doc, dir: &Path) -> Result<String, String> {
     let (mut n, mut lost) = (0, vec![]);
     for l in &mut d.kit.links {
         let from = PathBuf::from(&l.path);
+        if let Err(why) = may_hand_over(l, true) {
+            lost.push(format!("{} ({why})", l.name));
+            continue;
+        }
         let name = from.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let mut file = to.join(&name);
         let mut k = 2;
@@ -1325,6 +1363,26 @@ pub fn hand_over(doc: &Doc, dir: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_folder_to_send_takes_only_files_of_the_links_kind() {
+        let dir = std::env::temp_dir().join(format!("bimcraft-send-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plan.dwg"), b"x").unwrap();
+        std::fs::write(dir.join("id_ed25519"), b"secret").unwrap();
+        let link = |p: &str, what: &str| crate::kit::Link { name: p.into(), path: dir.join(p).display().to_string(), what: what.into(), ..Default::default() };
+        assert!(may_hand_over(&link("plan.dwg", "CAD"), false).is_ok());
+        assert!(may_hand_over(&link("id_ed25519", "CAD"), false).is_err());
+        assert!(may_hand_over(&link("plan.dwg", "Image"), false).is_err());
+        let far = crate::kit::Link { name: "far".into(), path: r"\\host\share\plan.dwg".into(), what: "CAD".into(), ..Default::default() };
+        assert!(may_hand_over(&far, false).unwrap_err().contains("another computer"));
+        let mut d = Doc::sample();
+        d.kit.links = vec![link("plan.dwg", "CAD"), link("id_ed25519", "CAD")];
+        let out = dir.join("out");
+        let said = hand_over(&d, &out).unwrap();
+        let made: Vec<String> = std::fs::read_dir(out.read_dir().unwrap().next().unwrap().unwrap().path()).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().to_string()).collect();
+        assert!(made.iter().any(|f| f == "plan.dwg") && !made.iter().any(|f| f.contains("id_ed25519")), "{made:?} {said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn finishes_cover_the_walls_and_leave_the_openings() {
         let d = Doc::sample();

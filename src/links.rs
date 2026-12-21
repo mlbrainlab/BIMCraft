@@ -79,6 +79,12 @@ pub fn read_project(path: &Path) -> Result<Doc, String> {
     let d: Doc = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if d.levels.is_empty() { Err("That project has no levels.".into()) } else { Ok(found(d)) }
 }
+/// A place on another computer (a Windows network path): looked at only when the person asks,
+/// since Windows reaches out to that computer with the person's sign-in.
+pub fn far(p: &str) -> bool {
+    let p = p.trim_start();
+    p.starts_with("\\\\") || p.starts_with("//") || p.starts_with("\\/") || p.starts_with("/\\")
+}
 /// Links that name only a file are looked for beside the project.
 pub fn beside(d: &mut Doc, project: &Path) {
     for l in d.kit.links.iter_mut().filter(|l| !l.path.is_empty() && Path::new(&l.path).is_relative()) {
@@ -279,6 +285,10 @@ impl Doc {
     /// about what came in.
     pub fn bring_in(&mut self, l: &Link) -> Result<(Vec<Id>, String), String> {
         let path = PathBuf::from(&l.path);
+        // (only a plain file: a project may name anything, such as a device that never ends)
+        if !path.is_file() {
+            return Err("It is not a file that can be read.".into());
+        }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let bytes = || std::fs::read(&path).map_err(|e| format!("Could not read it: {}", e));
         let text = || bytes().map(|b| String::from_utf8_lossy(&b).to_string());
@@ -870,7 +880,7 @@ impl App {
             for (i, l) in self.doc.kit.links.iter().enumerate() {
                 ui.label(&l.name);
                 ui.label(&l.what);
-                ui.label(if !l.loaded { "Unloaded" } else if Path::new(&l.path).exists() { "Loaded" } else { "Loaded, file not found" });
+                ui.label(if !l.loaded { "Unloaded" } else if far(&l.path) { "Loaded, on another computer" } else if Path::new(&l.path).exists() { "Loaded" } else { "Loaded, file not found" });
                 ui.add(egui::Label::new(&l.path).truncate()).on_hover_text(&l.path);
                 ui.horizontal(|ui| {
                     for (k, n) in ["Reload", "Reload From...", "Unload", "Select", "Remove"].iter().enumerate() {

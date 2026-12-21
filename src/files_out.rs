@@ -370,6 +370,48 @@ fn lasting_id(project: &str, what: &str, id: Id) -> String {
 }
 
 /// Today's date and time (world time) as "2026-01-31T12:00:00".
+/// Writes a file only the person can read (on Windows, the folder of their own settings keeps
+/// others out already). It is made so from the start, and narrowed if it was there before.
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        o.mode(0o600);
+        let f = o.open(path)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        let mut f = f;
+        return f.write_all(bytes);
+    }
+    #[allow(unreachable_code)]
+    o.open(path)?.write_all(bytes)
+}
+/// Writes the bytes into a new file beside `path` that nothing else had made (a name of its
+/// own, never a file or link already there), and gives its place, for renaming over `path`.
+pub fn write_beside(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<std::path::PathBuf> {
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for _ in 0..20 {
+        let draw = std::collections::hash_map::RandomState::new();
+        let n = std::hash::BuildHasher::hash_one(&draw, (&name, std::process::id()));
+        let t = path.with_file_name(format!(".{name}.{n:016x}.part"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&t) {
+            Ok(mut f) => {
+                if let Err(e) = f.write_all(bytes).and_then(|_| f.sync_all()) {
+                    drop(f);
+                    let _ = std::fs::remove_file(&t);
+                    return Err(e);
+                }
+                return Ok(t);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("no free name for a new file"))
+}
 pub fn now_text() -> String {
     time_text(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64)
 }

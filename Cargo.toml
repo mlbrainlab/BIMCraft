@@ -16,6 +16,8 @@ egui = { version = "0.38", default-features = false, features = ["monochrome_emo
 # Same wgpu that eframe uses, with the Direct3D 12 backend switched on (it is off by default there).
 wgpu = { version = "30", features = ["dx12"] }
 pollster = "1"
+# random numbers from the system, for the key that lets assistants in
+getrandom = "0.3"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp"] }

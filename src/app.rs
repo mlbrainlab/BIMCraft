@@ -1445,6 +1445,7 @@ impl App {
         self.dirty = false;
         self.open_defaults();
         self.set_tool(Tool::Select);
+        self.hold_scripts();
         self.status = "Ready".into();
     }
     fn open_file(&mut self) {
@@ -1633,6 +1634,12 @@ impl App {
                     self.status = format!("Saved {}", path.display());
                     self.path = Some(path);
                     self.dirty = false;
+                    // (scripts saved here are the person's own: they run when it is opened again)
+                    if !self.kit.assist.held {
+                        if let Some(m) = Self::scripts_mark(&self.doc) {
+                            self.learn_place(&m);
+                        }
+                    }
                 }
                 Err(e) => self.status = format!("Could not save: {}", e),
             },

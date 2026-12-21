@@ -108,12 +108,17 @@ fn spot() -> Option<PathBuf> {
     crate::panels::own_folder().map(|f| f.join("assistant-door.json"))
 }
 fn draw() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    (0..4).map(|i| {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(i);
-        format!("{:016x}", h.finish())
-    }).collect()
+    let mut b = [0u8; 32];
+    if getrandom::fill(&mut b).is_err() {
+        // (no random source: the hashing keys the system gives each program)
+        use std::hash::{BuildHasher, Hasher};
+        return (0..4).map(|i| {
+            let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+            h.write_u64(i);
+            format!("{:016x}", h.finish())
+        }).collect();
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 /// Passes a request on to the window.
 fn to_window(name: &str, args: &Value) -> Result<Answer, String> {
@@ -153,12 +158,7 @@ impl Door {
         if tell {
             let p = spot().ok_or("There is no settings folder to write to")?;
             let _ = p.parent().map(std::fs::create_dir_all);
-            std::fs::write(&p, json!({"port": port, "key": key}).to_string()).map_err(|e| format!("Assistants cannot be let in: {e}"))?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
-            }
+            crate::files_out::write_private(&p, json!({"port": port, "key": key}).to_string().as_bytes()).map_err(|e| format!("Assistants cannot be let in: {e}"))?;
         }
         let (k, o, host) = (key.clone(), open.clone(), Arc::new(host));
         std::thread::spawn(move || {

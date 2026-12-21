@@ -17,6 +17,8 @@ const TIME_MOST: Duration = Duration::from_secs(120);
 const MEMORY_MOST: usize = 600 << 20;
 const ROUNDS_MOST: u64 = 20_000_000;
 const SAID_MOST: usize = 2000;
+/// The longest line the helper may send (a call or the answer), in bytes.
+const LINE_MOST: u64 = 32 << 20;
 
 // ---------- a limit on memory, for the helper only ----------
 
@@ -208,13 +210,32 @@ pub fn is_js(text: &str) -> bool {
 /// Runs code on the project of a snapshot. A mistake gives its message; what was done until
 /// then stays in the snapshot, so the caller throws that away.
 pub fn run(s: &mut Snap, code: &str, given: &BTreeMap<String, f64>) -> Result<Said, String> {
+    // (code that started more code, which started more, would fill the computer with helpers)
+    thread_local!(static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+    if RUNNING.with(|r| r.replace(true)) {
+        return Err("Code cannot start other JavaScript, TypeScript or Python code while it runs".into());
+    }
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            RUNNING.with(|r| r.set(false));
+        }
+    }
+    let _done = Done;
     let mut w = start()?;
     let (send, get) = std::sync::mpsc::channel::<Option<Value>>();
     let from = std::mem::replace(&mut w.from, Box::new(std::io::empty()));
     std::thread::spawn(move || {
-        for l in BufReader::new(from).lines() {
-            let Ok(l) = l else { break };
-            if send.send(serde_json::from_str(&l).ok()).is_err() {
+        let mut from = BufReader::new(from);
+        loop {
+            // (no line is let in longer than this: the helper could otherwise fill the window's memory)
+            let mut l = String::new();
+            match (&mut from).take(LINE_MOST).read_line(&mut l) {
+                Ok(0) | Err(_) => break,
+                Ok(_) if !l.ends_with('\n') && l.len() as u64 >= LINE_MOST => break,
+                Ok(_) => {}
+            }
+            if send.send(serde_json::from_str(l.trim_end()).ok()).is_err() {
                 return;
             }
         }
@@ -297,6 +318,11 @@ mod tests {
         assert!(e("const f = () => f(); f()").contains("recursi"));
         assert!(e("bim.run_javascript({code: '1'})").contains("not a callable"));
         assert!(e("bim.call('save_project')").contains("no tool"));
+        // code cannot start more code (which could start more again)
+        let nest = e("bim.run_script({code: '// javascript\\nprint(1)'}); throw new Error('went on')");
+        assert!(nest.contains("cannot start other"), "{nest}");
+        // and code runs again once the first has ended
+        assert!(run(&mut s, "// javascript\nprint(2)", &BTreeMap::new()).is_ok());
         // nothing of the computer is within reach
         let mut s = Snap::of(Doc::sample());
         assert_eq!(run(&mut s, "[typeof require, typeof fetch, typeof process, typeof Deno].join()", &BTreeMap::new()).unwrap().value, json!("undefined,undefined,undefined,undefined"));
