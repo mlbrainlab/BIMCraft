@@ -212,13 +212,8 @@ jobs:
 
           New in this version:
 
-          - File > Close Project shows the home screen: large buttons for a new project, opening one or the sample house, and the projects opened or saved last (click one to open it; its small cross takes it off the list).
-          - BIMCraft is free software under the GNU General Public License, version 3 or later (see LICENSE and About).
-          - Names in Japanese, Chinese, Korean, Arabic, Hebrew, Thai and Hindi show as written, using the computer's own fonts. The magnifying glass, small arrows, ticks and crosses that showed as boxes are back.
-          - Saving into a Revit copy: a placed thing given another type of its family is written, when a thing of that type stands by itself on the same level. It keeps its place, direction, height, mark, comments and tags.
-          - SketchUp models bring the pictures of their materials, laid on each face where SketchUp put them.
-          - DGN version 8 files: solids, surfaces and meshes come in as faces, and dimensions are drawn with their lines, arrows and sizes (radius and diameter too).
-          - Safer with projects from others: a received project's own scripts wait until you let them run; BIMCraft asks before it looks at a shared project or watched files a received project names, or synchronizes a copy not made on this computer; Transmit a Model sends only files of each link's own kind; scripts cannot start more scripts.
+          - The home screen shows a picture of each recent project: how it looked when it was last saved or closed. A Revit file starts with the preview picture kept inside it.
+          - The README describes BIMCraft's window in its own terms.
 
           The README lists what is still missing.
           EOF

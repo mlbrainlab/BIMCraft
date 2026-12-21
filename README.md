@@ -129,7 +129,7 @@ folder of a cloud drive, or a shared network folder. BIMCraft signs in nowhere a
 nothing itself; it reads and writes files in that folder (in a folder `BIMCraft` inside it),
 and the drive's own program carries them.
 
-| In the original | Here (File menu, and the list under Manage Models on the Collaborate tab) |
+| In Revit | Here (File menu, and the list under Manage Models on the Collaborate tab) |
 | --- | --- |
 | Open Cloud Model, Manage Cloud Models | **Cloud Models**: the projects in the folder, with size, date and team; open, join, save a copy, rename, copy, put away (moved to a folder `Put Away`, never deleted) |
 | Collaborate in Cloud | **Collaborate in Cloud**: shares the open project into the folder; everyone works in a copy of their own and **Synchronize** brings the changes together |
@@ -154,7 +154,7 @@ computers and a real drive between them.
 
 **Add-Ins, Assistant** opens a conversation with an AI model that works in the open project:
 it answers questions about it, checks it and changes it, with the same tools, rules and record
-as assistants from outside. As in the original, it stands at the right of BIMCraft's window,
+as assistants from outside. It stands at the right of BIMCraft's window,
 with the conversation filling it and the settings (service, model, key, what it may do) behind
 the small cog at its top; the settings also show while something they need is missing. With
 "At the right of BIMCraft" unticked it is a window of its own instead: it can stand anywhere on
@@ -293,7 +293,7 @@ Known gaps when opening Revit files:
   unchanged where the sizes do not tell how); doors and windows show it fitted, with frame and
   trim keeping their width while the leaf or glass between them grows or shrinks, and their trim
   moved to the faces of the wall they stand in. For the sample families this matches the shapes
-  a project of the original keeps for their other sizes. In plans they show the family's own
+  a Revit project keeps for their other sizes. In plans they show the family's own
   lines (its swing, frame and trim, or its window symbol), fitted the same way, with the swing
   kept round, and the faces of the wall below a window run across its opening. Each line
   shows at the detail levels (coarse, medium, fine) the family gives it, so a door's frame is
@@ -301,27 +301,27 @@ Known gaps when opening Revit files:
   but lets the 3D shape of its trim show in plans has that trim drawn from the shape: cut at
   the plan's cut height and seen from above below that; the sample windows let theirs show only
   in elevations, so their plans have none. Which settings mean what was worked out from the
-  sample families and one plan of the original, not from its documents.
-  Doors and windows from an opened project of the original show, in plans, the lines the
+  sample families and one Revit plan, not from any documentation.
+  Doors and windows from an opened Revit project show, in plans, the lines the
   project keeps for each of their types: a door's swing and leaf, a window's frame and sashes,
-  at the size of the type. A door's frame and trim, which the original cuts from its 3D shape,
+  at the size of the type. A door's frame and trim, which Revit cuts from its 3D shape,
   are cut from the shape at the plan's cut height, its closed panel left out (found by looking
   at the sample doors). These lines show at every detail level, and a
   door or window type that keeps no such lines, like the sample sliding doors, keeps
   BIMCraft's own symbol.
 - Each plan has a cut height (Cut Plane in its properties, 4'-0" above its level unless set);
-  a plan from an opened project of the original takes the cut of its view range. It sets
+  a plan from an opened Revit project takes the cut of its view range. It sets
   where door frames, trim and sills are cut and where a leaning wall is shown. Such a plan
   also takes the rest of its view range (Top, Bottom and View Depth in its properties) and
   shows what lies between its view depth and its top; what lies below its bottom is drawn
-  as the rest is, not in the lighter style the original uses for it. A plan made in BIMCraft
+  as the rest is, not in the lighter style Revit uses for it. A plan made in BIMCraft
   shows everything of its level and what else reaches up to 7'-6" above it, until its range
   is set. A ceiling plan is cut at its own height (7'-6" unless set) and looks up to the
   level above, or to its view depth from an opened project: it shows its level's ceilings and
   what reaches up past its cut, so walls lower than the cut are left out and walls run on
   over doors and windows the cut passes above. In any plan, a door or window opens its wall
   only where the cut goes through it. A cut above or below a whole door or window cuts its
-  shape halfway up instead, a stand-in for how the original shows it from above. Lines a
+  shape halfway up instead, a stand-in for how Revit shows it from above. Lines a
   project's door and window types keep for every view are drawn when they lie below 4'-0",
   whatever the plan's cut, and a view template's view range is not followed.
 - Assistants can press the buttons that work on the project, but not those for files,
@@ -329,23 +329,22 @@ Known gaps when opening Revit files:
 
 Each tab lists what it lacks under **Not built**.
 
-The tabs follow the original's own panels, panel names and order of buttons (read from pictures
-of its 2027 version). Tools of BIMCraft that the original does not show on a tab are in the list
+The window uses the familiar layout of BIM programs: a ribbon of tabs and panels, a Project
+Browser and Properties on the side, and the drawing in the middle, so people who know such
+programs find their way. Tools that do not fit on a tab are in the list
 behind a button (the small arrow under or beside its name) or in the list that opens under a
-panel's name (the small arrow after the name). The Project Browser has the original's row of
+panel's name (the small arrow after the name). The Project Browser has a row of
 buttons (All, Views, Legends, Schedules, Sheets, Families, Groups, Links) and a search box, and
-lists views as the original does by default: by discipline, then by kind and type of view, as
+lists views by discipline, then by kind and type of view, as
 in "Floor Plans (Architectural Plan)". Views from a Revit file keep the discipline and type the
 file gives them; views made here are Architectural. Manage, Additional Settings, Browser
-Organization can list them all together instead. Its tree has the original's dotted lines and
-a small picture before each view, sheet and family type. As in the original, a click picks a view, sheet or
+Organization can list them all together instead. Its tree has dotted lines and
+a small picture before each view, sheet and family type. A click picks a view, sheet or
 schedule there and the Properties pane shows its properties while the open view stays; a double
 click opens it. A branch opens and closes with its small box or a double click; the top of the
 views, schedules or sheets shows the browser's own properties (its folders and filter).
 
-Every ribbon button has a picture of BIMCraft's own (no pictures of the original are used),
-and buttons the original shows as a picture alone are shown so here too. The rest of the window
-follows the original as well:
+Every ribbon button has a picture of BIMCraft's own, drawn for it. The rest of the window:
 
 - **Properties**: at the top, a box with the picture and the type of what is selected (click it
   for the other types), then the list of what is selected by kind ("Walls (2)"; with several
