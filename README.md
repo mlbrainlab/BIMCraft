@@ -14,15 +14,7 @@ without Revit, with the limits listed below.
 ## Install or update
 
 **macOS and Linux**: one line in the Terminal installs BIMCraft, and the same line updates it
-later. Nothing has to be downloaded first. While the project is private, GitHub gives the
-script only to someone signed in, so this line uses the GitHub command line tool (signed in
-with `gh auth login`):
-
-```sh
-gh api -H "Accept: application/vnd.github.raw" repos/mlbrainlab/BIMCraft/contents/setup.sh | sh
-```
-
-Once the project is public, this shorter line does the same without a sign-in:
+later. Nothing has to be downloaded first, and no sign-in is needed:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/mlbrainlab/BIMCraft/main/setup.sh | sh
@@ -51,9 +43,9 @@ Put the choice after `sh -s --`, as in `... | sh -s -- --check`. With a copy of 
   `~/.local/share/bimcraft`, with `bimcraft` to type in `~/.local/bin` and an entry with its
   icon in the applications menu.
 - Close BIMCraft before an update: the script stops if it is open.
-- While the project is private, the download also needs the sign-in: the GitHub command line
-  tool signed in, or an access token that may read the project in `GITHUB_TOKEN`. With
-  `--from` no sign-in is needed.
+- GitHub limits how often it answers someone not signed in. If the script says it could not
+  read the release, try again later, or sign in with the GitHub command line tool
+  (`gh auth login`): the script then uses that sign-in.
 
 </details>
 

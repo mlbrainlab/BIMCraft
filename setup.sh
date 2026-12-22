@@ -34,9 +34,8 @@ Where it goes:
   Linux  ~/.local/share/bimcraft, started with `bimcraft` (~/.local/bin) or from the
          applications menu
 
-While the project's releases are private, the download needs your GitHub sign-in: the GitHub
-command line tool signed in (`gh auth login`), or an access token that may read the project
-in GITHUB_TOKEN.
+No sign-in is needed. When the GitHub command line tool is signed in, or an access token is
+given in GITHUB_TOKEN, the script uses it, which lets GitHub answer more often in an hour.
 EOF
 }
 fail() { printf 'BIMCraft setup: %s\n' "$*" >&2; exit 1; }
@@ -134,11 +133,12 @@ ASSET_URL=""
 ASSET_NAME=""
 if [ -z "$FROM" ]; then
     if [ -n "$WANT" ]; then where="$API/releases/tags/v$WANT"; else where="$API/releases/latest"; fi
+    if [ -n "$WANT" ]; then which="release v$WANT"; else which="the newest release"; fi
     get "$where" > "$TMP/release.json" 2>/dev/null || {
         if [ -z "$TOKEN" ]; then
-            fail "could not read the release on GitHub. The project's releases need your GitHub sign-in: run 'gh auth login' first, or give an access token as GITHUB_TOKEN=... before the command"
+            fail "could not read $which on GitHub (is the number right, and is the computer online? GitHub also limits how often it answers without a sign-in: try again in a while, or sign in with 'gh auth login')"
         fi
-        fail "could not read ${WANT:+release v$WANT}${WANT:-the newest release} on GitHub (is the number right, and may this sign-in read $REPO?)"
+        fail "could not read $which on GitHub (is the number right, and may this sign-in read $REPO?)"
     }
     # (plain text tools, so nothing has to be installed first)
     NEWEST="$(sed -n 's/^  "tag_name": "v\{0,1\}\([^"]*\)".*/\1/p' "$TMP/release.json" | head -1)"
