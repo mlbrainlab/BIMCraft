@@ -414,10 +414,16 @@ come with Revit 2027, and are skipped when those are not on the computer.
 
 ## License
 
-BIMCraft is free software: you can use it, share it and change it under the terms of the
-[GNU General Public License](LICENSE), version 3 or (at your choice) any later version. If you
-share BIMCraft or a changed version of it, you share it under the same license, with its source.
-It comes with no warranty. The libraries and fonts it is built with keep their own licenses
+BIMCraft is free software, licensed under either of
+
+- the [MIT License](LICENSE-MIT), or
+- the [Apache License, version 2.0](LICENSE-APACHE),
+
+at your choice. You can use it, share it and change it, also in other projects, open or not.
+Versions up to 0.14.0 were published under the GNU General Public License, version 3 or later;
+copies of those keep that license, and the code is now offered under MIT or Apache 2.0 as well.
+It comes with no warranty. Unless you say otherwise, anything you send to be included in
+BIMCraft is offered under the same two licenses. The libraries and fonts it is built with keep their own licenses
 (see below).
 
 ## More

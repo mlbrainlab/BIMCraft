@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/BIMCraft | Out-Null
-          Copy-Item target/release/bimcraft.exe, README.md, LICENSE dist/BIMCraft
+          Copy-Item target/release/bimcraft.exe, README.md, LICENSE-MIT, LICENSE-APACHE dist/BIMCraft
           Compress-Archive -Path dist/BIMCraft -DestinationPath BIMCraft-Windows.zip
       - uses: actions/upload-artifact@v7
         with:
@@ -155,7 +155,7 @@ jobs:
       - name: Pack it
         run: |
           mkdir -p dist/BIMCraft
-          cp target/release/bimcraft assets/bimcraft.png README.md LICENSE dist/BIMCraft/
+          cp target/release/bimcraft assets/bimcraft.png README.md LICENSE-MIT LICENSE-APACHE dist/BIMCraft/
           tar -czf BIMCraft-Linux-x86_64.tar.gz -C dist BIMCraft
       - uses: actions/upload-artifact@v7
         with:

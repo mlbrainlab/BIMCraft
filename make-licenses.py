@@ -110,10 +110,11 @@ def main():
             order.append(h)
         lines.append(f"{name}: OFL-1.1; texts {texts[h][0]}")
     # BIMCraft's own license first
-    own = ["BIMCraft is free software under the GNU General Public License, version 3 or (at your",
-           "choice) any later version. It comes with no warranty. Its text follows; the libraries",
-           "BIMCraft is built from, with their own licenses, come after it.", "",
-           open("LICENSE", encoding="utf-8").read().strip(), "", "", "=" * 78, ""]
+    own = ["BIMCraft is licensed under the MIT License or the Apache License, version 2.0, at your",
+           "choice. It comes with no warranty. Both texts follow; the libraries BIMCraft is built",
+           "from, with their own licenses, come after them.", "",
+           open("LICENSE-MIT", encoding="utf-8").read().strip(), "", "", "-" * 78, "",
+           open("LICENSE-APACHE", encoding="utf-8").read().strip(), "", "", "=" * 78, ""]
     out = own + ["BIMCraft is built from these libraries. Each is used under the license named after it",
            "(where several are offered, under any of them). The texts their packages carry follow the list.",
            "", f"{len(lines)} libraries:", ""] + lines + ["", "", "License texts", "============="]
