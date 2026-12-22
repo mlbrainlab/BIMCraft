@@ -1,0 +1,45 @@
+Build of 2f11fc358ac0a5ae2efebc9ee1a586ec1fd6696b
+Linux (64-bit Intel and AMD): success
+    Set up job: success
+    Run actions/checkout@v7: success
+    Install the window and graphics libraries: success
+    Build the program: success
+    Pack it: success
+    Run actions/upload-artifact@v7: success
+    Start it once and take a picture: success
+    Run actions/upload-artifact@v7: success
+    Run the tests: success
+    Post Run actions/checkout@v7: success
+    Complete job: success
+Windows: success
+    Set up job: success
+    Run actions/checkout@v7: success
+    Build the program: success
+    Pack it: success
+    Run actions/upload-artifact@v7: success
+    Start it once and take a picture: success
+    Run actions/upload-artifact@v7: success
+    Post Run actions/checkout@v7: success
+    Complete job: success
+macOS (Apple silicon and Intel): success
+    Set up job: success
+    Run actions/checkout@v7: success
+    What this Mac has: success
+    Load the signing certificate: success
+    Build the app and its disk image: success
+    Check that Macs will open it without a warning: success
+    Check the disk image (it opens, and the app in it is whole): success
+    Run actions/upload-artifact@v7: success
+    Try the menu bar on this Mac: success
+    The menu bar was set up on this Mac: success
+    Post Run actions/checkout@v7: success
+    Complete job: success
+Release for Windows, macOS and Linux: success
+    Set up job: success
+    Run actions/checkout@v7: success
+    Run actions/download-artifact@v8: success
+    Run actions/download-artifact@v8: success
+    Run actions/download-artifact@v8: success
+    Publish them: success
+    Post Run actions/checkout@v7: success
+    Complete job: success
